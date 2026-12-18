@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createBarcode, getPeriodRange, MODULES, normalizeExtensions, resolveModules, shiftDate, summarizeUsage } from "../page/core.mjs";
+import { createBarcode, getPeriodRange, MODULES, normalizeExtensions, resolveModules, resolveReceiptTitle, shiftDate, summarizeUsage } from "../page/core.mjs";
 
 test("quick periods and explicit dates use inclusive calendar days", () => {
   const today = "2026-12-18";
@@ -14,6 +14,17 @@ test("quick periods and explicit dates use inclusive calendar days", () => {
 test("calendar stepping stays correct across month and year boundaries", () => {
   assert.equal(shiftDate("2024-03-01", -1), "2024-02-29");
   assert.equal(shiftDate("2027-01-01", -1), "2026-12-31");
+});
+
+test("default receipt titles follow the selected range while custom titles remain unchanged", () => {
+  const today = "2026-12-19";
+  assert.equal(resolveReceiptTitle("今日账单", { period: "day", date: today }, today), "今日账单");
+  assert.equal(resolveReceiptTitle("今日账单", { period: "day", date: "2026-12-18" }, today), "当日账单");
+  assert.equal(resolveReceiptTitle("今日账单", { period: "week" }, today), "近 7 日账单");
+  assert.equal(resolveReceiptTitle("今日账单", { period: "month" }, today), "近 30 日账单");
+  assert.equal(resolveReceiptTitle("今日账单", { period: "all" }, today), "全部账单");
+  assert.equal(resolveReceiptTitle("今日账单", { period: "range" }, today), "区间账单");
+  assert.equal(resolveReceiptTitle("十二月运营账单", { period: "week" }, today), "十二月运营账单");
 });
 
 test("usage totals aggregate models across applications and include cache in token details", () => {
@@ -35,6 +46,25 @@ test("usage totals aggregate models across applications and include cache in tok
   assert.equal(summary.models[0].calls, 3);
   assert.equal(summary.models[0].cost, 1.25);
   assert.equal(summary.models[0].tokens, 155);
+});
+
+test("identical model IDs merge across providers and agents without exposing provider names", () => {
+  const summary = summarizeUsage({
+    agents: [
+      { name: "Codex", models: [
+        { model: "gpt-5", provider: "a", providerName: "Provider A", calls: 2, cost: 1.25, input: 100, output: 20, cacheRead: 30, cacheWrite: 10 },
+        { model: "gpt-5", provider: "b", providerName: "Provider B", calls: 3, cost: 0.5, input: 200, output: 40 },
+      ] },
+      { name: "Other app", models: [
+        { model: "gpt-5", provider: "c", calls: 1, cost: 0.25, input: 10, output: 5, cacheWrite: 5 },
+        { model: "gpt-5-mini", provider: "a", calls: 1, cost: 0.1, input: 5 },
+      ] },
+    ],
+  });
+  assert.deepEqual(summary.models, [
+    { name: "gpt-5", model: "gpt-5", calls: 6, cost: 2, tokens: 420 },
+    { name: "gpt-5-mini", model: "gpt-5-mini", calls: 1, cost: 0.1, tokens: 5 },
+  ]);
 });
 
 test("usage summaries tolerate missing and malformed optional records", () => {

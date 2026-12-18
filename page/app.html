@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f5f1ea">
   <meta name="receipt-session" content="__RECEIPT_SESSION__">
@@ -18,6 +18,7 @@
       <h1>费用小票</h1>
     </a>
     <div class="header-actions">
+      <a class="export-shortcut" href="#export-heading">导出</a>
       <span class="connection" id="connection-indicator" aria-live="polite"><i></i><span>正在连接</span></span>
       <button class="icon-button" id="refresh-button" type="button" aria-label="立即刷新网关用量" title="立即刷新">
         <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M16 6.5V3.5M16 6.5h-3M4.1 8A6 6 0 0 1 15 5.4l1 1.1M4 13.5v3M4 13.5h3m9-1.5A6 6 0 0 1 5 14.6l-1-1.1" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -26,51 +27,76 @@
   </header>
 
   <main class="dashboard">
-    <aside class="controls" aria-label="小票筛选和自定义选项">
-      <section class="control-section filter-section" aria-labelledby="period-heading">
-        <h2 id="period-heading">统计区间</h2>
+    <section class="control-section filter-section" aria-labelledby="period-heading">
+        <h2 id="period-heading" class="visually-hidden">统计区间</h2>
         <div class="period-options" role="group" aria-label="费用统计区间">
           <button type="button" class="period-button" data-period="day" aria-pressed="true" title="今天">日</button>
           <button type="button" class="period-button" data-period="week" aria-pressed="false" title="含今天的最近 7 天">周</button>
           <button type="button" class="period-button" data-period="month" aria-pressed="false" title="含今天的最近 30 天">月</button>
           <button type="button" class="period-button" data-period="all" aria-pressed="false">全部</button>
         </div>
-        <div class="date-field">
-          <label for="selected-day">指定日期</label>
-          <input id="selected-day" type="date">
-        </div>
-        <div class="range-divider"><span>或选择区间</span></div>
-        <div class="range-fields">
-          <div class="date-field"><label for="range-start">开始日期</label><input id="range-start" type="date"></div>
-          <div class="date-field"><label for="range-end">结束日期</label><input id="range-end" type="date"></div>
-        </div>
-        <button id="apply-range" class="secondary-button full-width" type="button">应用日期区间</button>
-        <p class="field-message" id="date-error" role="status"></p>
-      </section>
+        <details class="date-selection">
+          <summary>指定日期或区间</summary>
+          <div class="settings-inner">
+            <div class="date-field">
+              <label for="selected-day">指定日期</label>
+              <input id="selected-day" type="date">
+            </div>
+            <div class="range-divider"><span>或选择区间</span></div>
+            <div class="range-fields">
+              <div class="date-field"><label for="range-start">开始日期</label><input id="range-start" type="date"></div>
+              <div class="date-field"><label for="range-end">结束日期</label><input id="range-end" type="date"></div>
+            </div>
+            <button id="apply-range" class="secondary-button full-width" type="button">应用日期区间</button>
+            <p class="field-message" id="date-error" role="status"></p>
+          </div>
+        </details>
+    </section>
+
+    <section class="receipt-column" aria-label="费用小票预览">
+      <div class="preview-meta"><span>小票预览</span><span id="last-updated">等候最新账单</span></div>
+      <div id="receipt-frame" class="receipt-frame">
+        <article id="receipt" class="receipt" aria-label="Gateway 用量小票" aria-busy="true">
+          <header class="receipt-heading">
+            <div class="shop-row"><span class="brand-name" id="receipt-brand">MAGPIE GATEWAY</span></div>
+            <div class="receipt-title-row"><h2 id="receipt-title-text">今日账单</h2></div>
+            <div class="receipt-period"><span>账单周期</span><span id="receipt-period-text">读取中</span></div>
+          </header>
+          <div class="receipt-sections" id="receipt-sections"><div class="empty-state"><span class="loading-mark" aria-hidden="true"></span><p>正在读取网关账单</p><small>正在从 Magpie 用量记录更新统计</small></div></div>
+          <footer class="receipt-foot">
+            <div class="unpriced-note" id="unpriced-note" hidden>部分调用缺少价格记录，已从已知费用中单独统计。</div>
+            <div class="status-block" id="load-state" role="status" aria-live="polite" hidden></div>
+          </footer>
+        </article>
+      </div>
+      <p class="receipt-caption">720 px 票面 · 预览随屏幕等比缩放</p>
+    </section>
+
+    <aside class="controls" aria-label="小票导出和自定义选项">
 
       <section class="control-section export-section" aria-labelledby="export-heading">
         <h2 id="export-heading">导出小票</h2>
         <div class="select-pair">
-          <div class="date-field"><label for="export-width">票面宽度 · px</label><input id="export-width" type="number" min="320" max="2048" step="1" list="export-widths" value="420"><datalist id="export-widths"><option value="360"><option value="420"><option value="560"><option value="720"><option value="960"><option value="1200"><option value="2048"></datalist></div>
-          <div class="date-field"><label for="export-scale">清晰度</label><select id="export-scale"><option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option><option value="4">4×</option></select></div>
+          <div class="date-field"><label for="export-width">票面宽度</label><input id="export-width" type="text" value="720 px" readonly></div>
+          <div class="date-field"><label for="export-scale">清晰度倍率</label><select id="export-scale"><option value="1">1× · 720 px</option><option value="2" selected>2× · 1440 px</option><option value="3">3× · 2160 px</option><option value="4">4× · 2880 px</option></select></div>
         </div>
         <div class="date-field format-field"><label for="export-format">文件格式</label><select id="export-format"><option value="png">PNG · 透明背景可用</option><option value="jpeg">JPEG · 适合分享</option><option value="webp">WebP · 轻量</option><option value="svg">SVG · 矢量图形</option></select></div>
         <button class="primary-button full-width" id="export-button" type="button">
           <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M10 3v9m0 0 3.2-3.2M10 12l-3.2-3.2M4.5 13.5v2h11v-2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span>导出当前小票</span>
         </button>
-        <p class="export-caption">高度按小票长度适配。PNG、WebP 支持透明背景，JPEG 自动补白。</p>
+        <p class="export-caption">文字、间距与条码随倍率等比放大。PNG、WebP 支持透明背景，JPEG 自动补白。</p>
         <p class="field-message" id="export-status" role="status" aria-live="polite"></p>
       </section>
 
-      <details class="customize" open>
+      <details class="customize">
         <summary>
           <span><strong>小票内容与样式</strong></span>
           <svg aria-hidden="true" viewBox="0 0 16 16" fill="none"><path d="m3 6 5 5 5-5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
         </summary>
         <div class="settings-inner">
           <div class="date-field"><label for="brand-name">店面名称</label><input id="brand-name" type="text" maxlength="40" placeholder="MAGPIE GATEWAY"></div>
-          <div class="date-field"><label for="receipt-title">小票标题</label><input id="receipt-title" type="text" maxlength="40" placeholder="今日账单"></div>
+          <div class="date-field"><label for="receipt-title">小票标题 <span class="field-hint">默认值随统计区间变化</span></label><input id="receipt-title" type="text" maxlength="40" placeholder="今日账单"></div>
           <div class="select-pair">
             <div class="date-field"><label for="currency">显示货币</label><select id="currency"><option value="auto">自动 · Magpie 设置</option><option value="USD">USD · 美元</option><option value="CNY">CNY · 人民币</option></select></div>
             <div class="date-field"><label for="decimals">金额精度</label><select id="decimals"><option value="2">2 位</option><option value="3">3 位</option><option value="4">4 位</option><option value="6">6 位</option></select></div>
@@ -110,23 +136,7 @@
       <p class="sidebar-footnote">网关用量有变化时立即刷新，另以 30 秒间隔检查更新。</p>
     </aside>
 
-    <section class="receipt-column" aria-label="费用小票预览">
-      <div class="preview-meta"><span>小票预览</span><span id="last-updated">等候最新账单</span></div>
-      <article id="receipt" class="receipt" aria-label="Gateway 用量小票" aria-busy="true">
-        <header class="receipt-heading">
-          <div class="shop-row"><span class="shop-mark" aria-hidden="true">M.</span><span class="brand-name" id="receipt-brand">MAGPIE GATEWAY</span><span class="receipt-seal">USAGE</span></div>
-          <div class="receipt-title-row"><div><p class="overline">YOUR USAGE STATEMENT</p><h2 id="receipt-title-text">今日账单</h2></div><time class="receipt-date" id="receipt-date">—</time></div>
-          <div class="receipt-period"><span>账单周期</span><span id="receipt-period-text">读取中</span></div>
-        </header>
-        <div class="perforation" aria-hidden="true"></div>
-        <div class="receipt-sections" id="receipt-sections"><div class="empty-state"><span class="loading-mark" aria-hidden="true"></span><p>正在读取网关账单</p><small>正在从 Magpie 用量记录更新统计</small></div></div>
-        <footer class="receipt-foot">
-          <div class="unpriced-note" id="unpriced-note" hidden>部分调用缺少价格记录，已从已知费用中单独统计。</div>
-          <div class="status-block" id="load-state" role="status" aria-live="polite" hidden></div>
-        </footer>
-      </article>
-      <p class="receipt-caption">导出图片仅包含小票区域。</p>
-    </section>
+
   </main>
   <script src="app.js"></script>
 </body>

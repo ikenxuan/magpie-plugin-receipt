@@ -1,8 +1,10 @@
 import {
   DEFAULT_OPTIONS,
+  RECEIPT_BASE_WIDTH,
   createBarcode,
   getPeriodRange,
   normalizeExtensions,
+  resolveReceiptTitle,
   resolveModules,
   shiftDate,
   summarizeUsage,
@@ -10,8 +12,8 @@ import {
 import { dataSources, receiptModules } from "./extensions.mjs";
 
 const FONT_LIMIT = 16 * 1024 * 1024;
-const MAX_IMAGE_SIDE = 8192;
-const MAX_IMAGE_PIXELS = 24_000_000;
+const MAX_IMAGE_SIDE = 16384;
+const MAX_IMAGE_PIXELS = 40_000_000;
 const EXPORT_MIME = {
   jpeg: "image/jpeg",
   webp: "image/webp",
@@ -49,6 +51,7 @@ const state = {
   fontMime: "",
   backgroundData: "",
   backgroundMime: "",
+  exporting: false,
   extensionData: {},
   extensionErrors: {},
   eventSource: null,
@@ -329,7 +332,7 @@ function trendModule(module, summary) {
   const moreNote = summary.from && summary.from !== "all" && trendPoints(summary).length === 14
     ? `<p class="micro-disclaimer">显示区间内最近 14 日</p>`
     : "";
-  return moduleSection(module, "DAILY SPEND · USD BASIS", `<div class="trend-bars" style="--bar-count:${Math.max(points.length, 1)}">${bars.join("")}</div>${moreNote}`);
+  return moduleSection(module, "DAILY SPEND", `<div class="trend-bars" style="--bar-count:${Math.max(points.length, 1)}">${bars.join("")}</div>${moreNote}`);
 }
 
 function noteModule(module) {
@@ -359,6 +362,7 @@ function renderBarcode(summary) {
 function updateReceiptAppearance() {
   const hasImage = state.options.background === "image" && state.options.backgroundId;
   receipt.dataset.background = state.options.background === "image" && !hasImage ? "paper" : state.options.background;
+  $("#receipt-frame").dataset.background = receipt.dataset.background;
   receipt.style.setProperty("--receipt-paper", state.options.paper);
   receipt.style.setProperty("--receipt-ink", state.options.ink);
   receipt.style.setProperty("--receipt-accent", state.options.accent);
@@ -408,9 +412,11 @@ function renderReceipt() {
   }).join("");
 
   $("#receipt-brand").textContent = state.options.brand;
-  $("#receipt-title-text").textContent = state.options.receiptTitle;
-  $("#receipt-date").textContent = summary.date || summary.today || "—";
-  $("#receipt-date").setAttribute("datetime", summary.date || summary.today || "");
+  $("#receipt-title-text").textContent = resolveReceiptTitle(
+    state.options.receiptTitle,
+    state.selection,
+    summary.today || state.today || localDate(),
+  );
   const rangeText = summary.from === summary.date
     ? summary.date
     : `${summary.from || "—"} — ${summary.date || "—"}`;
@@ -424,21 +430,27 @@ function renderReceipt() {
   updateReceiptAppearance();
   renderBarcode(summary);
   fitTotalCost();
+  fitReceiptPreview();
 }
 
 function fitTotalCost() {
-  const amount = receipt.querySelector(".amount-integer");
-  if (!amount) return;
-  amount.style.removeProperty("font-size");
-  const total = amount.parentElement;
-  const otherWidth = [...total.children].filter((child) => child !== amount)
-    .reduce((width, child) => width + child.getBoundingClientRect().width, 0);
-  const available = total.clientWidth - otherWidth - parseFloat(getComputedStyle(total).gap) * (total.children.length - 1);
-  const naturalWidth = amount.scrollWidth;
+  const total = receipt.querySelector(".total-cost");
+  if (!total) return;
+  total.style.removeProperty("font-size");
+  const styles = getComputedStyle(total);
+  const gaps = parseFloat(styles.gap) * (total.children.length - 1);
+  const naturalWidth = [...total.children].reduce((width, child) => width + child.scrollWidth, 0);
+  const available = total.clientWidth - gaps;
   if (naturalWidth > available && available > 0) {
-    const size = parseFloat(getComputedStyle(amount).fontSize) * available / naturalWidth;
-    amount.style.fontSize = `${size}px`;
+    total.style.fontSize = `${Math.floor(parseFloat(styles.fontSize) * available / naturalWidth)}px`;
   }
+}
+
+function fitReceiptPreview() {
+  const frame = $("#receipt-frame");
+  const scale = Math.min(1, frame.clientWidth / RECEIPT_BASE_WIDTH);
+  receipt.style.transform = `scale(${scale})`;
+  frame.style.height = `${Math.ceil(receipt.offsetHeight * scale)}px`;
 }
 
 function setConnection(status, label) {
@@ -572,7 +584,7 @@ function stopUsageEvents() {
 
 function updateModuleList() {
   const list = $("#module-list");
-  list.innerHTML = state.options.modules.map((module, index) => `<li class="module-row" data-module-id="${escapeHTML(module.id)}"><input class="module-toggle" type="checkbox" aria-label="启用${escapeHTML(module.title)}模块" ${module.enabled ? "checked" : ""}><input class="module-title" type="text" maxlength="48" aria-label="模块显示名称" value="${escapeHTML(module.title)}"><button class="module-move" type="button" data-move="up" aria-label="上移${escapeHTML(module.title)}" ${index === 0 ? "disabled" : ""}>↑</button><button class="module-move" type="button" data-move="down" aria-label="下移${escapeHTML(module.title)}" ${index === state.options.modules.length - 1 ? "disabled" : ""}>↓</button></li>`).join("");
+  list.innerHTML = state.options.modules.map((module, index) => `<li class="module-row" data-module-id="${escapeHTML(module.id)}"><label class="module-toggle-target"><input class="module-toggle" type="checkbox" aria-label="启用${escapeHTML(module.title)}模块" ${module.enabled ? "checked" : ""}></label><input class="module-title" type="text" maxlength="48" aria-label="模块显示名称" value="${escapeHTML(module.title)}"><button class="module-move" type="button" data-move="up" aria-label="上移${escapeHTML(module.title)}" ${index === 0 ? "disabled" : ""}>↑</button><button class="module-move" type="button" data-move="down" aria-label="下移${escapeHTML(module.title)}" ${index === state.options.modules.length - 1 ? "disabled" : ""}>↓</button></li>`).join("");
   $("#note-field").hidden = !state.options.modules.find((module) => module.id === "note")?.enabled;
 }
 
@@ -899,20 +911,23 @@ async function builtinFontCSS() {
 async function createReceiptSVG() {
   const builtinFonts = await builtinFontCSS();
   await document.fonts.ready;
-  const bounds = receipt.getBoundingClientRect();
-  const width = Math.ceil(bounds.width);
+  // Preview transforms never change the 720px layout used for export.
+  const width = RECEIPT_BASE_WIDTH;
   const height = Math.ceil(receipt.scrollHeight);
   const clone = receipt.cloneNode(true);
   copyComputedStyles(receipt, clone);
   clone.style.width = `${width}px`;
   clone.style.height = `${height}px`;
   clone.style.margin = "0";
+  clone.style.transform = "none";
   clone.style.boxShadow = "none";
   const backgroundImage = getComputedStyle(receipt).backgroundImage;
   clone.style.setProperty("--receipt-background-image", backgroundImage);
   clone.style.backgroundImage = backgroundImage;
   if (state.options.background === "image" && state.backgroundData) {
-    clone.style.backgroundImage = `url("${state.backgroundData}")`;
+    const embeddedBackground = `url("${state.backgroundData}")`;
+    clone.style.setProperty("--receipt-background-image", embeddedBackground);
+    clone.style.backgroundImage = embeddedBackground;
     clone.style.backgroundColor = state.options.paper;
     clone.style.backgroundPosition = "center";
     clone.style.backgroundSize = state.options.backgroundFit === "repeat" ? "auto" : state.options.backgroundFit;
@@ -980,37 +995,34 @@ async function exportReceipt() {
     return;
   }
 
+  if (state.exporting) return;
+  state.exporting = true;
   button.disabled = true;
   status.textContent = "正在渲染小票…";
   try {
     const format = $("#export-format").value;
-    const requestedWidth = Number($("#export-width").value);
     const scale = Number($("#export-scale").value);
-    const { markup, width: sourceWidth, height: sourceHeight, background, paper, name } = await createReceiptSVG();
-    if (!Number.isFinite(requestedWidth) || requestedWidth < 320 || requestedWidth > 2048) {
-      throw new Error("票面宽度需介于 320 到 2048 像素。");
-    }
     if (![1, 2, 3, 4].includes(scale)) throw new Error("请选择 1× 到 4× 的清晰度。");
+    const { markup, width: sourceWidth, height: sourceHeight, background, paper, name } = await createReceiptSVG();
+    const targetWidth = RECEIPT_BASE_WIDTH * scale;
+    const targetHeight = sourceHeight * scale;
+    // Rasterize the SVG at the requested resolution so text and bars stay sharp.
+    const scaledMarkup = markup.replace(`width="${sourceWidth}" height="${sourceHeight}"`, `width="${targetWidth}" height="${targetHeight}"`);
 
     if (format === "svg") {
-      const svgWidth = requestedWidth * scale;
-      const svgHeight = Math.ceil(sourceHeight * svgWidth / sourceWidth);
-      const svg = markup.replace(`width="${sourceWidth}" height="${sourceHeight}"`, `width="${svgWidth}" height="${svgHeight}"`);
-      const saved = await saveExport(new Blob([svg], { type: "image/svg+xml" }), format, name);
-      status.textContent = `SVG 已保存 · ${svgWidth} × ${svgHeight} px${saved.path ? ` · ${saved.path}` : ""}`;
+      const saved = await saveExport(new Blob([scaledMarkup], { type: "image/svg+xml" }), format, name);
+      status.textContent = `SVG 已保存 · ${targetWidth} × ${targetHeight} px${saved.path ? ` · ${saved.path}` : ""}`;
       return;
     }
 
-    const targetWidth = requestedWidth * scale;
-    const targetHeight = Math.ceil(sourceHeight * requestedWidth / sourceWidth * scale);
     if (targetWidth > MAX_IMAGE_SIDE || targetHeight > MAX_IMAGE_SIDE) {
-      throw new Error(`图片尺寸为 ${targetWidth} × ${targetHeight} px，超过本插件每边 ${MAX_IMAGE_SIDE} px 的绘图范围，请降低宽度或清晰度。`);
+      throw new Error(`图片尺寸为 ${targetWidth} × ${targetHeight} px，超过每边 ${MAX_IMAGE_SIDE} px 的绘图范围，请降低倍率、减少模块或选择 SVG。`);
     }
     if (targetWidth * targetHeight > MAX_IMAGE_PIXELS) {
-      throw new Error("图片像素总量过大，请降低票面宽度或清晰度。");
+      throw new Error("图片超过 4000 万像素，请降低倍率、减少模块或选择 SVG。");
     }
 
-    const svgBlob = new Blob([markup], { type: "image/svg+xml;charset=utf-8" });
+    const svgBlob = new Blob([scaledMarkup], { type: "image/svg+xml;charset=utf-8" });
     const source = await imageFromBlob(svgBlob);
     const canvas = document.createElement("canvas");
     canvas.width = targetWidth;
@@ -1043,6 +1055,7 @@ async function exportReceipt() {
   } catch (error) {
     status.textContent = `导出失败：${error.message || error}`;
   } finally {
+    state.exporting = false;
     button.disabled = false;
   }
 }
@@ -1083,9 +1096,6 @@ function bindControls() {
     event.target.value = String(height);
     setOption("barcodeHeight", height);
   });
-  $("#export-width").addEventListener("change", (event) => {
-    event.target.value = String(Math.max(320, Math.min(2048, Number(event.target.value) || 420)));
-  });
 
   $("#module-list").addEventListener("change", (event) => {
     const row = event.target.closest(".module-row");
@@ -1117,8 +1127,10 @@ async function boot() {
     applyOptionsToControls();
     updateExportButton();
     bindControls();
-    new ResizeObserver(fitTotalCost).observe(receipt);
-    void document.fonts.ready.then(fitTotalCost);
+    const previewObserver = new ResizeObserver(fitReceiptPreview);
+    previewObserver.observe($("#receipt-frame"));
+    previewObserver.observe(receipt);
+    void document.fonts.ready.then(() => { fitTotalCost(); fitReceiptPreview(); });
 
     try { await loadCustomFont(); }
     catch (error) { $("#font-status").textContent = `自定义字体载入失败：${error.message || error}`; }

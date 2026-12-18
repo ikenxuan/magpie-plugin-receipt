@@ -1,3 +1,5 @@
+export const RECEIPT_BASE_WIDTH = 720;
+
 export const MODULES = [
   { id: "cost", label: "费用总额", enabled: true },
   { id: "tokens", label: "Token 明细", enabled: true },
@@ -102,6 +104,26 @@ export function getPeriodRange(selection, today) {
   }
 }
 
+export function resolveReceiptTitle(value, selection = {}, today = "") {
+  const configured = typeof value === "string" ? value.trim().slice(0, 40) : "";
+  if (configured && configured !== DEFAULT_OPTIONS.receiptTitle) return configured;
+
+  switch (selection.period) {
+    case "day":
+      return selection.date && selection.date !== today ? "当日账单" : "今日账单";
+    case "week":
+      return "近 7 日账单";
+    case "month":
+      return "近 30 日账单";
+    case "all":
+      return "全部账单";
+    case "range":
+      return "区间账单";
+    default:
+      return DEFAULT_OPTIONS.receiptTitle;
+  }
+}
+
 function positive(value) {
   const number = Number(value);
   return Number.isFinite(number) ? Math.max(0, number) : 0;
@@ -129,9 +151,8 @@ export function summarizeUsage(day = {}) {
 
     for (const entry of records(agent.models)) {
       const modelName = entry.model || "未知模型";
-      const providerName = entry.providerName || entry.provider || "Gateway";
-      const key = `${entry.provider || providerName}/${modelName}`;
-      const model = models.get(key) || { name: `${providerName} · ${modelName}`, model: modelName, provider: providerName, calls: 0, cost: 0, tokens: 0 };
+      const key = modelName;
+      const model = models.get(key) || { name: modelName, model: modelName, calls: 0, cost: 0, tokens: 0 };
       model.calls += positive(entry.calls);
       model.cost += positive(entry.cost);
       model.tokens += positive(entry.input) + positive(entry.output) + positive(entry.cacheRead) + positive(entry.cacheWrite);
