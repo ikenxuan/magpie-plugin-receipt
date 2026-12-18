@@ -1,0 +1,60 @@
+{
+  "name": "magpie-plugin-receipt",
+  "version": "1.0.0",
+  "description": "A live gateway spending receipt for Magpie, with modular statistics, custom fonts and high-resolution image exports.",
+  "type": "module",
+  "main": "index.mjs",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ikenxuan/magpie-plugin-receipt.git"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "magpie-page",
+    "usage",
+    "receipt"
+  ],
+  "files": [
+    "index.mjs",
+    "server.mjs",
+    "page",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node scripts/check.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "magpie": {
+    "name": "费用小票",
+    "summary": {
+      "zh": "将网关费用与 Token 用量排成可自定义、可导出的实时小票。",
+      "en": "Live gateway spending, beautifully typeset as a customizable receipt."
+    },
+    "page": {
+      "title": "Usage receipt",
+      "titles": {
+        "zh": "费用小票",
+        "zh-TW": "費用小票"
+      },
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 46137,
+        "option": "servicePort"
+      }
+    },
+    "permissions": [
+      "usage:day"
+    ]
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
