@@ -2,17 +2,128 @@
 (() => {
   // page/core.mjs
   var RECEIPT_BASE_WIDTH = 720;
+  var FONT_CATEGORIES = [
+    { id: "sans", label: "现代无衬线" },
+    { id: "serif", label: "编辑衬线" },
+    { id: "print", label: "打印小票" },
+    { id: "pixel", label: "像素复古" }
+  ];
+  var FONTS = [
+    {
+      id: "instrument-sans",
+      name: "Instrument Sans",
+      category: "sans",
+      family: "Instrument Sans",
+      description: "清晰克制的现代无衬线",
+      files: [
+        { path: "instrumentsans/InstrumentSans[wdth,wght].ttf", weight: "100 900", style: "normal" }
+      ]
+    },
+    {
+      id: "instrument-serif",
+      name: "Instrument Serif",
+      category: "serif",
+      family: "Instrument Serif",
+      description: "高对比编辑衬线",
+      files: [
+        { path: "instrumentserif/InstrumentSerif-Regular.ttf", weight: "400", style: "normal" }
+      ]
+    },
+    {
+      id: "ibm-plex-mono",
+      name: "IBM Plex Mono",
+      category: "print",
+      family: "IBM Plex Mono",
+      description: "经典等宽 · 明细与数字",
+      files: [
+        { path: "ibmplexmono/IBMPlexMono-Regular.ttf", weight: "400", style: "normal" }
+      ]
+    },
+    {
+      id: "courier-prime",
+      name: "Courier Prime",
+      category: "print",
+      family: "Courier Prime",
+      description: "打字机小票质感",
+      files: [
+        { path: "courierprime/CourierPrime-Regular.ttf", weight: "400", style: "normal" },
+        { path: "courierprime/CourierPrime-Bold.ttf", weight: "700", style: "normal" }
+      ]
+    },
+    {
+      id: "space-mono",
+      name: "Space Mono",
+      category: "print",
+      family: "Space Mono",
+      description: "现代几何等宽",
+      files: [
+        { path: "spacemono/SpaceMono-Regular.ttf", weight: "400", style: "normal" }
+      ]
+    },
+    {
+      id: "press-start-2p",
+      name: "Press Start 2P",
+      category: "pixel",
+      family: "Press Start 2P",
+      description: "8-bit 街机标题",
+      files: [
+        { path: "pressstart2p/PressStart2P-Regular.ttf", weight: "400", style: "normal" }
+      ]
+    },
+    {
+      id: "silkscreen",
+      name: "Silkscreen",
+      category: "pixel",
+      family: "Silkscreen",
+      description: "轻量像素标题",
+      files: [
+        { path: "silkscreen/Silkscreen-Regular.ttf", weight: "400", style: "normal" }
+      ]
+    },
+    {
+      id: "vt323",
+      name: "VT323",
+      category: "pixel",
+      family: "VT323",
+      description: "终端屏幕像素字",
+      files: [
+        { path: "vt323/VT323-Regular.ttf", weight: "400", style: "normal" }
+      ]
+    }
+  ];
+  var FONT_REGIONS = [
+    { id: "brand", label: "店面名称", description: "票头品牌与店铺名", defaultFont: "ibm-plex-mono" },
+    { id: "title", label: "小票标题", description: "账单主标题", defaultFont: "instrument-sans" },
+    { id: "period", label: "周期与时间", description: "统计日期与账单周期", defaultFont: "ibm-plex-mono" },
+    { id: "total", label: "费用总额", description: "最醒目的金额数字", defaultFont: "instrument-sans" },
+    { id: "section", label: "模块标题", description: "各数据模块的名称", defaultFont: "instrument-sans" },
+    { id: "body", label: "明细正文", description: "指标名称、说明与备注", defaultFont: "instrument-sans" },
+    { id: "values", label: "明细数值", description: "金额、数量、模型 ID 与辅助标签", defaultFont: "ibm-plex-mono" },
+    { id: "barcode", label: "条码与落款", description: "条码编号与底部落款", defaultFont: "ibm-plex-mono" }
+  ];
+  var DEFAULT_FONT_REGIONS = Object.fromEntries(
+    FONT_REGIONS.map(({ id, defaultFont }) => [id, defaultFont])
+  );
+  var BUILTIN_FONT_IDS = FONTS.map(({ id }) => id);
+  var CUSTOM_FONT_ASSET = /^[a-f0-9]{64}\.(?:woff2?|ttf|otf)$/;
+  var FONT_MIME = {
+    woff2: "font/woff2",
+    woff: "font/woff",
+    ttf: "font/ttf",
+    otf: "font/otf"
+  };
+  var MAX_CUSTOM_FONTS = 12;
   var MODULES = [
-    { id: "cost", label: "费用总额", enabled: true },
-    { id: "tokens", label: "Token 明细", enabled: true },
-    { id: "calls", label: "网关调用", enabled: true },
-    { id: "cache", label: "缓存用量", enabled: false },
-    { id: "models", label: "模型分项", enabled: true },
-    { id: "agents", label: "应用分项", enabled: false },
-    { id: "trend", label: "每日趋势", enabled: true },
-    { id: "note", label: "自定义备注", enabled: false },
-    { id: "barcode", label: "票据条形码", enabled: true },
-    { id: "footer", label: "小票落款", enabled: true }
+    { id: "cost", label: "费用总额", description: "主金额、平均调用费用与未计价调用", enabled: true },
+    { id: "tokens", label: "Token 明细", description: "输入、输出与缓存 Token 合计", enabled: true },
+    { id: "calls", label: "网关调用", description: "总调用、成功与错误响应", enabled: true },
+    { id: "cache", label: "缓存用量", description: "缓存读取、写入与未知状态", enabled: false },
+    { id: "models", label: "模型分项", description: "按模型 ID 合并费用与调用量", enabled: true },
+    { id: "agents", label: "应用分项", description: "按调用应用汇总费用与 Token", enabled: false },
+    { id: "trend", label: "每日趋势", description: "区间内最近 14 日的费用柱状图", enabled: true },
+    { id: "note", label: "自定义备注", description: "票面中间的个人留言", enabled: false },
+    { id: "barcode", label: "票据条形码", description: "可调高度的 Code 39 装饰条码", enabled: true },
+    { id: "footer", label: "小票落款", description: "底部品牌与致谢落款", enabled: true }
   ];
   var DEFAULT_OPTIONS = {
     brand: "MAGPIE GATEWAY",
@@ -28,12 +139,67 @@
     barcodeHeight: 128,
     customFont: "",
     customFontId: "",
-    fontId: "",
+    fontId: "instrument-sans",
+    fontRegions: DEFAULT_FONT_REGIONS,
+    customFonts: [],
     customBackground: "",
     backgroundId: "",
     backgroundFit: "cover",
     servicePort: 46137
   };
+  function fontMimeForAsset(assetId) {
+    const extension = String(assetId).split(".").at(-1);
+    return FONT_MIME[extension] || "";
+  }
+  function customFontIdFor(assetId) {
+    return `custom-${assetId}`;
+  }
+  function customFontFamily(assetId) {
+    return `ReceiptCustom-${String(assetId).slice(0, 12)}`;
+  }
+  function normalizeCustomFonts(saved, legacy = {}) {
+    const entries = [];
+    const add = (assetId, name, fallbackName) => {
+      if (!CUSTOM_FONT_ASSET.test(assetId)) return;
+      const id = customFontIdFor(assetId);
+      if (entries.some((entry) => entry.id === id) || entries.length >= MAX_CUSTOM_FONTS) return;
+      const cleaned = typeof name === "string" ? name.trim().slice(0, 80) : "";
+      entries.push({
+        id,
+        name: cleaned || fallbackName,
+        assetId,
+        format: fontMimeForAsset(assetId)
+      });
+    };
+    for (const item of Array.isArray(saved) ? saved : []) {
+      if (!item || typeof item !== "object") continue;
+      const assetId = typeof item.assetId === "string" ? item.assetId : typeof item.id === "string" && item.id.startsWith("custom-") ? item.id.slice("custom-".length) : "";
+      add(assetId, item.name, `自定义字体 ${entries.length + 1}`);
+    }
+    const legacyCandidates = [
+      legacy.assetId,
+      legacy.customFontId,
+      legacy.fontId
+    ];
+    for (const candidate of legacyCandidates) {
+      if (typeof candidate === "string") {
+        add(candidate, legacy.name ?? legacy.customFont, "自定义字体");
+      }
+    }
+    return entries;
+  }
+  function normalizeFontRegions(saved, availableFontIds = []) {
+    const source = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+    const allowed = /* @__PURE__ */ new Set([...BUILTIN_FONT_IDS, ...availableFontIds, "inherit"]);
+    return Object.fromEntries(FONT_REGIONS.map((region) => {
+      const value = source[region.id];
+      return [region.id, typeof value === "string" && allowed.has(value) ? value : region.defaultFont];
+    }));
+  }
+  function resolveFontId(value, customFonts = []) {
+    const allowed = /* @__PURE__ */ new Set([...BUILTIN_FONT_IDS, ...customFonts.map(({ id }) => id)]);
+    return typeof value === "string" && allowed.has(value) ? value : DEFAULT_OPTIONS.fontId;
+  }
   function normalizeExtensions(definitions = [], moduleDefinitions = []) {
     const sources = /* @__PURE__ */ new Map();
     const modules = [];
@@ -49,6 +215,7 @@
       modules.push({
         id: `extension-${module.id}`,
         label: typeof module.label === "string" ? module.label.slice(0, 48) : module.id,
+        description: typeof module.description === "string" ? module.description.slice(0, 80) : "来自本地扩展的数据模块",
         enabled: module.enabled === true,
         source: module.source,
         field: module.field,
@@ -230,6 +397,56 @@
       unknownIds: [...userOptions.keys()].filter((id) => !registered.has(id))
     };
   }
+  function reorderModules(modules, orderedEnabledIds = []) {
+    const list = records(modules).filter((module) => typeof module.id === "string");
+    const enabledById = /* @__PURE__ */ new Map();
+    for (const module of list) {
+      if (module.enabled) enabledById.set(module.id, module);
+    }
+    const seen = /* @__PURE__ */ new Set();
+    const enabled = [];
+    for (const id of Array.isArray(orderedEnabledIds) ? orderedEnabledIds : []) {
+      const module = enabledById.get(id);
+      if (!module || seen.has(id)) continue;
+      seen.add(id);
+      enabled.push(module);
+    }
+    for (const [id, module] of enabledById) {
+      if (!seen.has(id)) enabled.push(module);
+    }
+    return [...enabled, ...list.filter((module) => !module.enabled)];
+  }
+  function setModuleEnabled(modules, id, enabled) {
+    const list = records(modules).filter((module) => typeof module.id === "string");
+    const target = list.find((module) => module.id === id);
+    if (!target) return list;
+    const rest = list.filter((module) => module.id !== id);
+    if (enabled) {
+      let insertAt = 0;
+      for (let index = rest.length - 1; index >= 0; index -= 1) {
+        if (rest[index].enabled) {
+          insertAt = index + 1;
+          break;
+        }
+      }
+      rest.splice(insertAt, 0, { ...target, enabled: true });
+      return rest;
+    }
+    return [
+      ...rest.filter((module) => module.enabled),
+      { ...target, enabled: false },
+      ...rest.filter((module) => !module.enabled)
+    ];
+  }
+  function moveModule(modules, id, direction) {
+    const list = records(modules).filter((module) => typeof module.id === "string");
+    const enabled = list.filter((module) => module.enabled);
+    const index = enabled.findIndex((module) => module.id === id);
+    const destination = index + direction;
+    if (index < 0 || destination < 0 || destination >= enabled.length) return list;
+    [enabled[index], enabled[destination]] = [enabled[destination], enabled[index]];
+    return reorderModules(list, enabled.map((module) => module.id));
+  }
   function createBarcode(value) {
     const readable = String(value).toUpperCase().replace(/[^A-Z0-9. -$/+%]/g, "-").slice(0, 20) || "MAGPIE";
     const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
@@ -261,11 +478,18 @@
     jpeg: "image/jpeg",
     webp: "image/webp"
   };
-  var BUILTIN_FONTS = [
-    { family: "Instrument Serif", file: "instrumentserif/InstrumentSerif-Regular.ttf", weight: "400" },
-    { family: "Instrument Sans", file: "instrumentsans/InstrumentSans[wdth,wght].ttf", weight: "100 900" },
-    { family: "IBM Plex Mono", file: "ibmplexmono/IBMPlexMono-Regular.ttf", weight: "400" }
-  ];
+  var FONT_FORMATS = {
+    woff2: "font/woff2",
+    woff: "font/woff",
+    ttf: "font/ttf",
+    otf: "font/otf"
+  };
+  var FONT_CSS_FORMATS = {
+    "font/woff2": "woff2",
+    "font/woff": "woff",
+    "font/ttf": "truetype",
+    "font/otf": "opentype"
+  };
   var embeddedBuiltinFonts;
   var extensions = normalizeExtensions(dataSources, receiptModules);
   var serviceBase = new URL(".", location.href);
@@ -288,9 +512,9 @@
     savedRevision: 0,
     saveRetryDelay: 2e3,
     optionsRevision: 0,
-    fontFace: null,
-    fontData: "",
-    fontMime: "",
+    fontRuntime: /* @__PURE__ */ new Map(),
+    layerDrag: null,
+    activeTab: "export",
     backgroundData: "",
     backgroundMime: "",
     exporting: false,
@@ -377,6 +601,13 @@
       ...module,
       title: cleanText(module.title, module.label, 48) || module.label
     }));
+    const customFonts = normalizeCustomFonts(source.customFonts, {
+      assetId: source.customFontId,
+      name: source.customFont,
+      fontId: source.fontId
+    });
+    const availableFontIds = customFonts.map(({ id }) => id);
+    const fontId = resolveFontId(source.fontId, customFonts);
     const legacyFontData = typeof source.fontData === "string" && source.fontData.length <= Math.ceil(640 * 1024 * 4 / 3) + 8 ? source.fontData : "";
     return {
       ...DEFAULT_OPTIONS,
@@ -393,9 +624,12 @@
       decimals: [2, 3, 4, 6].includes(Number(source.decimals)) ? Number(source.decimals) : 4,
       barcodeHeight: Math.max(64, Math.min(240, Number(source.barcodeHeight) || DEFAULT_OPTIONS.barcodeHeight)),
       customFont: cleanText(source.customFont, "", 100),
-      customFontId: /^[a-f0-9]{64}\.(?:woff2?|ttf|otf)$/.test(source.customFontId || source.fontId) ? source.customFontId || source.fontId : "",
+      customFontId: customFonts[0]?.assetId || "",
       fontData: legacyFontData,
-      fontFormat: ["font/woff2", "font/woff", "font/ttf", "font/otf"].includes(source.fontFormat) ? source.fontFormat : "",
+      fontFormat: Object.values(FONT_FORMATS).includes(source.fontFormat) ? source.fontFormat : "",
+      fontId,
+      fontRegions: normalizeFontRegions(source.fontRegions, availableFontIds),
+      customFonts,
       backgroundId: /^[a-f0-9]{64}\.(?:png|jpeg|webp)$/.test(source.backgroundId || source.customBackground) ? source.backgroundId || source.customBackground : "",
       backgroundFit: ["cover", "contain", "repeat"].includes(source.backgroundFit) ? source.backgroundFit : "cover"
     };
@@ -467,10 +701,10 @@
   function receiptLine(label, value, options = {}) {
     const classes = options.strong ? "receipt-line strong" : "receipt-line";
     const hint = options.hint ? `<small class="line-hint">${escapeHTML(options.hint)}</small>` : "";
-    return `<div class="${classes}"><span>${escapeHTML(label)}${hint}</span><span>${escapeHTML(value)}</span></div>`;
+    return `<div class="${classes}"><span class="receipt-line-label">${escapeHTML(label)}${hint}</span><span class="receipt-line-value">${escapeHTML(value)}</span></div>`;
   }
   function moduleSection(module, meta, content, extraClass = "") {
-    return `<section class="receipt-module module-${module.id} ${extraClass}"><div class="module-heading"><span>${escapeHTML(module.title)}</span><small>${escapeHTML(meta)}</small></div>${content}</section>`;
+    return `<section class="receipt-module module-${module.id} ${extraClass}"><div class="module-heading"><span class="module-heading-title">${escapeHTML(module.title)}</span><small>${escapeHTML(meta)}</small></div>${content}</section>`;
   }
   function costModule(module, summary) {
     const total = moneyText(summary.cost);
@@ -561,6 +795,27 @@
     $("#barcode-caption").textContent = barcode.encoded;
     $("#barcode-svg").setAttribute("aria-label", `装饰性 Code 39 条码 ${barcode.encoded}`);
   }
+  function fontDefinition(fontId) {
+    const builtin = FONTS.find(({ id }) => id === fontId);
+    if (builtin) return builtin;
+    const custom = state.options?.customFonts?.find(({ id }) => id === fontId);
+    if (!custom) return null;
+    return {
+      id: custom.id,
+      name: custom.name,
+      family: customFontFamily(custom.assetId),
+      category: "custom"
+    };
+  }
+  function fontStack(fontId) {
+    const definition = fontDefinition(fontId);
+    if (!definition) return '"Instrument Sans", sans-serif';
+    return `"${definition.family}", "Instrument Sans", sans-serif`;
+  }
+  function resolvedRegionFont(regionId) {
+    const selected = state.options?.fontRegions?.[regionId];
+    return selected && selected !== "inherit" ? selected : state.options.fontId;
+  }
   function updateReceiptAppearance() {
     const hasImage = state.options.background === "image" && state.options.backgroundId;
     receipt.dataset.background = state.options.background === "image" && !hasImage ? "paper" : state.options.background;
@@ -573,9 +828,10 @@
     const texture = state.options.background === "paper";
     receipt.style.setProperty("--receipt-background-size", texture ? "4px 4px" : state.options.backgroundFit === "repeat" ? "auto" : state.options.backgroundFit);
     receipt.style.setProperty("--receipt-background-repeat", texture || state.options.backgroundFit === "repeat" ? "repeat" : "no-repeat");
-    for (const variable of ["--receipt-font", "--serif", "--mono"]) {
-      if (state.fontFace) receipt.style.setProperty(variable, '"ReceiptCustom", sans-serif');
-      else receipt.style.removeProperty(variable);
+    receipt.style.setProperty("--receipt-font", fontStack(state.options.fontId));
+    receipt.style.setProperty("--receipt-font-default", fontStack(state.options.fontId));
+    for (const region of FONT_REGIONS) {
+      receipt.style.setProperty(`--receipt-font-${region.id}`, fontStack(resolvedRegionFont(region.id)));
     }
   }
   function paperTexture() {
@@ -586,6 +842,82 @@
   }
   function footerModule() {
     return '<div class="footer-credit"><span>MAGPIE / USAGE RECEIPT</span><span>THANK YOU</span></div>';
+  }
+  function moduleIcon(moduleId) {
+    const icons = {
+      cost: '<path d="M10 3.2v13.6M13.4 6.2c-.7-.9-1.9-1.4-3.4-1.4-2 0-3.4 1-3.4 2.5 0 3.5 6.8 1.6 6.8 5.1 0 1.5-1.4 2.6-3.5 2.6-1.6 0-3-.6-3.8-1.7"/>',
+      tokens: '<path d="M4 6.2h12M4 10h8M4 13.8h10"/><circle cx="15.5" cy="10" r="1.1" fill="currentColor" stroke="none"/>',
+      calls: '<path d="M5.2 4.2 8 9l-2.2 2.2c1.1 2.2 2.8 3.9 5 5L13 14l4.8 2.8-1 2.2c-.5 1-1.7 1.4-2.8 1-4.6-1.6-8.2-5.2-9.8-9.8-.4-1.1 0-2.3 1-2.8Z" transform="translate(0 -1.5) scale(.92)"/>',
+      cache: '<ellipse cx="10" cy="5.5" rx="6" ry="2.5"/><path d="M4 5.5v4.5c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5.5M4 10v4.5c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V10"/>',
+      models: '<rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.2"/><rect x="11" y="3.5" width="5.5" height="5.5" rx="1.2"/><rect x="3.5" y="11" width="5.5" height="5.5" rx="1.2"/><rect x="11" y="11" width="5.5" height="5.5" rx="1.2"/>',
+      agents: '<circle cx="10" cy="6.2" r="2.8"/><path d="M4.5 16.2c.5-3 2.6-4.7 5.5-4.7s5 1.7 5.5 4.7"/>',
+      trend: '<path d="M3.5 15.5h13M5.5 12.5v-3M9 12.5V6.5M12.5 12.5v-5M16 12.5V4"/>',
+      note: '<path d="M5 4.5h10v8.2l-3 2.8H5Z"/><path d="M7.5 7.5h5M7.5 10h3.5"/>',
+      barcode: '<path d="M4 5v10M6.5 5v10M9 5v10M12 5v10M14 5v10M16 5v10"/>',
+      footer: '<path d="M4 6h12M4 10h12M4 14h7"/>'
+    };
+    return `<svg class="module-icon" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${icons[moduleId] || '<rect x="4" y="4" width="12" height="12" rx="2"/><path d="M7 10h6"/>'}</svg>`;
+  }
+  function enabledModules() {
+    return state.options.modules.filter((module) => module.enabled);
+  }
+  function updateModuleList() {
+    const layers = $("#layer-list");
+    const library = $("#module-library");
+    const enabled = enabledModules();
+    const disabled = state.options.modules.filter((module) => !module.enabled);
+    const enabledCount = $("#enabled-module-count");
+    const libraryCount = $("#library-module-count");
+    if (enabledCount) enabledCount.textContent = `${enabled.length} 个模块`;
+    if (libraryCount) libraryCount.textContent = `${disabled.length} 个可用`;
+    if (layers) {
+      layers.innerHTML = enabled.length ? enabled.map((module, index) => `
+        <li class="layer-row" data-module-id="${escapeHTML(module.id)}">
+          <button class="layer-handle" type="button" data-drag-handle aria-label="拖动调整${escapeHTML(module.title)}的位置" title="拖动排序">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><circle cx="7" cy="5" r="1.3"/><circle cx="13" cy="5" r="1.3"/><circle cx="7" cy="10" r="1.3"/><circle cx="13" cy="10" r="1.3"/><circle cx="7" cy="15" r="1.3"/><circle cx="13" cy="15" r="1.3"/></svg>
+          </button>
+          <span class="layer-index">${String(index + 1).padStart(2, "0")}</span>
+          <span class="layer-symbol">${moduleIcon(module.id)}</span>
+          <div class="layer-copy">
+            <input class="module-title" type="text" maxlength="48" aria-label="${escapeHTML(module.label)}显示名称" value="${escapeHTML(module.title)}">
+            <small>${escapeHTML(module.description || "自定义数据模块")}</small>
+          </div>
+          <div class="layer-actions">
+            <button class="icon-action" type="button" data-move="up" aria-label="上移${escapeHTML(module.title)}" title="上移" ${index === 0 ? "disabled" : ""}>
+              <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5-5 5 5"/></svg>
+              <span>上移</span>
+            </button>
+            <button class="icon-action" type="button" data-move="down" aria-label="下移${escapeHTML(module.title)}" title="下移" ${index === enabled.length - 1 ? "disabled" : ""}>
+              <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 5 5 5-5"/></svg>
+              <span>下移</span>
+            </button>
+            <button class="icon-action remove-action" type="button" data-remove-module aria-label="从票面移除${escapeHTML(module.title)}" title="从票面移除">
+              <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>
+              <span>移除</span>
+            </button>
+          </div>
+        </li>`).join("") : `<li class="layer-empty"><strong>票面还是空的</strong><span>从下方组件库添加一个模块。</span></li>`;
+    }
+    if (library) {
+      library.innerHTML = disabled.length ? disabled.map((module) => `
+        <li class="library-row" data-module-id="${escapeHTML(module.id)}">
+          <span class="library-symbol">${moduleIcon(module.id)}</span>
+          <div class="library-copy">
+            <strong>${escapeHTML(module.title)}</strong>
+            <small>${escapeHTML(module.description || "自定义数据模块")}</small>
+          </div>
+          <button class="add-module-button" type="button" data-add-module aria-label="添加${escapeHTML(module.title)}到票面">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M10 4v12M4 10h12"/></svg>
+            <span>添加</span>
+          </button>
+        </li>`).join("") : `<li class="library-empty"><span>所有模块都已在票面中。</span></li>`;
+    }
+    const noteEnabled = state.options.modules.some((module) => module.id === "note" && module.enabled);
+    const barcodeEnabled = state.options.modules.some((module) => module.id === "barcode" && module.enabled);
+    const noteField = $("#note-field");
+    const barcodeField = $("#barcode-field");
+    if (noteField) noteField.hidden = !noteEnabled;
+    if (barcodeField) barcodeField.hidden = !barcodeEnabled;
   }
   function renderReceipt() {
     if (!state.summary || !state.options) return;
@@ -767,11 +1099,6 @@
     state.eventSource?.close();
     state.eventSource = null;
   }
-  function updateModuleList() {
-    const list = $("#module-list");
-    list.innerHTML = state.options.modules.map((module, index) => `<li class="module-row" data-module-id="${escapeHTML(module.id)}"><label class="module-toggle-target"><input class="module-toggle" type="checkbox" aria-label="启用${escapeHTML(module.title)}模块" ${module.enabled ? "checked" : ""}></label><input class="module-title" type="text" maxlength="48" aria-label="模块显示名称" value="${escapeHTML(module.title)}"><button class="module-move" type="button" data-move="up" aria-label="上移${escapeHTML(module.title)}" ${index === 0 ? "disabled" : ""}>↑</button><button class="module-move" type="button" data-move="down" aria-label="下移${escapeHTML(module.title)}" ${index === state.options.modules.length - 1 ? "disabled" : ""}>↓</button></li>`).join("");
-    $("#note-field").hidden = !state.options.modules.find((module) => module.id === "note")?.enabled;
-  }
   function applyOptionsToControls() {
     $("#brand-name").value = state.options.brand;
     $("#receipt-title").value = state.options.receiptTitle;
@@ -784,7 +1111,9 @@
     $("#paper-mode").value = state.options.background;
     $("#background-fit").value = state.options.backgroundFit;
     $("#barcode-height").value = String(state.options.barcodeHeight);
+    updateFontControls();
     updateModuleList();
+    updateReceiptAppearance();
   }
   function setOption(key, value) {
     state.options[key] = value;
@@ -828,16 +1157,223 @@
     renderReceipt();
     scheduleSave();
   }
-  function moveModule(id, direction) {
-    const index = state.options.modules.findIndex((module2) => module2.id === id);
-    const destination = index + direction;
-    if (index < 0 || destination < 0 || destination >= state.options.modules.length) return;
-    const [module] = state.options.modules.splice(index, 1);
-    state.options.modules.splice(destination, 0, module);
+  function commitModuleOrder(ids, { save = true, refreshList = true } = {}) {
+    state.options.modules = reorderModules(state.options.modules, ids);
+    state.optionsRevision += 1;
+    if (refreshList) updateModuleList();
+    renderReceipt();
+    if (save) scheduleSave();
+  }
+  function previewModuleOrder(ids) {
+    state.options.modules = reorderModules(state.options.modules, ids);
+    renderReceipt();
+  }
+  function moveModule2(id, direction, focusHandle = false) {
+    const next = moveModule(state.options.modules, id, direction);
+    if (next === state.options.modules) return;
+    state.options.modules = next;
     state.optionsRevision += 1;
     updateModuleList();
     renderReceipt();
     scheduleSave();
+    if (focusHandle) {
+      const row = $("#layer-list").querySelector(`[data-module-id="${CSS.escape(id)}"]`);
+      row?.querySelector("[data-drag-handle]")?.focus();
+    }
+  }
+  function setModuleEnabled2(id, enabled) {
+    state.options.modules = setModuleEnabled(state.options.modules, id, enabled);
+    state.optionsRevision += 1;
+    updateModuleList();
+    renderReceipt();
+    scheduleSave();
+  }
+  function startLayerDrag(event) {
+    const handle = event.target.closest("[data-drag-handle]");
+    const row = event.target.closest(".layer-row");
+    if (!handle || !row || !event.isPrimary || event.pointerType === "mouse" && event.button !== 0 || state.layerDrag) return;
+    event.preventDefault();
+    const list = $("#layer-list");
+    const rect = row.getBoundingClientRect();
+    state.layerDrag = {
+      pointerId: event.pointerId,
+      row,
+      handle,
+      list,
+      grabOffsetY: Math.max(0, Math.min(rect.height, event.clientY - rect.top)),
+      startY: event.clientY,
+      pointerY: event.clientY,
+      originalIds: [...list.querySelectorAll(".layer-row")].map((item) => item.dataset.moduleId),
+      moved: false,
+      scrollFrame: 0
+    };
+    handle.setPointerCapture(event.pointerId);
+    row.classList.add("is-dragging");
+    row.style.zIndex = "2";
+    row.style.transform = "translateY(0)";
+    list.classList.add("is-sorting");
+    document.body.classList.add("is-layer-dragging");
+  }
+  function positionLayerDrag(drag) {
+    const rows = [...drag.list.querySelectorAll(".layer-row")];
+    let before = null;
+    for (const candidate of rows) {
+      if (candidate === drag.row) continue;
+      const bounds = candidate.getBoundingClientRect();
+      if (drag.pointerY < bounds.top + bounds.height / 2) {
+        before = candidate;
+        break;
+      }
+    }
+    const reference = before || null;
+    const alreadyPlaced = reference ? drag.row.nextElementSibling === reference : drag.row === rows.at(-1);
+    if (!alreadyPlaced) {
+      drag.list.insertBefore(drag.row, reference);
+      previewModuleOrder([...drag.list.querySelectorAll(".layer-row")].map((item) => item.dataset.moduleId));
+    }
+    drag.row.style.transform = "none";
+    const rowRect = drag.row.getBoundingClientRect();
+    const targetTop = drag.pointerY - drag.grabOffsetY;
+    const delta = Math.max(-180, Math.min(180, targetTop - rowRect.top));
+    drag.row.style.transform = `translateY(${delta}px)`;
+  }
+  function layerAutoScrollSpeed(drag) {
+    const topEdge = 76 + 64;
+    const bottomEdge = window.innerHeight - 64;
+    if (drag.pointerY < topEdge && window.scrollY > 0) {
+      return -Math.max(4, Math.min(18, Math.ceil((topEdge - drag.pointerY) / 5)));
+    }
+    if (drag.pointerY > bottomEdge && window.scrollY + window.innerHeight < document.documentElement.scrollHeight) {
+      return Math.max(4, Math.min(18, Math.ceil((drag.pointerY - bottomEdge) / 5)));
+    }
+    return 0;
+  }
+  function startLayerAutoScroll(drag) {
+    if (drag.scrollFrame) return;
+    const step = () => {
+      if (state.layerDrag !== drag) {
+        drag.scrollFrame = 0;
+        return;
+      }
+      const speed = layerAutoScrollSpeed(drag);
+      if (speed) {
+        const previous = window.scrollY;
+        window.scrollBy(0, speed);
+        if (window.scrollY !== previous) positionLayerDrag(drag);
+      }
+      drag.scrollFrame = requestAnimationFrame(step);
+    };
+    drag.scrollFrame = requestAnimationFrame(step);
+  }
+  function moveLayerDrag(event) {
+    const drag = state.layerDrag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    event.preventDefault();
+    drag.pointerY = event.clientY;
+    if (!drag.moved && Math.abs(event.clientY - drag.startY) > 6) drag.moved = true;
+    if (!drag.moved) {
+      drag.row.style.transform = `translateY(${Math.max(-16, Math.min(16, event.clientY - drag.startY))}px)`;
+      return;
+    }
+    positionLayerDrag(drag);
+    startLayerAutoScroll(drag);
+  }
+  function finishLayerDrag(drag, { cancel = false } = {}) {
+    if (state.layerDrag !== drag) return;
+    state.layerDrag = null;
+    if (drag.scrollFrame) cancelAnimationFrame(drag.scrollFrame);
+    drag.row.classList.remove("is-dragging");
+    drag.row.style.removeProperty("z-index");
+    drag.row.style.removeProperty("transform");
+    drag.list.classList.remove("is-sorting");
+    document.body.classList.remove("is-layer-dragging");
+    if (drag.handle?.hasPointerCapture?.(drag.pointerId)) drag.handle.releasePointerCapture(drag.pointerId);
+    if (drag.moved) {
+      if (cancel) {
+        previewModuleOrder(drag.originalIds);
+        updateModuleList();
+      } else {
+        commitModuleOrder([...drag.list.querySelectorAll(".layer-row")].map((item) => item.dataset.moduleId));
+      }
+    } else {
+      updateModuleList();
+    }
+  }
+  function endLayerDrag(event) {
+    const drag = state.layerDrag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (event.type === "pointerup") {
+      drag.pointerY = event.clientY;
+      if (drag.moved) positionLayerDrag(drag);
+    }
+    finishLayerDrag(drag, { cancel: event.type === "pointercancel" });
+  }
+  function updateFontControls() {
+    const globalSelect = $("#global-font");
+    const regionContainer = $("#font-region-list");
+    const customList = $("#custom-font-list");
+    const customCount = $("#custom-font-count");
+    if (!globalSelect || !regionContainer) return;
+    const options = [
+      ...FONTS.map((font) => ({ id: font.id, label: font.name, category: font.category })),
+      ...state.options.customFonts.map((font) => ({ id: font.id, label: font.name, category: "custom" }))
+    ];
+    globalSelect.innerHTML = FONT_CATEGORIES.map((category) => {
+      const items = options.filter((font) => font.category === category.id);
+      if (!items.length) return "";
+      return `<optgroup label="${escapeHTML(category.label)}">${items.map((font) => `<option value="${escapeHTML(font.id)}">${escapeHTML(font.label)}</option>`).join("")}</optgroup>`;
+    }).join("") + (state.options.customFonts.length ? `<optgroup label="自定义字体">${state.options.customFonts.map((font) => `<option value="${escapeHTML(font.id)}">${escapeHTML(font.name)}</option>`).join("")}</optgroup>` : "");
+    globalSelect.value = state.options.fontId;
+    const globalName = fontDefinition(state.options.fontId)?.name || "Instrument Sans";
+    regionContainer.innerHTML = FONT_REGIONS.map((region) => {
+      const value = state.options.fontRegions[region.id];
+      const groupedOptions = FONT_CATEGORIES.map((category) => {
+        const items = options.filter((font) => font.category === category.id);
+        if (!items.length) return "";
+        return `<optgroup label="${escapeHTML(category.label)}">${items.map((font) => `<option value="${escapeHTML(font.id)}">${escapeHTML(font.label)}</option>`).join("")}</optgroup>`;
+      }).join("") + (state.options.customFonts.length ? `<optgroup label="自定义字体">${state.options.customFonts.map((font) => `<option value="${escapeHTML(font.id)}">${escapeHTML(font.name)}</option>`).join("")}</optgroup>` : "");
+      return `
+      <div class="region-font-row">
+        <label for="font-region-${region.id}">
+          <strong>${escapeHTML(region.label)}</strong>
+          <small>${escapeHTML(region.description)}</small>
+        </label>
+        <select id="font-region-${region.id}" data-font-region="${region.id}">
+          <option value="inherit">跟随默认 · ${escapeHTML(globalName)}</option>
+          ${groupedOptions}
+        </select>
+      </div>`;
+    }).join("");
+    regionContainer.querySelectorAll("select").forEach((select) => {
+      select.value = state.options.fontRegions[select.dataset.fontRegion] || "inherit";
+    });
+    if (customCount) {
+      customCount.textContent = `${state.options.customFonts.length} / ${MAX_CUSTOM_FONTS}`;
+    }
+    if (customList) {
+      customList.innerHTML = state.options.customFonts.length ? state.options.customFonts.map((font) => `
+        <li class="custom-font-row" data-font-id="${escapeHTML(font.id)}">
+          <span class="custom-font-preview" style="font-family:&quot;${escapeHTML(customFontFamily(font.assetId))}&quot;, sans-serif">Aa 小票</span>
+          <span class="custom-font-copy">
+            <strong>${escapeHTML(font.name)}</strong>
+            <small>${escapeHTML(font.assetId.split(".").at(-1).toUpperCase())} · 自定义字体</small>
+          </span>
+          <button class="text-button remove-custom-font" type="button" data-remove-font="${escapeHTML(font.id)}" aria-label="移除自定义字体 ${escapeHTML(font.name)}">移除</button>
+        </li>`).join("") : `<li class="custom-font-empty">还没有上传自定义字体。</li>`;
+    }
+  }
+  function selectSettingsTab(tabId, focus = false) {
+    const tabs = [...document.querySelectorAll('[role="tab"][data-settings-tab]')];
+    if (!tabs.some((tab) => tab.dataset.settingsTab === tabId)) return;
+    state.activeTab = tabId;
+    for (const tab of tabs) {
+      const active = tab.dataset.settingsTab === tabId;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      const panel = document.getElementById(tab.getAttribute("aria-controls"));
+      if (panel) panel.hidden = !active;
+      if (active && focus) tab.focus();
+    }
   }
   function bufferToBase64(buffer) {
     const bytes = new Uint8Array(buffer);
@@ -847,52 +1383,70 @@
     }
     return btoa(binary);
   }
-  async function installFont(data, format) {
-    const source = `url("data:${format};base64,${data}")`;
-    const face = new FontFace("ReceiptCustom", source);
+  async function installCustomFont(font, data, format) {
+    const family = customFontFamily(font.assetId);
+    const face = new FontFace(family, `url("data:${format};base64,${data}")`);
     await face.load();
-    if (state.fontFace) document.fonts.delete(state.fontFace);
+    const existing = state.fontRuntime.get(font.id);
+    if (existing?.face) document.fonts.delete(existing.face);
     document.fonts.add(face);
-    state.fontFace = face;
-    state.fontData = data;
-    state.fontMime = format;
+    state.fontRuntime.set(font.id, { face, data, mime: format });
+  }
+  async function loadCustomFonts() {
+    const status = $("#font-status");
+    const failed = [];
+    for (const font of state.options.customFonts) {
+      if (state.fontRuntime.has(font.id)) continue;
+      const mime = fontMimeForAsset(font.assetId) || font.format;
+      try {
+        const data = (await assetDataURL("fonts", font.assetId, mime)).split(",")[1];
+        await installCustomFont(font, data, mime);
+      } catch (error) {
+        failed.push(`${font.name}: ${error.message || error}`);
+      }
+    }
+    if (failed.length) status.textContent = `部分自定义字体载入失败：${failed.join("；")}`;
+    else if (state.options.customFonts.length) status.textContent = `已载入 ${state.options.customFonts.length} 个自定义字体。`;
+    updateFontControls();
     updateReceiptAppearance();
     renderReceipt();
   }
-  async function loadCustomFont() {
-    const { customFontId, fontData, fontFormat } = state.options;
-    if (customFontId) {
-      const extension = customFontId.split(".").at(-1);
-      const formats = { woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf" };
-      state.fontMime = formats[extension] || fontFormat;
-      state.fontData = (await assetDataURL("fonts", customFontId, state.fontMime)).split(",")[1];
-      await installFont(state.fontData, state.fontMime);
-      $("#font-status").textContent = state.options.customFont || "已载入自定义字体";
+  async function migrateLegacyFont() {
+    const { fontData, fontFormat, customFont } = state.options;
+    if (!fontData || !fontFormat) return;
+    const bytes = Uint8Array.from(atob(fontData), (character) => character.charCodeAt(0));
+    const extensionByFormat = { "font/woff2": "woff2", "font/woff": "woff", "font/ttf": "ttf", "font/otf": "otf" };
+    const extension = extensionByFormat[fontFormat];
+    const file = new File([bytes], customFont || `legacy.${extension}`, { type: fontFormat });
+    const asset = await uploadAsset("fonts", file);
+    const migrated = normalizeCustomFonts([{ assetId: asset.id, name: customFont || `旧版字体.${extension}` }])[0];
+    if (!migrated) {
+      state.options.fontData = "";
+      state.options.fontFormat = "";
+      state.options.customFont = "";
+      state.options.customFontId = "";
+      $("#font-status").textContent = "旧版字体无法迁移，已保留当前字体。";
       return;
     }
-    if (!fontData || !fontFormat) return;
-    state.fontData = fontData;
-    state.fontMime = fontFormat;
-    await installFont(fontData, fontFormat);
-    await migrateLegacyFont();
-    $("#font-status").textContent = state.options.customFont || "已载入旧版自定义字体";
-  }
-  async function migrateLegacyFont() {
-    const bytes = Uint8Array.from(atob(state.options.fontData), (character) => character.charCodeAt(0));
-    const extensionByFormat = { "font/woff2": "woff2", "font/woff": "woff", "font/ttf": "ttf", "font/otf": "otf" };
-    const extension = extensionByFormat[state.options.fontFormat];
-    const file = new File([bytes], state.options.customFont || `legacy.${extension}`, { type: state.options.fontFormat });
-    const asset = await uploadAsset("fonts", file);
-    state.options.customFontId = asset.id;
+    const fontDataBase64 = fontData;
     state.options.fontData = "";
+    state.options.fontFormat = "";
+    state.options.customFont = "";
+    state.options.customFontId = "";
+    if (!state.options.customFonts.some((font) => font.id === migrated.id) && state.options.customFonts.length < MAX_CUSTOM_FONTS) {
+      state.options.customFonts = [...state.options.customFonts, migrated];
+    }
+    if (!state.options.fontRegions || !state.options.fontRegions.title) state.options.fontRegions = { ...DEFAULT_FONT_REGIONS };
+    await installCustomFont(migrated, fontDataBase64, fontFormat);
+    updateFontControls();
     state.optionsRevision += 1;
     scheduleSave();
+    $("#font-status").textContent = `已迁移旧版字体 ${migrated.name}。`;
   }
   async function uploadFont(file) {
     if (!file) return;
     const extension = file.name.toLowerCase().split(".").at(-1);
-    const formats = { woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf" };
-    const format = formats[extension];
+    const format = FONT_FORMATS[extension];
     const status = $("#font-status");
     if (!format) {
       status.textContent = "请选择 WOFF2、WOFF、TTF 或 OTF 字体。";
@@ -902,18 +1456,35 @@
       status.textContent = "字体文件不能超过 16 MiB。";
       return;
     }
+    if (state.options.customFonts.length >= MAX_CUSTOM_FONTS) {
+      status.textContent = `最多可保存 ${MAX_CUSTOM_FONTS} 个自定义字体。`;
+      return;
+    }
     status.textContent = "正在载入字体…";
     try {
       const asset = await uploadAsset("fonts", file);
       const fontData = bufferToBase64(await file.arrayBuffer());
-      await installFont(fontData, format);
-      state.options.customFont = file.name;
+      const id = customFontIdFor(asset.id);
+      const existing = state.options.customFonts.find((font2) => font2.id === id);
+      const font = existing || {
+        id,
+        name: file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "自定义字体",
+        assetId: asset.id,
+        format
+      };
+      await installCustomFont(font, fontData, format);
+      if (!existing) state.options.customFonts = [...state.options.customFonts, font];
       state.options.customFontId = asset.id;
+      state.options.customFont = font.name;
       state.options.fontData = "";
       state.options.fontFormat = format;
+      if ($("#apply-uploaded-font").checked) state.options.fontId = font.id;
       state.optionsRevision += 1;
-      status.textContent = `已载入 ${file.name}`;
+      updateFontControls();
+      updateReceiptAppearance();
+      renderReceipt();
       scheduleSave();
+      status.textContent = existing ? `${font.name} 已存在，并已设为默认字体。` : `已载入 ${font.name}，可在各区域分别选用。`;
     } catch (error) {
       status.textContent = `字体载入失败：${error.message || error}`;
     } finally {
@@ -970,19 +1541,26 @@
     $("#background-status").textContent = "已移除自定义背景图片。";
     scheduleSave();
   }
-  function removeFont() {
-    if (state.fontFace) document.fonts.delete(state.fontFace);
-    state.fontFace = null;
-    state.fontData = "";
-    state.fontMime = "";
-    state.options.customFont = "";
-    state.options.customFontId = "";
-    state.options.fontData = "";
-    state.options.fontFormat = "";
+  function removeFont(fontId) {
+    const target = state.options.customFonts.find((font) => font.id === fontId);
+    if (!target) return;
+    const runtime = state.fontRuntime.get(target.id);
+    if (runtime?.face) document.fonts.delete(runtime.face);
+    state.fontRuntime.delete(target.id);
+    state.options.customFonts = state.options.customFonts.filter((font) => font.id !== target.id);
+    if (state.options.fontId === target.id) state.options.fontId = DEFAULT_OPTIONS.fontId;
+    for (const region of FONT_REGIONS) {
+      if (state.options.fontRegions[region.id] === target.id) {
+        state.options.fontRegions[region.id] = region.defaultFont;
+      }
+    }
+    state.options.customFontId = state.options.customFonts[0]?.assetId || "";
+    state.options.customFont = state.options.customFonts[0]?.name || "";
     state.optionsRevision += 1;
     updateReceiptAppearance();
     renderReceipt();
-    $("#font-status").textContent = "已移除自定义字体。";
+    updateFontControls();
+    $("#font-status").textContent = `已移除 ${target.name}，引用区域已自动回退。`;
     scheduleSave();
   }
   function periodChanged(period) {
@@ -1058,17 +1636,26 @@
   }
   async function builtinFontCSS() {
     if (!embeddedBuiltinFonts) {
-      embeddedBuiltinFonts = Promise.all(BUILTIN_FONTS.map(async ({ family, file, weight }) => {
-        const response = await fetch(new URL(`fonts/${file}`, serviceBase));
+      const files = FONTS.flatMap((font) => font.files.map((file) => ({ ...file, family: font.family })));
+      embeddedBuiltinFonts = Promise.all(files.map(async ({ family, path, weight, style }) => {
+        const response = await fetch(new URL(`fonts/${path}`, serviceBase));
         if (!response.ok) throw new Error(`无法载入导出字体 ${family}。`);
         const data = bufferToBase64(await response.arrayBuffer());
-        return `@font-face{font-family:"${family}";src:url(data:font/ttf;base64,${data}) format("truetype");font-weight:${weight};font-style:normal}`;
+        return `@font-face{font-family:"${family}";src:url(data:font/ttf;base64,${data}) format("truetype");font-weight:${weight};font-style:${style || "normal"}}`;
       })).then((fonts) => fonts.join("\n"));
       embeddedBuiltinFonts.catch(() => {
         embeddedBuiltinFonts = void 0;
       });
     }
     return embeddedBuiltinFonts;
+  }
+  function customFontCSS() {
+    return state.options.customFonts.flatMap((font) => {
+      const runtime = state.fontRuntime.get(font.id);
+      if (!runtime?.data || !runtime.mime) return [];
+      const format = FONT_CSS_FORMATS[runtime.mime] || "truetype";
+      return [`@font-face{font-family:"${customFontFamily(font.assetId)}";src:url(data:${runtime.mime};base64,${runtime.data}) format("${format}")}`];
+    }).join("\n");
   }
   async function createReceiptSVG() {
     const builtinFonts = await builtinFontCSS();
@@ -1095,7 +1682,7 @@
       clone.style.backgroundRepeat = state.options.backgroundFit === "repeat" ? "repeat" : "no-repeat";
     }
     clone.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
-    const embeddedFont = state.fontData && state.fontMime ? `@font-face{font-family:ReceiptCustom;src:url(data:${state.fontMime};base64,${state.fontData})}` : "";
+    const embeddedFont = customFontCSS();
     const serialized = new XMLSerializer().serializeToString(clone);
     const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><title>Magpie 费用小票</title><foreignObject x="0" y="0" width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;height:${height}px;overflow:hidden"><style>${builtinFonts}
 ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
@@ -1185,7 +1772,7 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
       context.drawImage(source, 0, 0, targetWidth, targetHeight);
       if (format === "png") {
         const blob2 = await canvasBlob(canvas, "image/png");
-        const saved2 = blob2.size <= 16 * 1024 * 1024 ? await magpie.image.save(blob2, name) : await saveExport(blob2, format, name);
+        const saved2 = blob2.size <= 16 * 1024 * 1024 && magpie.image?.save ? await magpie.image.save(blob2, name) : await saveExport(blob2, format, name);
         status.textContent = `PNG 已保存 · ${targetWidth} × ${targetHeight} px${saved2?.path ? ` · ${saved2.path}` : ""}`;
         return;
       }
@@ -1206,13 +1793,52 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
     document.querySelectorAll(".period-button").forEach((button) => {
       button.addEventListener("click", () => periodChanged(button.dataset.period));
     });
+    const tabs = [...document.querySelectorAll('[role="tab"][data-settings-tab]')];
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => selectSettingsTab(tab.dataset.settingsTab));
+      tab.addEventListener("keydown", (event) => {
+        const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+        if (!keys.includes(event.key)) return;
+        event.preventDefault();
+        let next = index;
+        if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+        if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+        if (event.key === "Home") next = 0;
+        if (event.key === "End") next = tabs.length - 1;
+        selectSettingsTab(tabs[next].dataset.settingsTab, true);
+      });
+    });
     $("#selected-day").addEventListener("change", (event) => applyDateSelection(event.target.value));
     $("#apply-range").addEventListener("click", applyDateRange);
     $("#refresh-button").addEventListener("click", () => void refreshUsage());
     $("#export-button").addEventListener("click", () => void exportReceipt());
     $("#export-format").addEventListener("change", updateExportButton);
     $("#font-file").addEventListener("change", (event) => void uploadFont(event.target.files?.[0]));
-    $("#remove-font").addEventListener("click", removeFont);
+    $("#global-font").addEventListener("change", (event) => {
+      state.options.fontId = resolveFontId(event.target.value, state.options.customFonts);
+      state.optionsRevision += 1;
+      updateFontControls();
+      updateReceiptAppearance();
+      renderReceipt();
+      scheduleSave();
+    });
+    $("#font-region-list").addEventListener("change", (event) => {
+      const select = event.target.closest("[data-font-region]");
+      if (!select) return;
+      const regionId = select.dataset.fontRegion;
+      const region = FONT_REGIONS.find(({ id }) => id === regionId);
+      if (!region) return;
+      const value = select.value === "inherit" ? "inherit" : resolveFontId(select.value, state.options.customFonts);
+      state.options.fontRegions[regionId] = value;
+      state.optionsRevision += 1;
+      updateReceiptAppearance();
+      renderReceipt();
+      scheduleSave();
+    });
+    $("#custom-font-list").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-remove-font]");
+      if (button) removeFont(button.dataset.removeFont);
+    });
     $("#background-file").addEventListener("change", (event) => void uploadBackground(event.target.files?.[0]));
     $("#remove-background").addEventListener("click", removeBackground);
     $("#brand-name").addEventListener("input", (event) => setOption("brand", event.target.value.slice(0, 40)));
@@ -1237,19 +1863,45 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
       event.target.value = String(height);
       setOption("barcodeHeight", height);
     });
-    $("#module-list").addEventListener("change", (event) => {
-      const row = event.target.closest(".module-row");
+    $("#layer-list").addEventListener("change", (event) => {
+      const row = event.target.closest(".layer-row");
       if (!row) return;
       const module = state.options.modules.find((item) => item.id === row.dataset.moduleId);
       if (!module) return;
-      if (event.target.matches(".module-toggle")) updateModule(module.id, { enabled: event.target.checked });
       if (event.target.matches(".module-title")) updateModule(module.id, { title: event.target.value.trim().slice(0, 48) || module.label });
     });
-    $("#module-list").addEventListener("click", (event) => {
+    $("#layer-list").addEventListener("click", (event) => {
+      const remove = event.target.closest("[data-remove-module]");
+      if (remove) {
+        const row2 = remove.closest(".layer-row");
+        setModuleEnabled2(row2.dataset.moduleId, false);
+        return;
+      }
       const button = event.target.closest("[data-move]");
       if (!button) return;
-      const row = button.closest(".module-row");
-      moveModule(row.dataset.moduleId, button.dataset.move === "up" ? -1 : 1);
+      const row = button.closest(".layer-row");
+      moveModule2(row.dataset.moduleId, button.dataset.move === "up" ? -1 : 1);
+    });
+    $("#layer-list").addEventListener("keydown", (event) => {
+      const handle = event.target.closest("[data-drag-handle]");
+      if (!handle || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      const row = handle.closest(".layer-row");
+      moveModule2(row.dataset.moduleId, event.key === "ArrowUp" ? -1 : 1, true);
+    });
+    $("#module-library").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-add-module]");
+      if (!button) return;
+      const row = button.closest(".library-row");
+      setModuleEnabled2(row.dataset.moduleId, true);
+    });
+    const layerList = $("#layer-list");
+    layerList.addEventListener("pointerdown", startLayerDrag);
+    layerList.addEventListener("pointermove", moveLayerDrag);
+    layerList.addEventListener("pointerup", endLayerDrag);
+    layerList.addEventListener("pointercancel", endLayerDrag);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && state.layerDrag) finishLayerDrag(state.layerDrag, { cancel: true });
     });
   }
   async function boot() {
@@ -1266,6 +1918,7 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
       applyOptionsToControls();
       updateExportButton();
       bindControls();
+      selectSettingsTab(state.activeTab);
       const previewObserver = new ResizeObserver(fitReceiptPreview);
       previewObserver.observe($("#receipt-frame"));
       previewObserver.observe(receipt);
@@ -1274,7 +1927,8 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
         fitReceiptPreview();
       });
       try {
-        await loadCustomFont();
+        await loadCustomFonts();
+        await migrateLegacyFont();
       } catch (error) {
         $("#font-status").textContent = `自定义字体载入失败：${error.message || error}`;
       }

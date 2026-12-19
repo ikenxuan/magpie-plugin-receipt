@@ -1,16 +1,132 @@
 export const RECEIPT_BASE_WIDTH = 720;
 
+export const FONT_CATEGORIES = [
+  { id: "sans", label: "现代无衬线" },
+  { id: "serif", label: "编辑衬线" },
+  { id: "print", label: "打印小票" },
+  { id: "pixel", label: "像素复古" },
+];
+
+export const FONTS = [
+  {
+    id: "instrument-sans",
+    name: "Instrument Sans",
+    category: "sans",
+    family: "Instrument Sans",
+    description: "清晰克制的现代无衬线",
+    files: [
+      { path: "instrumentsans/InstrumentSans[wdth,wght].ttf", weight: "100 900", style: "normal" },
+    ],
+  },
+  {
+    id: "instrument-serif",
+    name: "Instrument Serif",
+    category: "serif",
+    family: "Instrument Serif",
+    description: "高对比编辑衬线",
+    files: [
+      { path: "instrumentserif/InstrumentSerif-Regular.ttf", weight: "400", style: "normal" },
+    ],
+  },
+  {
+    id: "ibm-plex-mono",
+    name: "IBM Plex Mono",
+    category: "print",
+    family: "IBM Plex Mono",
+    description: "经典等宽 · 明细与数字",
+    files: [
+      { path: "ibmplexmono/IBMPlexMono-Regular.ttf", weight: "400", style: "normal" },
+    ],
+  },
+  {
+    id: "courier-prime",
+    name: "Courier Prime",
+    category: "print",
+    family: "Courier Prime",
+    description: "打字机小票质感",
+    files: [
+      { path: "courierprime/CourierPrime-Regular.ttf", weight: "400", style: "normal" },
+      { path: "courierprime/CourierPrime-Bold.ttf", weight: "700", style: "normal" },
+    ],
+  },
+  {
+    id: "space-mono",
+    name: "Space Mono",
+    category: "print",
+    family: "Space Mono",
+    description: "现代几何等宽",
+    files: [
+      { path: "spacemono/SpaceMono-Regular.ttf", weight: "400", style: "normal" },
+    ],
+  },
+  {
+    id: "press-start-2p",
+    name: "Press Start 2P",
+    category: "pixel",
+    family: "Press Start 2P",
+    description: "8-bit 街机标题",
+    files: [
+      { path: "pressstart2p/PressStart2P-Regular.ttf", weight: "400", style: "normal" },
+    ],
+  },
+  {
+    id: "silkscreen",
+    name: "Silkscreen",
+    category: "pixel",
+    family: "Silkscreen",
+    description: "轻量像素标题",
+    files: [
+      { path: "silkscreen/Silkscreen-Regular.ttf", weight: "400", style: "normal" },
+    ],
+  },
+  {
+    id: "vt323",
+    name: "VT323",
+    category: "pixel",
+    family: "VT323",
+    description: "终端屏幕像素字",
+    files: [
+      { path: "vt323/VT323-Regular.ttf", weight: "400", style: "normal" },
+    ],
+  },
+];
+
+export const FONT_REGIONS = [
+  { id: "brand", label: "店面名称", description: "票头品牌与店铺名", defaultFont: "ibm-plex-mono" },
+  { id: "title", label: "小票标题", description: "账单主标题", defaultFont: "instrument-sans" },
+  { id: "period", label: "周期与时间", description: "统计日期与账单周期", defaultFont: "ibm-plex-mono" },
+  { id: "total", label: "费用总额", description: "最醒目的金额数字", defaultFont: "instrument-sans" },
+  { id: "section", label: "模块标题", description: "各数据模块的名称", defaultFont: "instrument-sans" },
+  { id: "body", label: "明细正文", description: "指标名称、说明与备注", defaultFont: "instrument-sans" },
+  { id: "values", label: "明细数值", description: "金额、数量、模型 ID 与辅助标签", defaultFont: "ibm-plex-mono" },
+  { id: "barcode", label: "条码与落款", description: "条码编号与底部落款", defaultFont: "ibm-plex-mono" },
+];
+
+export const DEFAULT_FONT_REGIONS = Object.fromEntries(
+  FONT_REGIONS.map(({ id, defaultFont }) => [id, defaultFont]),
+);
+
+export const BUILTIN_FONT_IDS = FONTS.map(({ id }) => id);
+const CUSTOM_FONT_ASSET = /^[a-f0-9]{64}\.(?:woff2?|ttf|otf)$/;
+const FONT_MIME = {
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
+  otf: "font/otf",
+};
+export const MAX_CUSTOM_FONTS = 12;
+
 export const MODULES = [
-  { id: "cost", label: "费用总额", enabled: true },
-  { id: "tokens", label: "Token 明细", enabled: true },
-  { id: "calls", label: "网关调用", enabled: true },
-  { id: "cache", label: "缓存用量", enabled: false },
-  { id: "models", label: "模型分项", enabled: true },
-  { id: "agents", label: "应用分项", enabled: false },
-  { id: "trend", label: "每日趋势", enabled: true },
-  { id: "note", label: "自定义备注", enabled: false },
-  { id: "barcode", label: "票据条形码", enabled: true },
-  { id: "footer", label: "小票落款", enabled: true },
+  { id: "cost", label: "费用总额", description: "主金额、平均调用费用与未计价调用", enabled: true },
+  { id: "tokens", label: "Token 明细", description: "输入、输出与缓存 Token 合计", enabled: true },
+  { id: "calls", label: "网关调用", description: "总调用、成功与错误响应", enabled: true },
+  { id: "cache", label: "缓存用量", description: "缓存读取、写入与未知状态", enabled: false },
+  { id: "models", label: "模型分项", description: "按模型 ID 合并费用与调用量", enabled: true },
+  { id: "agents", label: "应用分项", description: "按调用应用汇总费用与 Token", enabled: false },
+  { id: "trend", label: "每日趋势", description: "区间内最近 14 日的费用柱状图", enabled: true },
+  { id: "note", label: "自定义备注", description: "票面中间的个人留言", enabled: false },
+  { id: "barcode", label: "票据条形码", description: "可调高度的 Code 39 装饰条码", enabled: true },
+  { id: "footer", label: "小票落款", description: "底部品牌与致谢落款", enabled: true },
 ];
 
 export const DEFAULT_OPTIONS = {
@@ -27,7 +143,9 @@ export const DEFAULT_OPTIONS = {
   barcodeHeight: 128,
   customFont: "",
   customFontId: "",
-  fontId: "",
+  fontId: "instrument-sans",
+  fontRegions: DEFAULT_FONT_REGIONS,
+  customFonts: [],
   customBackground: "",
   backgroundId: "",
   backgroundFit: "cover",
@@ -35,6 +153,71 @@ export const DEFAULT_OPTIONS = {
 };
 
 export const QUICK_PERIODS = ["day", "week", "month", "all"];
+
+export function fontMimeForAsset(assetId) {
+  const extension = String(assetId).split(".").at(-1);
+  return FONT_MIME[extension] || "";
+}
+
+export function customFontIdFor(assetId) {
+  return `custom-${assetId}`;
+}
+
+export function customFontFamily(assetId) {
+  return `ReceiptCustom-${String(assetId).slice(0, 12)}`;
+}
+
+export function normalizeCustomFonts(saved, legacy = {}) {
+  const entries = [];
+  const add = (assetId, name, fallbackName) => {
+    if (!CUSTOM_FONT_ASSET.test(assetId)) return;
+    const id = customFontIdFor(assetId);
+    if (entries.some((entry) => entry.id === id) || entries.length >= MAX_CUSTOM_FONTS) return;
+    const cleaned = typeof name === "string" ? name.trim().slice(0, 80) : "";
+    entries.push({
+      id,
+      name: cleaned || fallbackName,
+      assetId,
+      format: fontMimeForAsset(assetId),
+    });
+  };
+
+  for (const item of Array.isArray(saved) ? saved : []) {
+    if (!item || typeof item !== "object") continue;
+    const assetId = typeof item.assetId === "string"
+      ? item.assetId
+      : typeof item.id === "string" && item.id.startsWith("custom-")
+        ? item.id.slice("custom-".length)
+        : "";
+    add(assetId, item.name, `自定义字体 ${entries.length + 1}`);
+  }
+
+  const legacyCandidates = [
+    legacy.assetId,
+    legacy.customFontId,
+    legacy.fontId,
+  ];
+  for (const candidate of legacyCandidates) {
+    if (typeof candidate === "string") {
+      add(candidate, legacy.name ?? legacy.customFont, "自定义字体");
+    }
+  }
+  return entries;
+}
+
+export function normalizeFontRegions(saved, availableFontIds = []) {
+  const source = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+  const allowed = new Set([...BUILTIN_FONT_IDS, ...availableFontIds, "inherit"]);
+  return Object.fromEntries(FONT_REGIONS.map((region) => {
+    const value = source[region.id];
+    return [region.id, typeof value === "string" && allowed.has(value) ? value : region.defaultFont];
+  }));
+}
+
+export function resolveFontId(value, customFonts = []) {
+  const allowed = new Set([...BUILTIN_FONT_IDS, ...customFonts.map(({ id }) => id)]);
+  return typeof value === "string" && allowed.has(value) ? value : DEFAULT_OPTIONS.fontId;
+}
 
 export function normalizeExtensions(definitions = [], moduleDefinitions = []) {
   const sources = new Map();
@@ -53,6 +236,9 @@ export function normalizeExtensions(definitions = [], moduleDefinitions = []) {
     modules.push({
       id: `extension-${module.id}`,
       label: typeof module.label === "string" ? module.label.slice(0, 48) : module.id,
+      description: typeof module.description === "string"
+        ? module.description.slice(0, 80)
+        : "来自本地扩展的数据模块",
       enabled: module.enabled === true,
       source: module.source,
       field: module.field,
@@ -221,6 +407,63 @@ export function resolveModules(saved, extensions = []) {
     })),
     unknownIds: [...userOptions.keys()].filter((id) => !registered.has(id)),
   };
+}
+
+export function reorderModules(modules, orderedEnabledIds = []) {
+  const list = records(modules).filter((module) => typeof module.id === "string");
+  const enabledById = new Map();
+  for (const module of list) {
+    if (module.enabled) enabledById.set(module.id, module);
+  }
+
+  const seen = new Set();
+  const enabled = [];
+  for (const id of Array.isArray(orderedEnabledIds) ? orderedEnabledIds : []) {
+    const module = enabledById.get(id);
+    if (!module || seen.has(id)) continue;
+    seen.add(id);
+    enabled.push(module);
+  }
+  for (const [id, module] of enabledById) {
+    if (!seen.has(id)) enabled.push(module);
+  }
+
+  return [...enabled, ...list.filter((module) => !module.enabled)];
+}
+
+export function setModuleEnabled(modules, id, enabled) {
+  const list = records(modules).filter((module) => typeof module.id === "string");
+  const target = list.find((module) => module.id === id);
+  if (!target) return list;
+  const rest = list.filter((module) => module.id !== id);
+
+  if (enabled) {
+    let insertAt = 0;
+    for (let index = rest.length - 1; index >= 0; index -= 1) {
+      if (rest[index].enabled) {
+        insertAt = index + 1;
+        break;
+      }
+    }
+    rest.splice(insertAt, 0, { ...target, enabled: true });
+    return rest;
+  }
+
+  return [
+    ...rest.filter((module) => module.enabled),
+    { ...target, enabled: false },
+    ...rest.filter((module) => !module.enabled),
+  ];
+}
+
+export function moveModule(modules, id, direction) {
+  const list = records(modules).filter((module) => typeof module.id === "string");
+  const enabled = list.filter((module) => module.enabled);
+  const index = enabled.findIndex((module) => module.id === id);
+  const destination = index + direction;
+  if (index < 0 || destination < 0 || destination >= enabled.length) return list;
+  [enabled[index], enabled[destination]] = [enabled[destination], enabled[index]];
+  return reorderModules(list, enabled.map((module) => module.id));
 }
 
 export function createBarcode(value) {

@@ -21,6 +21,17 @@ const required = [
   "page/fonts/instrumentsans/OFL.txt",
   "page/fonts/ibmplexmono/IBMPlexMono-Regular.ttf",
   "page/fonts/ibmplexmono/OFL.txt",
+  "page/fonts/courierprime/CourierPrime-Regular.ttf",
+  "page/fonts/courierprime/CourierPrime-Bold.ttf",
+  "page/fonts/courierprime/OFL.txt",
+  "page/fonts/spacemono/SpaceMono-Regular.ttf",
+  "page/fonts/spacemono/OFL.txt",
+  "page/fonts/pressstart2p/PressStart2P-Regular.ttf",
+  "page/fonts/pressstart2p/OFL.txt",
+  "page/fonts/silkscreen/Silkscreen-Regular.ttf",
+  "page/fonts/silkscreen/OFL.txt",
+  "page/fonts/vt323/VT323-Regular.ttf",
+  "page/fonts/vt323/OFL.txt",
 ];
 await Promise.all(required.map(async (file) => {
   assert.ok((await stat(new URL(file, root))).size > 0, `Missing or empty plugin file: ${file}`);

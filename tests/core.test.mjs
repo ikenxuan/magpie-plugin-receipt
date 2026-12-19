@@ -1,6 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createBarcode, getPeriodRange, MODULES, normalizeExtensions, resolveModules, resolveReceiptTitle, shiftDate, summarizeUsage } from "../page/core.mjs";
+import { access } from "node:fs/promises";
+import {
+  BUILTIN_FONT_IDS,
+  DEFAULT_FONT_REGIONS,
+  FONTS,
+  FONT_REGIONS,
+  MODULES,
+  createBarcode,
+  customFontFamily,
+  customFontIdFor,
+  fontMimeForAsset,
+  getPeriodRange,
+  moveModule,
+  normalizeCustomFonts,
+  normalizeExtensions,
+  normalizeFontRegions,
+  reorderModules,
+  resolveFontId,
+  resolveModules,
+  resolveReceiptTitle,
+  setModuleEnabled,
+  shiftDate,
+  summarizeUsage,
+} from "../page/core.mjs";
 
 test("quick periods and explicit dates use inclusive calendar days", () => {
   const today = "2026-12-18";
@@ -129,4 +152,82 @@ test("Code 39 barcode is valid, predictable and unique for distinct receipt valu
   assert.ok(first.bars.length > 50);
   assert.ok(first.width > 100);
   assert.ok(first.bars.every(({ x, width }) => x >= 0 && width > 0));
+});
+
+test("built-in fonts include print and pixel families with unique IDs and existing files", async () => {
+  assert.equal(new Set(FONTS.map(({ id }) => id)).size, FONTS.length);
+  assert.deepEqual(new Set(FONTS.map(({ id }) => id)), new Set(BUILTIN_FONT_IDS));
+  assert.ok(FONTS.some(({ category }) => category === "pixel"));
+  assert.ok(FONTS.some(({ category }) => category === "print"));
+  for (const font of FONTS) {
+    assert.ok(font.files.length > 0);
+    for (const file of font.files) {
+      await access(new URL(`../page/fonts/${file.path}`, import.meta.url));
+    }
+  }
+});
+
+test("region font mapping supports independent regions and falls back for invalid choices", () => {
+  const custom = normalizeCustomFonts([
+    { assetId: `${"a".repeat(64)}.ttf`, name: "Pixel Custom" },
+  ]);
+  assert.equal(custom.length, 1);
+  assert.equal(custom[0].id, customFontIdFor(custom[0].assetId));
+  assert.equal(fontMimeForAsset(custom[0].assetId), "font/ttf");
+  assert.match(customFontFamily(custom[0].assetId), /^ReceiptCustom-[a-f0-9]{12}$/);
+
+  const regions = normalizeFontRegions({
+    brand: "press-start-2p",
+    total: custom[0].id,
+    body: "missing-font",
+    values: "inherit",
+  }, custom.map(({ id }) => id));
+  assert.equal(regions.brand, "press-start-2p");
+  assert.equal(regions.total, custom[0].id);
+  assert.equal(regions.body, DEFAULT_FONT_REGIONS.body);
+  assert.equal(regions.values, "inherit");
+  assert.deepEqual(Object.keys(regions), FONT_REGIONS.map(({ id }) => id));
+});
+
+test("custom fonts deduplicate, validate assets, migrate legacy entries and enforce the limit", () => {
+  const valid = `${"b".repeat(64)}.woff2`;
+  const second = `${"c".repeat(64)}.otf`;
+  const normalized = normalizeCustomFonts([
+    { assetId: valid, name: "  First  " },
+    { assetId: valid, name: "Duplicate" },
+    { assetId: "bad.ttf", name: "Unsafe" },
+  ], { assetId: second, name: "Legacy" });
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0].name, "First");
+  assert.equal(normalized[1].assetId, second);
+  assert.equal(normalized[1].format, "font/otf");
+  assert.equal(resolveFontId("custom-does-not-exist", normalized), "instrument-sans");
+  assert.equal(resolveFontId(normalized[0].id, normalized), normalized[0].id);
+
+  const many = Array.from({ length: 15 }, (_, index) => ({
+    assetId: `${index.toString(16).padStart(64, "0")}.ttf`,
+    name: `Font ${index}`,
+  }));
+  assert.equal(normalizeCustomFonts(many).length, 12);
+});
+
+test("module hot-swapping keeps enabled layers ordered and returns disabled modules to the library", () => {
+  const initial = [
+    { id: "cost", enabled: true, label: "Cost" },
+    { id: "tokens", enabled: true, label: "Tokens" },
+    { id: "cache", enabled: false, label: "Cache" },
+  ];
+  const added = setModuleEnabled(initial, "cache", true);
+  assert.deepEqual(added.filter(({ enabled }) => enabled).map(({ id }) => id), ["cost", "tokens", "cache"]);
+  assert.equal(added.find(({ id }) => id === "cache").enabled, true);
+
+  const moved = moveModule(added, "cache", -1);
+  assert.deepEqual(moved.filter(({ enabled }) => enabled).map(({ id }) => id), ["cost", "cache", "tokens"]);
+  const reordered = reorderModules(moved, ["tokens", "cost", "cache"]);
+  assert.deepEqual(reordered.filter(({ enabled }) => enabled).map(({ id }) => id), ["tokens", "cost", "cache"]);
+  assert.ok(reordered.slice(3).every(({ enabled }) => !enabled));
+
+  const removed = setModuleEnabled(reordered, "cost", false);
+  assert.deepEqual(removed.filter(({ enabled }) => enabled).map(({ id }) => id), ["tokens", "cache"]);
+  assert.ok(removed.slice(2).every(({ enabled }) => !enabled));
 });
