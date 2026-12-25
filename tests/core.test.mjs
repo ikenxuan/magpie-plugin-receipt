@@ -58,6 +58,10 @@ test("new-api price model matching prefers a normalized group name before source
   } } };
   assert.equal(resolvePriceModel("deepseek-flash", ["deepseek-v4.1-flash", "deepseek-v4.1-flash-free"], config), "deepseek-flash");
   assert.equal(resolvePriceModel("another-group", ["deepseek-v4.1-flash"], config), "deepseek-v4.1-flash");
+  assert.equal(resolvePriceModel("DeepSeek V4.1 Flash", ["DeepSeek-Flash"], config), "deepseek-v4.1-flash");
+  assert.equal(resolvePriceModel("", ["deepseek-v4.1-flash"], config), "deepseek-v4.1-flash");
+  assert.equal(resolvePriceModel("deepseek", ["deepseek-v4.1-flash", "vendor/ds"], config), "deepseek-flash");
+  assert.equal(resolvePriceModel("DeepSeek", ["DeepSeek-Flash"], config), "deepseek-flash");
 });
 
 test("vendor aliases resolve to the vendor's canonical price model without case-collision errors", () => {
@@ -76,6 +80,42 @@ test("vendor aliases resolve to the vendor's canonical price model without case-
   assert.equal(resolvePriceModel("DeepSeek-Flash", [], config, catalog), "DeepSeek-Flash");
   assert.equal(findCatalogModel(catalog, "DeepSeek-Flash")?.vendor, "MiniMax (minimax.io)");
   assert.equal(findCatalogModel(catalog, "DEEPSEEK-FLASH"), null);
+});
+
+test("a missing price cannot be replaced by another vendor's case variant", () => {
+  const config = { billing_expr: { "DeepSeek-Flash": "p * 0.9", "other-flash": "p", "other-pro": "p * 2" } };
+  const catalog = normalizeModelCatalog([
+    { model_name: "DeepSeek-Flash", vendor_name: "MiniMax" },
+    { model_name: "deepseek-flash", vendor_name: "DeepSeek" },
+    { model_name: "other-flash", vendor_name: "Other" },
+    { model_name: "other-pro", vendor_name: "Other" },
+  ]);
+  assert.equal(resolvePriceModel("deepseek", ["deepseek-flash"], config, catalog), "");
+  assert.equal(resolvePriceModel("other", [], config, catalog), "");
+  assert.equal(resolvePriceModel("DeepSeek-Flash", [], config, catalog), "DeepSeek-Flash");
+});
+
+test("saved mappings share draft matching, manual overrides, and missing-price fallback", () => {
+  const config = { billing_expr: { "deepseek-flash": "p * 0.15", "DeepSeek-Flash": "p * 0.9", upstream: "p * 3" } };
+  const raw = summarizeUsage({
+    cost: 9,
+    agents: [{ models: [
+      { model: "upstream", cost: 2, input: 500_000 },
+      { model: "vendor/ds", cost: 3, input: 500_000 },
+    ] }],
+  });
+  const mapping = { name: "deepseek", ids: ["upstream", "vendor/ds"], priceModel: "" };
+  const auto = applyModelPricing(raw, { modelMappings: [mapping] }, config);
+  assert.equal(auto.models[0].cost, 0.15);
+  assert.equal(auto.cost, 4.15);
+  const override = applyModelPricing(raw, { modelMappings: [{ ...mapping, priceModel: "DeepSeek-Flash" }] }, config);
+  assert.equal(override.models[0].cost, 0.9);
+  const missing = applyModelPricing(raw, { modelMappings: [{ ...mapping, priceModel: "removed" }] }, config);
+  assert.equal(missing.models[0].cost, 5);
+  assert.equal(missing.cost, raw.cost);
+  const catalog = normalizeModelCatalog([{ model_name: "DeepSeek-Flash", vendor_name: "MiniMax" }]);
+  const single = applyModelPricing(raw, { modelMappings: [{ ...mapping, name: "MiniMax" }] }, config, new Date(), catalog);
+  assert.equal(single.models[0].cost, 0.9);
 });
 
 test("grouped upstream model IDs apply the linked new-api formula to merged usage", () => {

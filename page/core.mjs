@@ -540,76 +540,78 @@ export function findCatalogModel(catalog, modelId) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+function normalizedModelKey(value) {
+  return String(value || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
 export function resolvePriceModel(name, modelIds = [], priceConfig = null, modelCatalog = []) {
   const config = priceConfig?.data || priceConfig || {};
   const expressions = config.billing_expr && typeof config.billing_expr === "object" ? config.billing_expr : {};
-  const keys = Object.keys(expressions);
-  const candidates = [name, ...(Array.isArray(modelIds) ? modelIds : [])]
-    .map((candidate) => String(candidate || "").trim())
-    .filter(Boolean);
   const groupName = String(name || "").trim();
-  if (Object.hasOwn(expressions, groupName)) return groupName;
+  if (groupName && Object.hasOwn(expressions, groupName)) return groupName;
+  const group = normalizedModelKey(groupName);
+  if (group === "deepseek" && Object.hasOwn(expressions, "deepseek-flash")) return "deepseek-flash";
 
-  const normalized = (value) => String(value || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-  const foldedKeys = (candidate) => keys.filter((key) => normalized(key) === normalized(candidate));
-  const group = normalized(groupName);
+  const keys = Object.keys(expressions);
+  if (!keys.length) return "";
   const models = records(modelCatalog);
-  const matchingVendors = [...new Set(models
-    .filter((item) => normalized(item.vendor) === group)
-    .map((item) => item.vendor))];
-  if (group && matchingVendors.length === 1) {
-    const vendor = matchingVendors[0];
-    const vendorModels = models.filter((item) => item.vendor === vendor && Object.hasOwn(expressions, item.id));
-    const canonicalFlash = vendorModels.find((item) => normalized(item.id) === `${group}flash`);
-    if (canonicalFlash) return canonicalFlash.id;
-    const unambiguous = vendorModels.filter((item) => !item.tags?.some((tag) => /已弃用|deprecated/i.test(tag)));
-    if (unambiguous.length === 1) return unambiguous[0].id;
+  const folded = new Map();
+  for (const id of [...keys, ...models.map((item) => item.id)]) {
+    const key = normalizedModelKey(id);
+    if (!key) continue;
+    folded.set(key, folded.has(key) && folded.get(key) !== id ? "" : id);
+  }
+  const match = folded.get(group);
+  if (match && Object.hasOwn(expressions, match)) return match;
+  if (group) {
+    const available = models.filter((item) => normalizedModelKey(item.vendor) === group
+      && Object.hasOwn(expressions, item.id)
+      && !item.tags?.some((tag) => /已弃用|deprecated/i.test(tag)));
+    if (available.length === 1) return available[0].id;
   }
 
-  for (const candidate of candidates.slice(1)) {
+  const candidates = (Array.isArray(modelIds) ? modelIds : []).map((id) => String(id || "").trim()).filter(Boolean);
+  for (const candidate of candidates) {
     if (Object.hasOwn(expressions, candidate)) return candidate;
   }
-  const normalizedNameMatches = foldedKeys(groupName);
-  if (normalizedNameMatches.length === 1) return normalizedNameMatches[0];
-  for (const candidate of candidates.slice(1)) {
-    const matches = foldedKeys(candidate);
-    if (matches.length === 1) return matches[0];
+  for (const candidate of candidates) {
+    const id = folded.get(normalizedModelKey(candidate));
+    if (id && Object.hasOwn(expressions, id)) return id;
   }
   return "";
 }
 
-function resolveModelMapping(modelName, mappings) {
-  const source = String(modelName || "未知模型");
+function indexModelMappings(mappings, priceConfig, modelCatalog) {
+  const index = new Map();
   for (const mapping of records(mappings)) {
-    const aliases = Array.isArray(mapping.aliases)
-      ? mapping.aliases
-      : String(mapping.aliases || mapping.ids || "").split(/[\n,，]/);
-    if (aliases.some((alias) => String(alias).trim() && String(alias).trim() === source)) {
-      return {
-        name: String(mapping.name || mapping.displayName || source).trim() || source,
-        priceModel: String(mapping.priceModel || mapping.model || mapping.name || source).trim() || source,
-      };
+    const aliases = String(mapping.aliases || mapping.ids || "").split(/[\r\n,，]/).map((id) => id.trim()).filter(Boolean);
+    const name = String(mapping.name || mapping.displayName || "").trim();
+    const priceModel = String(mapping.priceModel || mapping.model || "").trim()
+      || resolvePriceModel(name, aliases, priceConfig, modelCatalog);
+    for (const id of aliases) {
+      if (!index.has(id)) index.set(id, { name: name || id, priceModel });
     }
   }
-  return { name: source, priceModel: source };
+  return index;
 }
 
-export function applyModelPricing(summary, options = {}, priceConfig = null, now = new Date()) {
+export function applyModelPricing(summary, options = {}, priceConfig = null, now = new Date(), modelCatalog = []) {
   if (!summary || typeof summary !== "object") return summary;
   const config = priceConfig?.data || priceConfig || {};
   const expressions = config.billing_expr && typeof config.billing_expr === "object" ? config.billing_expr : {};
-  const mappings = Array.isArray(options.modelMappings) ? options.modelMappings : [];
+  const mappings = indexModelMappings(options.modelMappings, priceConfig, modelCatalog);
   const models = new Map();
   let pricedEntries = 0;
   const originalModelCost = [...records(summary.models)].reduce((sum, entry) => sum + positive(entry.cost), 0);
   for (const entry of records(summary.models)) {
-    const resolved = resolveModelMapping(entry.model || entry.name, mappings);
+    const source = String(entry.model || entry.name || "未知模型");
+    const resolved = mappings.get(source) || { name: source, priceModel: source };
     const model = models.get(resolved.name) || {
       name: resolved.name, model: resolved.name, calls: 0, cost: 0, tokens: 0,
     };
     model.calls += positive(entry.calls);
     model.tokens += positive(entry.tokens);
-    const expression = expressions[resolved.priceModel] || expressions[entry.model] || expressions[entry.name];
+    const expression = Object.hasOwn(expressions, resolved.priceModel) ? expressions[resolved.priceModel] : null;
     const input = positive(entry.input);
     const output = positive(entry.output);
     const cacheRead = positive(entry.cacheRead);

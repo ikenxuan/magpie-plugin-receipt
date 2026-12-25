@@ -29,6 +29,8 @@ import {
   summarizeUsage,
 } from "./core.mjs";
 import { dataSources, receiptModules } from "./extensions.mjs";
+import { createRoot } from "react-dom/client";
+import ModelConfig from "./model-config.jsx";
 
 const FONT_LIMIT = 16 * 1024 * 1024;
 const MAX_IMAGE_SIDE = 16384;
@@ -92,6 +94,7 @@ const state = {
   priceConfigError: "",
   eventSource: null,
 };
+let modelConfigRoot;
 
 function assetURL(folder, id) {
   return new URL(`assets/${folder}/${encodeURIComponent(id)}`, serviceBase).href;
@@ -250,7 +253,7 @@ async function loadPriceConfig(force = false) {
     state.priceConfig = config;
     renderModelCatalog();
     if (state.rawSummary) {
-      state.summary = applyModelPricing(state.rawSummary, state.options, state.priceConfig, new Date());
+      state.summary = applyModelPricing(state.rawSummary, state.options, state.priceConfig, new Date(), state.officialModelCatalog);
       renderReceipt();
     }
   } catch (error) {
@@ -637,45 +640,98 @@ function updateModuleList() {
 }
 
 function updateModelMappingList() {
-  const list = $("#model-mapping-list");
-  const count = $("#model-mapping-count");
-  if (!list || !state.options) return;
-  const mappings = state.options.modelMappings || [];
-  if (count) count.textContent = `${mappings.length} 个归并规则`;
-  list.innerHTML = mappings.length
-    ? mappings.map((mapping, index) => {
-      const priceModel = mapping.priceModel || resolvePriceModel(mapping.name, mapping.ids, state.priceConfig, state.officialModelCatalog);
-      const usageCost = state.summary?.models.find((item) => item.name === mapping.name)?.cost;
-      return `
-      <li class="model-mapping-row" data-mapping-index="${index}">
-        <div class="model-mapping-fields">
-          <label><span>显示名称</span><input data-mapping-name type="text" maxlength="80" value="${escapeHTML(mapping.name)}" aria-label="归并模型显示名称"></label>
-          <div class="mapping-tags" aria-label="已归并上游模型 ID">${mapping.ids.map((id) => `<span class="mapping-tag">${escapeHTML(id)}<button type="button" data-remove-mapping-id="${escapeHTML(id)}" aria-label="移除 ${escapeHTML(id)}">×</button></span>`).join("")}</div>
-          <label><span>计价模型</span><select data-mapping-price aria-label="价格模型 ID">${priceModelOptions(priceModel)}</select></label>
-          <p class="model-price-summary">${escapeHTML(modelPriceSummary(priceModel, usageCost))}</p>
-        </div>
-        <button class="text-button remove-mapping" type="button" data-remove-mapping>移除</button>
-      </li>`;
-    }).join("")
-    : '<li class="model-mapping-empty">暂无归并规则。将不同供应商返回的模型 ID 放入同一条规则即可合并显示与计价。</li>';
-}
-
-function renderDraftMappingTags() {
-  const container = $("#model-mapping-draft-tags");
-  const input = $("#model-mapping-ids");
-  if (!container || !input) return;
-  const ids = parseModelIds(input.value);
-  container.innerHTML = ids.length
-    ? ids.map((id) => `<span class="mapping-tag">${escapeHTML(id)}<button type="button" data-remove-draft-id="${escapeHTML(id)}" aria-label="移除 ${escapeHTML(id)}">×</button></span>`).join("")
-    : '<span class="mapping-tags-empty">尚未选择模型</span>';
-  const details = $("#model-catalog-info");
-  if (details) {
-    const selected = ids.map((id) => findCatalogModel(state.modelCatalog, id)).filter(Boolean);
-    details.textContent = selected.length
-      ? selected.slice(0, 4).map((item) => [item.vendor, item.vendorInfo?.description, item.description, item.tags?.join(" · ")].filter(Boolean).join(" · ")).join("\n") + (selected.length > 4 ? `\n及另外 ${selected.length - 4} 个模型` : "")
-      : ids.length ? "这些是 Magpie 实际上游 ID；它们未必与目录中的官方价格 ID 同名。" : "从当前用量或 new-api 模型目录选择上游模型。";
+  if (!modelConfigRoot || !state.options) return;
+  const expressions = state.priceConfig?.data?.billing_expr || state.priceConfig?.billing_expr || {};
+  const observedIDs = new Set(state.observedModels.map((item) => item.id));
+  const catalog = [
+    ...state.observedModels.map((item) => ({ ...item, observed: true })),
+    ...state.officialModelCatalog
+      .filter((item) => !observedIDs.has(item.id))
+      .map((item) => ({ ...item, observed: false })),
+  ];
+  const priceModelOptions = Object.keys(expressions)
+    .sort((first, second) => first.localeCompare(second, "zh-CN"))
+    .map((id) => {
+      const item = findCatalogModel(state.officialModelCatalog, id);
+      return { id, label: item?.vendor ? `${item.vendor} · ${id}` : id };
+    });
+  const summary = state.summary;
+  const mappings = state.options.modelMappings.map((mapping) => {
+    const priceModel = mapping.priceModel || resolvePriceModel(mapping.name, mapping.ids, state.priceConfig, state.officialModelCatalog);
+    const usageCost = summary?.models.find((item) => item.name === mapping.name)?.cost;
+    return {
+      ...mapping,
+      priceModel,
+      priceSummary: priceModel ? priceModelSummary(priceModel, usageCost) : "没有匹配到价格模型；保留 Magpie 原始费用。",
+    };
+  });
+  let priceStatus = state.priceConfigError;
+  if (!priceStatus && state.priceConfig) {
+    priceStatus = `${catalog.length ? `${state.modelCatalog.length} 个模型已读取 · ` : ""}${priceModelOptions.length} 个官方价格条目已载入。`;
   }
-  updateDraftMappingPreview();
+  modelConfigRoot.render(<ModelConfig
+    catalog={catalog}
+    mappings={mappings}
+    priceModelOptions={priceModelOptions}
+    priceStatus={priceStatus || "正在读取模型目录和价格…"}
+    priceUrl={state.options.priceConfigUrl}
+    loadingPrice={state.loadingPriceConfig === true}
+    modelCatalogError={state.modelCatalogError}
+    resolvePrice={(name, ids) => resolvePriceModel(name, ids, state.priceConfig, state.officialModelCatalog)}
+    describePrice={(priceModel) => priceModel ? priceModelSummary(priceModel) : ""}
+    describeDraft={(priceModel, name, ids) => {
+      const base = priceModel ? priceModelSummary(priceModel) : "没有自动匹配到价格。归并仍会生效，费用会保留上游原始记录。";
+      if (!priceModel || !state.rawSummary || !name || !ids.length) return base;
+      const merged = applyModelPricing(state.rawSummary, {
+        ...state.options,
+        modelMappings: [...state.options.modelMappings, { name, ids, priceModel }],
+      }, state.priceConfig, new Date(), state.officialModelCatalog);
+      const estimate = merged.models.find((item) => item.name === name)?.cost;
+      return Number.isFinite(estimate)
+        ? `${base} · 当前区间 ${moneyLine(estimate)}。时段价格按当前 UTC 档位估算。`
+        : base;
+    }}
+    onAddMapping={(mapping) => saveModelMappings([
+      ...state.options.modelMappings.filter((item) => item.name.toLowerCase() !== mapping.name.toLowerCase()),
+      mapping,
+    ].slice(0, 200))}
+    onRemoveMapping={(index) => saveModelMappings(state.options.modelMappings.filter((_, itemIndex) => itemIndex !== index))}
+    onRemoveMappingID={(index, id) => {
+      const mappings = [...state.options.modelMappings];
+      const ids = mappings[index]?.ids.filter((item) => item !== id);
+      if (!ids?.length) mappings.splice(index, 1);
+      else mappings[index] = { ...mappings[index], ids };
+      saveModelMappings(mappings);
+    }}
+    onRenameMapping={(index, name) => {
+      const mappings = [...state.options.modelMappings];
+      if (mappings.some((item, itemIndex) => itemIndex !== index && item.name.toLowerCase() === name.toLowerCase())) return;
+      mappings[index] = { ...mappings[index], name };
+      saveModelMappings(mappings);
+    }}
+    onSelectPrice={(index, priceModel) => {
+      const mappings = [...state.options.modelMappings];
+      mappings[index] = { ...mappings[index], priceModel };
+      saveModelMappings(mappings);
+    }}
+    onUpdatePriceUrl={(priceUrl) => {
+      const value = priceUrl.trim().slice(0, 500);
+      if (!/^https:\/\//i.test(value) || value === state.options.priceConfigUrl) return;
+      setOption("priceConfigUrl", value);
+      void refreshUsage();
+    }}
+    onReloadPrice={async () => {
+      state.loadingPriceConfig = true;
+      updateModelMappingList();
+      try {
+        await loadPriceConfig(true);
+        await refreshUsage();
+      } finally {
+        state.loadingPriceConfig = false;
+        updateModelMappingList();
+      }
+    }}
+  />);
 }
 
 function renderModelCatalog() {
@@ -687,73 +743,7 @@ function renderModelCatalog() {
     if (item?.id && !unique.has(item.id)) unique.set(item.id, item);
   }
   state.modelCatalog = [...unique.values()];
-  const select = $("#model-catalog-select");
-  if (!select) return;
-  select.disabled = !state.modelCatalog.length;
-  const groups = new Map();
-  for (const item of state.observedModels) {
-    if (!groups.has("当前网关用量 · Magpie 上游 ID")) groups.set("当前网关用量 · Magpie 上游 ID", []);
-    groups.get("当前网关用量 · Magpie 上游 ID").push(item);
-  }
-  const directoryIds = new Set(state.observedModels.map((item) => item.id.toLowerCase()));
-  for (const item of state.officialModelCatalog.filter((entry) => !directoryIds.has(entry.id.toLowerCase()))) {
-    const vendor = item.vendor || "其他供应商";
-    if (!groups.has(vendor)) groups.set(vendor, []);
-    groups.get(vendor).push(item);
-  }
-  select.innerHTML = state.modelCatalog.length
-    ? `<option value="">选择上游模型并添加标签…</option>${[...groups.entries()].map(([vendor, items]) => `<optgroup label="${escapeHTML(vendor)}">${items.map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.name || item.id)} · ${escapeHTML(item.id)}</option>`).join("")}</optgroup>`).join("")}`
-    : `<option value="">${state.modelCatalogError ? `模型目录暂不可用：${escapeHTML(state.modelCatalogError)}` : "正在读取模型目录…"}</option>`;
-  const draftPrice = $("#model-mapping-price");
-  if (draftPrice) draftPrice.innerHTML = priceModelOptions(draftPrice.value);
-  document.querySelectorAll("[data-mapping-price]").forEach((priceSelect) => {
-    priceSelect.innerHTML = priceModelOptions(priceSelect.value);
-  });
-  renderDraftMappingTags();
-  autoSelectDraftPriceModel();
   updateModelMappingList();
-}
-
-function priceModelOptions(selected = "") {
-  const expressions = state.priceConfig?.data?.billing_expr || state.priceConfig?.billing_expr || {};
-  const catalogById = new Map(state.officialModelCatalog.map((item) => [item.id, item]));
-  const ids = Object.keys(expressions).sort((a, b) => a.localeCompare(b, "zh-CN"));
-  const options = ids.map((id) => {
-    const catalog = catalogById.get(id);
-    const label = catalog?.vendor ? `${catalog.vendor} · ${id}` : id;
-    return `<option value="${escapeHTML(id)}"${id === selected ? " selected" : ""}>${escapeHTML(label)}</option>`;
-  });
-  if (selected && !ids.includes(selected)) options.unshift(`<option value="${escapeHTML(selected)}" selected>${escapeHTML(selected)} · 当前未在价格表中</option>`);
-  const emptyLabel = ids.length ? "选择计价模型…" : state.priceConfigError ? "价格表读取失败，请点击重新读取" : "正在读取价格模型…";
-  return `<option value="">${emptyLabel}</option>${options.join("")}`;
-}
-
-function autoSelectDraftPriceModel() {
-  const priceInput = $("#model-mapping-price");
-  if (!priceInput) return;
-  const name = $("#model-mapping-name").value.trim();
-  const ids = parseModelIds($("#model-mapping-ids").value);
-  const match = resolvePriceModel(name, ids, state.priceConfig, state.officialModelCatalog);
-  if (priceInput.dataset.autoSelected === "true" || !priceInput.value) {
-    priceInput.value = match;
-    priceInput.dataset.autoSelected = match ? "true" : "false";
-  }
-  const status = $("#price-model-status");
-  if (status) {
-    if (priceInput.value) {
-      status.textContent = priceModelSummary(priceInput.value);
-    } else if (match) {
-      status.textContent = priceModelSummary(match, undefined, true);
-    } else if (state.priceConfig) {
-      const expressions = state.priceConfig?.data?.billing_expr || state.priceConfig?.billing_expr || {};
-      status.textContent = `${Object.keys(expressions).length} 个价格已读取，当前未匹配到计价模型；请从目录中选择一个。`;
-    } else if (state.priceConfigError) {
-      status.textContent = `价格读取失败：${state.priceConfigError}`;
-    } else {
-      status.textContent = "正在读取 new-api 价格表…";
-    }
-  }
-  updateDraftMappingPreview();
 }
 
 function priceModelSummary(id, usageCost, automatic = false) {
@@ -765,7 +755,7 @@ function priceModelSummary(id, usageCost, automatic = false) {
     ["输出", { output: 1_000_000 }],
     ["缓存读", { cacheRead: 1_000_000 }],
   ].map(([label, usage]) => `${label} ${formatUSD(evaluateSafely(expression, usage))}`).join(" · ") : "费率不可用";
-  const cost = Number.isFinite(usageCost) ? ` · 当前区间估算 ${displayMoney(usageCost)}` : "";
+  const cost = Number.isFinite(usageCost) && state.summary ? ` · 当前区间估算 ${moneyLine(usageCost)}` : "";
   const metadata = [item?.vendorInfo?.description, item?.description, item?.tags?.join(" · ")].filter(Boolean).join(" · ");
   const period = /\b(?:weekday|hour)\s*\(/.test(expression) ? "当前 UTC 时段" : "当前价格";
   return `${automatic ? "自动匹配" : "计价模型"}：${item?.vendor ? `${item.vendor} · ` : ""}${id} · ${period} · ${rates} USD / 百万 token${metadata ? ` · ${metadata}` : ""}${cost}`;
@@ -783,35 +773,11 @@ function formatUSD(value) {
   return `$${new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 }).format(Math.max(0, Number(value) || 0))}`;
 }
 
-function updateDraftMappingPreview() {
-  const preview = $("#model-mapping-draft-preview");
-  if (!preview || !state.options || !state.rawSummary) return;
-  const name = $("#model-mapping-name").value.trim();
-  const ids = parseModelIds($("#model-mapping-ids").value);
-  const priceModel = $("#model-mapping-price").value || resolvePriceModel(name, ids, state.priceConfig, state.officialModelCatalog);
-  if (!name || !ids.length || !priceModel) {
-    preview.textContent = "选好上游模型后会在这里预览自动匹配结果与当前区间费用。";
-    return;
-  }
-  const mappings = [...(state.options.modelMappings || [])];
-  const existing = mappings.findIndex((mapping) => mapping.name.toLowerCase() === name.toLowerCase());
-  const draft = { name, ids, priceModel };
-  if (existing >= 0) mappings[existing] = draft;
-  else mappings.push(draft);
-  const summary = applyModelPricing(state.rawSummary, { ...state.options, modelMappings: mappings }, state.priceConfig, new Date());
-  const usageCost = summary.models.find((item) => item.name === name)?.cost;
-  preview.textContent = `${priceModelSummary(priceModel, usageCost, true)}。金额是当前统计区间估算；new-api 的分时价格无法从聚合用量还原每次调用时段。`;
-}
-
-function parseModelIds(value) {
-  return [...new Set(String(value || "").split(/[\r\n,，]+/).map((id) => id.trim().slice(0, 160)).filter(Boolean))].slice(0, 64);
-}
-
 function saveModelMappings(mappings) {
   state.options.modelMappings = mappings;
   state.optionsRevision += 1;
   updateModelMappingList();
-  if (state.rawSummary) state.summary = applyModelPricing(state.rawSummary, state.options, state.priceConfig, new Date());
+  if (state.rawSummary) state.summary = applyModelPricing(state.rawSummary, state.options, state.priceConfig, new Date(), state.officialModelCatalog);
   renderReceipt();
   scheduleSave();
   void refreshUsage();
@@ -947,7 +913,7 @@ async function refreshUsage() {
     }
     const rawSummary = summarizeUsage(response);
     state.rawSummary = rawSummary;
-    const summary = applyModelPricing(rawSummary, state.options, state.priceConfig, new Date());
+    const summary = applyModelPricing(rawSummary, state.options, state.priceConfig, new Date(), state.officialModelCatalog);
     state.observedModels = rawSummary.models.map((model) => ({
       id: model.model || model.name,
       name: model.name || model.model,
@@ -1036,7 +1002,6 @@ function applyOptionsToControls() {
   $("#paper-mode").value = state.options.background;
   $("#background-fit").value = state.options.backgroundFit;
   $("#barcode-height").value = String(state.options.barcodeHeight);
-  $("#price-config-url").value = state.options.priceConfigUrl;
   updateFontControls();
   updateModuleList();
   updateModelMappingList();
@@ -1893,120 +1858,6 @@ function bindControls() {
     event.target.value = String(height);
     setOption("barcodeHeight", height);
   });
-  $("#price-config-url").addEventListener("change", (event) => {
-    setOption("priceConfigUrl", event.target.value.trim().slice(0, 500));
-    void refreshUsage();
-  });
-  $("#reload-price-config").addEventListener("click", async () => {
-    const button = $("#reload-price-config");
-    button.disabled = true;
-    button.textContent = "读取中…";
-    await loadPriceConfig(true);
-    button.disabled = false;
-    button.textContent = "重新读取";
-    await refreshUsage();
-  });
-  $("#model-catalog-select").addEventListener("change", (event) => {
-    const id = event.target.value;
-    if (!id) return;
-    const input = $("#model-mapping-ids");
-    const ids = parseModelIds(input.value);
-    if (!ids.includes(id)) input.value = [...ids, id].join("\n");
-    const selectedModel = findCatalogModel(state.modelCatalog, id);
-    const nameInput = $("#model-mapping-name");
-    if (!nameInput.value.trim()) {
-      const knownFamily = /^(deepseek|claude|gemini|qwen|llama|mistral|grok)(?:[-_.:/]|$)/i.exec(id)?.[1];
-      nameInput.value = selectedModel?.vendor && selectedModel.vendor !== "当前网关用量"
-        ? selectedModel.vendor.toLowerCase()
-        : knownFamily?.toLowerCase() || id.split(/[/:]/)[0].toLowerCase();
-    }
-    event.target.value = "";
-    renderDraftMappingTags();
-    autoSelectDraftPriceModel();
-  });
-  $("#model-mapping-name").addEventListener("input", autoSelectDraftPriceModel);
-  $("#model-mapping-price").addEventListener("change", (event) => {
-    event.target.dataset.autoSelected = "false";
-    $("#price-model-status").textContent = event.target.value
-      ? priceModelSummary(event.target.value)
-      : "请选择计价模型；价格按 USD / 百万 token 的 new-api 表达式计算。";
-    updateDraftMappingPreview();
-  });
-  $("#model-mapping-draft-tags").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-remove-draft-id]");
-    if (!button) return;
-    const input = $("#model-mapping-ids");
-    input.value = parseModelIds(input.value).filter((id) => id !== button.dataset.removeDraftId).join("\n");
-    renderDraftMappingTags();
-    autoSelectDraftPriceModel();
-  });
-  $("#add-model-mapping").addEventListener("click", () => {
-    const nameInput = $("#model-mapping-name");
-    const idsInput = $("#model-mapping-ids");
-    const priceInput = $("#model-mapping-price");
-    const name = nameInput.value.trim().slice(0, 80);
-    const ids = parseModelIds(idsInput.value);
-    const priceModel = priceInput.value.trim().slice(0, 160) || resolvePriceModel(name, ids, state.priceConfig, state.officialModelCatalog);
-    const status = $("#model-mapping-status");
-    if (!name || !ids.length || !priceModel) {
-      status.textContent = "请填写显示名称、选择模型 ID；价格表中没有匹配项，请手动选择计价模型。";
-      return;
-    }
-    const mappings = [...(state.options.modelMappings || [])];
-    const existing = mappings.findIndex((mapping) => mapping.name.toLowerCase() === name.toLowerCase());
-    const next = { name, ids, priceModel };
-    if (existing >= 0) mappings[existing] = next;
-    else mappings.push(next);
-    saveModelMappings(mappings.slice(0, 200));
-    nameInput.value = "";
-    idsInput.value = "";
-    priceInput.value = "";
-    priceInput.dataset.autoSelected = "false";
-    renderDraftMappingTags();
-    status.textContent = existing >= 0 ? "已更新归并规则。" : "已添加归并规则。";
-  });
-  $("#model-mapping-list").addEventListener("change", (event) => {
-    const row = event.target.closest("[data-mapping-index]");
-    if (!row) return;
-    const index = Number(row.dataset.mappingIndex);
-    const current = state.options.modelMappings?.[index];
-    if (!current) return;
-    const name = event.target.matches("[data-mapping-name]")
-      ? event.target.value.trim().slice(0, 80)
-      : current.name;
-    const priceModel = event.target.matches("[data-mapping-price]")
-      ? event.target.value.trim().slice(0, 160)
-      : current.priceModel;
-    const mappings = [...state.options.modelMappings];
-    if (!name) {
-      mappings.splice(index, 1);
-    } else {
-      mappings[index] = { ...current, name, priceModel };
-    }
-    saveModelMappings(mappings);
-  });
-  $("#model-mapping-list").addEventListener("click", (event) => {
-    const removeId = event.target.closest("[data-remove-mapping-id]");
-    if (removeId) {
-      const row = removeId.closest("[data-mapping-index]");
-      const index = Number(row?.dataset.mappingIndex);
-      const current = state.options.modelMappings?.[index];
-      if (!current) return;
-      const ids = current.ids.filter((id) => id !== removeId.dataset.removeMappingId);
-      const mappings = [...state.options.modelMappings];
-      if (ids.length) mappings[index] = { ...current, ids };
-      else mappings.splice(index, 1);
-      saveModelMappings(mappings);
-      return;
-    }
-    const button = event.target.closest("[data-remove-mapping]");
-    if (!button) return;
-    const row = button.closest("[data-mapping-index]");
-    if (!row) return;
-    const index = Number(row.dataset.mappingIndex);
-    saveModelMappings(state.options.modelMappings.filter((_, itemIndex) => itemIndex !== index));
-  });
-
   $("#layer-list").addEventListener("change", (event) => {
     const row = event.target.closest(".layer-row");
     if (!row) return;
@@ -2061,6 +1912,8 @@ async function boot() {
     $("#range-start").max = state.today;
     $("#range-end").max = state.today;
     applyOptionsToControls();
+    modelConfigRoot = createRoot($("#model-config-root"));
+    updateModelMappingList();
     updateExportButton();
     bindControls();
     void loadModelCatalog();
