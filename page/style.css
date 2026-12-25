@@ -446,6 +446,13 @@ button:disabled { cursor: default; opacity: .35; }
 .model-mapping-fields input, .model-mapping-fields textarea { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink-ui); font: inherit; font-size: 13px; resize: vertical; }
 .model-mapping-fields textarea { line-height: 1.45; }
 .model-mapping-empty { padding: 16px; border: 1px dashed var(--line); border-radius: 12px; color: var(--ink-secondary); font-size: 13px; line-height: 1.5; }
+.inline-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: stretch; }
+.inline-field .secondary-button { white-space: nowrap; }
+.mapping-tags { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; align-items: center; }
+.mapping-tag { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 8px; border: 1px solid color-mix(in srgb, var(--accent-ui) 35%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--accent-soft) 60%, var(--surface-raised)); color: var(--ink-ui); font-family: var(--mono); font-size: 11px; line-height: 1.2; overflow-wrap: anywhere; }
+.mapping-tag button { width: 18px; height: 18px; margin: -2px -4px -2px 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-secondary); font: inherit; font-size: 15px; line-height: 16px; cursor: pointer; }
+.mapping-tag button:hover, .mapping-tag button:focus-visible { background: var(--accent-ui); color: #fff; }
+.mapping-tags-empty { color: var(--ink-secondary); font-size: 12px; }
 .library-heading { margin-top: 4px; }
 .library-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line-soft); border-radius: 13px; background: var(--surface); }
 .library-copy { display: grid; min-width: 0; gap: 2px; }

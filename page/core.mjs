@@ -507,6 +507,34 @@ export function summarizeUsage(day = {}) {
   };
 }
 
+export function normalizeModelCatalog(payload) {
+  const source = payload && typeof payload === "object" ? payload : {};
+  const rows = records(source.data || source.models || payload);
+  return rows.map((item) => {
+    const modelId = typeof item.model_name === "string" ? item.model_name.trim() : "";
+    if (!modelId) return null;
+    return {
+      id: modelId,
+      name: modelId,
+      vendor: typeof item.vendor_name === "string" ? item.vendor_name.trim() : "",
+      description: typeof item.description === "string" ? item.description.trim() : "",
+      icon: typeof item.icon === "string" ? item.icon.trim() : "",
+      tags: typeof item.tags === "string"
+        ? item.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean)
+        : Array.isArray(item.tags) ? item.tags.map((tag) => String(tag).trim()).filter(Boolean) : [],
+      endpoints: Array.isArray(item.endpoints) ? item.endpoints : [],
+      status: Number(item.status) || 0,
+      nameRule: Number(item.name_rule) || 0,
+    };
+  }).filter(Boolean);
+}
+
+export function findCatalogModel(catalog, modelId) {
+  const key = String(modelId || "").trim().toLowerCase();
+  if (!key) return null;
+  return records(catalog).find((item) => String(item.id || item.model_name || "").trim().toLowerCase() === key) || null;
+}
+
 function resolveModelMapping(modelName, mappings) {
   const source = String(modelName || "未知模型");
   for (const mapping of records(mappings)) {

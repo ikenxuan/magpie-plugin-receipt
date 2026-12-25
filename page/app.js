@@ -743,6 +743,10 @@
     "font/ttf": "truetype",
     "font/otf": "opentype"
   };
+  var MODEL_CATALOG_URLS = {
+    vendors: "https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/vendors.json",
+    models: "https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/models.json"
+  };
   var embeddedBuiltinFonts;
   var extensions = normalizeExtensions(dataSources, receiptModules);
   var serviceBase = new URL(".", location.href);
@@ -773,6 +777,7 @@
     exporting: false,
     extensionData: {},
     extensionErrors: {},
+    modelCatalog: [],
     priceConfig: null,
     priceConfigUrl: "",
     priceConfigError: "",
@@ -878,6 +883,8 @@
       accent: validColor(source.accent, DEFAULT_OPTIONS.accent),
       currency: ["auto", "USD", "CNY"].includes(source.currency) ? source.currency : "auto",
       decimals: [2, 3, 4, 6].includes(Number(source.decimals)) ? Number(source.decimals) : 4,
+      tokenFormat: ["grouped", "compact", "full"].includes(source.tokenFormat) ? source.tokenFormat : "grouped",
+      tokenUnit: ["auto", "tokens", "thousands", "millions", "billions"].includes(source.tokenUnit) ? source.tokenUnit : "auto",
       barcodeHeight: Math.max(64, Math.min(240, Number(source.barcodeHeight) || DEFAULT_OPTIONS.barcodeHeight)),
       customFont: cleanText(source.customFont, "", 100),
       customFontId: customFonts[0]?.assetId || "",
@@ -896,18 +903,40 @@
       })).filter((item) => item.name && item.ids.length).slice(0, 200) : []
     };
   }
-  async function loadPriceConfig() {
+  async function loadPriceConfig(force = false) {
     const url = state.options?.priceConfigUrl;
-    if (!url || url === state.priceConfigUrl) return;
+    if (!url || !force && url === state.priceConfigUrl) return;
     state.priceConfigUrl = url;
     state.priceConfigError = "";
     try {
       const response = await fetch(url, { cache: "no-store" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       state.priceConfig = await response.json();
+      updateModelCatalog(state.modelCatalog);
     } catch (error) {
       state.priceConfig = null;
       state.priceConfigError = error.message || String(error);
+      updateModelCatalog(state.modelCatalog);
+    }
+  }
+  async function loadModelCatalog() {
+    try {
+      const [vendorsResponse, modelsResponse] = await Promise.all([
+        fetch(MODEL_CATALOG_URLS.vendors, { cache: "no-store" }),
+        fetch(MODEL_CATALOG_URLS.models, { cache: "no-store" })
+      ]);
+      if (!vendorsResponse.ok || !modelsResponse.ok) throw new Error("模型目录请求失败");
+      const [vendorsPayload, modelsPayload] = await Promise.all([vendorsResponse.json(), modelsResponse.json()]);
+      const vendors = new Map((Array.isArray(vendorsPayload?.data) ? vendorsPayload.data : []).filter((vendor) => vendor?.name).map((vendor) => [vendor.name, vendor]));
+      const catalog = (Array.isArray(modelsPayload?.data) ? modelsPayload.data : []).map((model) => ({
+        id: typeof model.model_name === "string" ? model.model_name.trim() : "",
+        name: typeof model.name === "string" ? model.name.trim() : model.model_name || "",
+        vendor: typeof model.vendor_name === "string" ? model.vendor_name.trim() : "",
+        vendorInfo: vendors.get(model.vendor_name) || null
+      })).filter((model) => model.id).sort((a, b) => a.vendor.localeCompare(b.vendor, "zh-CN") || a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id));
+      updateModelCatalog(catalog);
+    } catch {
+      updateModelCatalog([]);
     }
   }
   function localDate() {
@@ -927,6 +956,41 @@
   }
   function count(value) {
     return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.max(0, Number(value) || 0));
+  }
+  function formatTokens(value) {
+    const number = Math.max(0, Number(value) || 0);
+    const unit = state.options?.tokenUnit || "auto";
+    const format = state.options?.tokenFormat || "grouped";
+    let divisor = 1;
+    let suffix = " tokens";
+    if (unit === "thousands") {
+      divisor = 1e3;
+      suffix = "K tokens";
+    }
+    if (unit === "millions") {
+      divisor = 1e6;
+      suffix = "M tokens";
+    }
+    if (unit === "billions") {
+      divisor = 1e9;
+      suffix = "B tokens";
+    }
+    if (unit === "auto" && format !== "grouped") {
+      if (number >= 1e9) {
+        divisor = 1e9;
+        suffix = "B tokens";
+      } else if (number >= 1e6) {
+        divisor = 1e6;
+        suffix = "M tokens";
+      } else if (number >= 1e3) {
+        divisor = 1e3;
+        suffix = "K tokens";
+      }
+    }
+    const scaled = number / divisor;
+    const digits = divisor === 1 ? 0 : scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
+    const text = format === "grouped" && divisor === 1 ? new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(number) : new Intl.NumberFormat("en-US", { maximumFractionDigits: digits }).format(scaled);
+    return format === "full" ? `${text} ${suffix}` : format === "compact" || divisor > 1 ? `${text}${suffix.replace(" tokens", "")}` : text;
   }
   function displayMoney(usdValue) {
     const summary = state.summary;
@@ -967,7 +1031,7 @@
     let formatted = "—";
     if (value !== void 0 && value !== null) {
       if (module.format === "money") formatted = moneyLine(Number(value) || 0);
-      else if (module.format === "tokens") formatted = `${count(value)} tokens`;
+      else if (module.format === "tokens") formatted = formatTokens(value);
       else if (module.format === "number") formatted = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(Number(value) || 0);
       else formatted = (typeof value === "object" ? JSON.stringify(value) : String(value)).slice(0, 120);
     }
@@ -990,7 +1054,7 @@
     return moduleSection(module, total.money.currency, content, "cost-module");
   }
   function tokensModule(module, summary) {
-    const content = `<div class="receipt-lines">${receiptLine("Token 合计", count(summary.totalTokens), { strong: true })}${receiptLine("输入", count(summary.input))}${receiptLine("输出", count(summary.output), { hint: summary.reasoning ? `推理 ${count(summary.reasoning)}` : "" })}${receiptLine("缓存读取", count(summary.cacheRead))}${receiptLine("缓存写入", count(summary.cacheWrite))}</div>`;
+    const content = `<div class="receipt-lines">${receiptLine("Token 合计", formatTokens(summary.totalTokens), { strong: true })}${receiptLine("输入", formatTokens(summary.input))}${receiptLine("输出", formatTokens(summary.output), { hint: summary.reasoning ? `推理 ${formatTokens(summary.reasoning)}` : "" })}${receiptLine("缓存读取", formatTokens(summary.cacheRead))}${receiptLine("缓存写入", formatTokens(summary.cacheWrite))}</div>`;
     return moduleSection(module, "TOKENS", content);
   }
   function callsModule(module, summary) {
@@ -1004,7 +1068,7 @@
   }
   function modelsModule(module, summary) {
     const items = summary.models.slice(0, 7);
-    const rows = items.map((model) => receiptLine(model.name, moneyLine(model.cost), { hint: `${count(model.calls)} 次 · ${count(model.tokens)} tokens` }));
+    const rows = items.map((model) => receiptLine(model.name, moneyLine(model.cost), { hint: `${count(model.calls)} 次 · ${formatTokens(model.tokens)}` }));
     if (!rows.length) rows.push(receiptLine("暂无模型调用", moneyLine(0)));
     const omitted = `${count(items.length)} 个模型分项`;
     if (summary.models.length > items.length || summary.modelDetailsIncomplete) {
@@ -1014,7 +1078,7 @@
   }
   function agentsModule(module, summary) {
     const items = summary.agents.slice(0, 7);
-    const rows = items.map((agent) => receiptLine(agent.name, moneyLine(agent.cost), { hint: `${count(agent.calls)} 次 · ${count(agent.tokens)} tokens` }));
+    const rows = items.map((agent) => receiptLine(agent.name, moneyLine(agent.cost), { hint: `${count(agent.calls)} 次 · ${formatTokens(agent.tokens)}` }));
     if (!rows.length) rows.push(receiptLine("暂无应用调用", moneyLine(0)));
     if (summary.agents.length > items.length || summary.moreAgents) {
       rows.push(receiptLine("其余应用费用", moneyLine(Math.max(0, summary.cost - items.reduce((sum, agent) => sum + agent.cost, 0)))));
@@ -1205,11 +1269,54 @@
       <li class="model-mapping-row" data-mapping-index="${index}">
         <div class="model-mapping-fields">
           <label><span>显示名称</span><input data-mapping-name type="text" maxlength="80" value="${escapeHTML(mapping.name)}" aria-label="归并模型显示名称"></label>
-          <label><span>模型 ID（逗号或换行分隔）</span><textarea data-mapping-ids rows="2" maxlength="10240" aria-label="归并模型 ID">${escapeHTML(mapping.ids.join("\\n"))}</textarea></label>
-          <label><span>价格模型 ID</span><input data-mapping-price type="text" maxlength="160" value="${escapeHTML(mapping.priceModel || mapping.name)}" aria-label="价格模型 ID"></label>
+          <div class="mapping-tags" aria-label="已归并模型 ID">${mapping.ids.map((id) => `<span class="mapping-tag">${escapeHTML(id)}<button type="button" data-remove-mapping-id="${escapeHTML(id)}" aria-label="移除 ${escapeHTML(id)}">×</button></span>`).join("")}</div>
+          <label><span>模型 ID（可批量编辑）</span><textarea data-mapping-ids rows="2" maxlength="10240" aria-label="归并模型 ID">${escapeHTML(mapping.ids.join("\\n"))}</textarea></label>
+          <label><span>价格模型 ID</span><select data-mapping-price aria-label="价格模型 ID">${priceModelOptions(mapping.priceModel)}</select></label>
         </div>
         <button class="text-button remove-mapping" type="button" data-remove-mapping>移除</button>
       </li>`).join("") : '<li class="model-mapping-empty">暂无归并规则。将不同供应商返回的模型 ID 放入同一条规则即可合并显示与计价。</li>';
+  }
+  function renderDraftMappingTags() {
+    const container = $("#model-mapping-draft-tags");
+    const input = $("#model-mapping-ids");
+    if (!container || !input) return;
+    const ids = parseModelIds(input.value);
+    container.innerHTML = ids.length ? ids.map((id) => `<span class="mapping-tag">${escapeHTML(id)}<button type="button" data-remove-draft-id="${escapeHTML(id)}" aria-label="移除 ${escapeHTML(id)}">×</button></span>`).join("") : '<span class="mapping-tags-empty">尚未选择模型</span>';
+  }
+  function updateModelCatalog(catalog) {
+    const unique = /* @__PURE__ */ new Map();
+    for (const item of Array.isArray(catalog) ? catalog : []) {
+      if (item?.id && !unique.has(item.id)) unique.set(item.id, item);
+    }
+    state.modelCatalog = [...unique.values()];
+    const select = $("#model-catalog-select");
+    if (!select) return;
+    select.disabled = !state.modelCatalog.length;
+    const groups = /* @__PURE__ */ new Map();
+    for (const item of state.modelCatalog) {
+      const vendor = item.vendor || "其他供应商";
+      if (!groups.has(vendor)) groups.set(vendor, []);
+      groups.get(vendor).push(item);
+    }
+    select.innerHTML = state.modelCatalog.length ? `<option value="">选择模型并添加标签…</option>${[...groups.entries()].map(([vendor, items]) => `<optgroup label="${escapeHTML(vendor)}">${items.map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.name || item.id)} · ${escapeHTML(item.id)}</option>`).join("")}</optgroup>`).join("")}` : '<option value="">模型目录读取失败，可手动粘贴 ID</option>';
+    const draftPrice = $("#model-mapping-price");
+    if (draftPrice) draftPrice.innerHTML = priceModelOptions(draftPrice.value);
+    document.querySelectorAll("[data-mapping-price]").forEach((priceSelect) => {
+      priceSelect.innerHTML = priceModelOptions(priceSelect.value);
+    });
+    renderDraftMappingTags();
+  }
+  function priceModelOptions(selected = "") {
+    const expressions = state.priceConfig?.data?.billing_expr || state.priceConfig?.billing_expr || {};
+    const catalogById = new Map(state.modelCatalog.map((item) => [item.id, item]));
+    const ids = Object.keys(expressions).sort((a, b) => a.localeCompare(b, "zh-CN"));
+    const options = ids.map((id) => {
+      const catalog = catalogById.get(id);
+      const label = catalog?.vendor ? `${catalog.vendor} · ${id}` : id;
+      return `<option value="${escapeHTML(id)}"${id === selected ? " selected" : ""}>${escapeHTML(label)}</option>`;
+    });
+    if (selected && !ids.includes(selected)) options.unshift(`<option value="${escapeHTML(selected)}" selected>${escapeHTML(selected)} · 当前未在价格表中</option>`);
+    return `<option value="">选择计价模型…</option>${options.join("")}`;
   }
   function parseModelIds(value) {
     return [...new Set(String(value || "").split(/[\\n,，]+/).map((id) => id.trim().slice(0, 160)).filter(Boolean))].slice(0, 64);
@@ -1342,7 +1449,10 @@
         state.timeZone = timeZone;
         if (["week", "month", "all"].includes(state.selection.period)) state.refreshRequested = true;
       }
-      const summary = applyModelPricing(summarizeUsage(response), state.options, state.priceConfig, /* @__PURE__ */ new Date());
+      const rawSummary = summarizeUsage(response);
+      const summary = applyModelPricing(rawSummary, state.options, state.priceConfig, /* @__PURE__ */ new Date());
+      const observedModels = rawSummary.models.map((model) => ({ id: model.model || model.name, name: model.name || model.model, vendor: "当前用量" }));
+      updateModelCatalog([...state.modelCatalog, ...observedModels]);
       const extensionResult = await refreshExtensions({
         magpie,
         usage: response,
@@ -1409,6 +1519,8 @@
     $("#receipt-note").value = state.options.note;
     $("#currency").value = state.options.currency;
     $("#decimals").value = String(state.options.decimals);
+    $("#token-format").value = state.options.tokenFormat;
+    $("#token-unit").value = state.options.tokenUnit;
     $("#paper-color").value = state.options.paper;
     $("#ink-color").value = state.options.ink;
     $("#accent-color").value = state.options.accent;
@@ -2032,6 +2144,63 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
     });
     return response.json();
   }
+  async function renderReceiptImage(scale, format = "png") {
+    if (![1, 2, 3, 4].includes(scale)) throw new Error("请选择 1× 到 4× 的清晰度。");
+    const { markup, width: sourceWidth, height: sourceHeight, background, paper, name } = await createReceiptSVG();
+    const targetWidth = RECEIPT_BASE_WIDTH * scale;
+    const targetHeight = sourceHeight * scale;
+    if (targetWidth > MAX_IMAGE_SIDE || targetHeight > MAX_IMAGE_SIDE) {
+      throw new Error(`图片尺寸为 ${targetWidth} × ${targetHeight} px，超过每边 ${MAX_IMAGE_SIDE} px 的绘图范围，请降低倍率、减少模块或选择 SVG。`);
+    }
+    if (targetWidth * targetHeight > MAX_IMAGE_PIXELS) {
+      throw new Error("图片超过 4000 万像素，请降低倍率或减少模块。");
+    }
+    const scaledMarkup = markup.replace(`width="${sourceWidth}" height="${sourceHeight}"`, `width="${targetWidth}" height="${targetHeight}"`);
+    const source = await imageFromBlob(new Blob([scaledMarkup], { type: "image/svg+xml;charset=utf-8" }));
+    const canvas = document.createElement("canvas");
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const context = canvas.getContext("2d", { alpha: format !== "jpeg" });
+    if (!context) throw new Error("无法建立图像绘制环境。");
+    if (format === "jpeg") {
+      context.fillStyle = background === "transparent" ? "#ffffff" : paper;
+      context.fillRect(0, 0, targetWidth, targetHeight);
+    }
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(source, 0, 0, targetWidth, targetHeight);
+    const mime = EXPORT_MIME[format];
+    const blob = await canvasBlob(canvas, mime, format === "png" ? void 0 : 0.94);
+    if (blob.type !== mime) throw new Error(`当前 Magpie 内置浏览器不支持 ${format.toUpperCase()} 图像编码。`);
+    return { blob, width: targetWidth, height: targetHeight, name };
+  }
+  async function copyReceiptImage() {
+    const button = $("#copy-image-button");
+    const status = $("#export-status");
+    if (!state.summary) {
+      status.textContent = "读取网关用量后即可复制。";
+      return;
+    }
+    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+      status.textContent = "当前浏览器不支持复制图片，请使用导出按钮保存后复制。";
+      return;
+    }
+    if (state.exporting) return;
+    state.exporting = true;
+    button.disabled = true;
+    status.textContent = "正在渲染并复制图片…";
+    try {
+      const scale = Number($("#export-scale").value);
+      const { blob, width, height } = await renderReceiptImage(scale, "png");
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      status.textContent = `图片已复制 · ${width} × ${height} px，可以直接粘贴。`;
+    } catch (error) {
+      status.textContent = `复制失败：${error.message || error}`;
+    } finally {
+      state.exporting = false;
+      button.disabled = false;
+    }
+  }
   async function exportReceipt() {
     const button = $("#export-button");
     const status = $("#export-status");
@@ -2047,7 +2216,7 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
       const format = $("#export-format").value;
       const scale = Number($("#export-scale").value);
       if (![1, 2, 3, 4].includes(scale)) throw new Error("请选择 1× 到 4× 的清晰度。");
-      const { markup, width: sourceWidth, height: sourceHeight, background, paper, name } = await createReceiptSVG();
+      const { markup, width: sourceWidth, height: sourceHeight, name } = await createReceiptSVG();
       const targetWidth = RECEIPT_BASE_WIDTH * scale;
       const targetHeight = sourceHeight * scale;
       const scaledMarkup = markup.replace(`width="${sourceWidth}" height="${sourceHeight}"`, `width="${targetWidth}" height="${targetHeight}"`);
@@ -2056,38 +2225,14 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
         status.textContent = `SVG 已保存 · ${targetWidth} × ${targetHeight} px${saved2.path ? ` · ${saved2.path}` : ""}`;
         return;
       }
-      if (targetWidth > MAX_IMAGE_SIDE || targetHeight > MAX_IMAGE_SIDE) {
-        throw new Error(`图片尺寸为 ${targetWidth} × ${targetHeight} px，超过每边 ${MAX_IMAGE_SIDE} px 的绘图范围，请降低倍率、减少模块或选择 SVG。`);
-      }
-      if (targetWidth * targetHeight > MAX_IMAGE_PIXELS) {
-        throw new Error("图片超过 4000 万像素，请降低倍率、减少模块或选择 SVG。");
-      }
-      const svgBlob = new Blob([scaledMarkup], { type: "image/svg+xml;charset=utf-8" });
-      const source = await imageFromBlob(svgBlob);
-      const canvas = document.createElement("canvas");
-      canvas.width = targetWidth;
-      canvas.height = targetHeight;
-      const context = canvas.getContext("2d", { alpha: format !== "jpeg" });
-      if (!context) throw new Error("无法建立图像绘制环境。");
-      if (format === "jpeg") {
-        context.fillStyle = background === "transparent" ? "#ffffff" : paper;
-        context.fillRect(0, 0, targetWidth, targetHeight);
-      }
-      context.imageSmoothingEnabled = true;
-      context.imageSmoothingQuality = "high";
-      context.drawImage(source, 0, 0, targetWidth, targetHeight);
+      const { blob, width: renderedWidth, height: renderedHeight } = await renderReceiptImage(scale, format);
       if (format === "png") {
-        const blob2 = await canvasBlob(canvas, "image/png");
-        const saved2 = blob2.size <= 16 * 1024 * 1024 && magpie.image?.save ? await magpie.image.save(blob2, name) : await saveExport(blob2, format, name);
-        status.textContent = `PNG 已保存 · ${targetWidth} × ${targetHeight} px${saved2?.path ? ` · ${saved2.path}` : ""}`;
+        const saved2 = blob.size <= 16 * 1024 * 1024 && magpie.image?.save ? await magpie.image.save(blob, name) : await saveExport(blob, format, name);
+        status.textContent = `PNG 已保存 · ${renderedWidth} × ${renderedHeight} px${saved2?.path ? ` · ${saved2.path}` : ""}`;
         return;
       }
-      const mime = EXPORT_MIME[format];
-      if (!mime) throw new Error("请选择 PNG、JPEG、WebP 或 SVG 格式。");
-      const blob = await canvasBlob(canvas, mime, 0.94);
-      if (blob.type !== mime) throw new Error(`当前 Magpie 内置浏览器不支持 ${format.toUpperCase()} 图像编码。`);
       const saved = await saveExport(blob, format, name);
-      status.textContent = `${format.toUpperCase()} 已保存至 Downloads · ${targetWidth} × ${targetHeight} px${saved.path ? ` · ${saved.path}` : ""}`;
+      status.textContent = `${format.toUpperCase()} 已保存至 Downloads · ${renderedWidth} × ${renderedHeight} px${saved.path ? ` · ${saved.path}` : ""}`;
     } catch (error) {
       status.textContent = `导出失败：${error.message || error}`;
     } finally {
@@ -2118,6 +2263,7 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
     $("#apply-range").addEventListener("click", applyDateRange);
     $("#refresh-button").addEventListener("click", () => void refreshUsage());
     $("#export-button").addEventListener("click", () => void exportReceipt());
+    $("#copy-image-button").addEventListener("click", () => void copyReceiptImage());
     $("#export-format").addEventListener("change", updateExportButton);
     $("#font-file").addEventListener("change", (event) => void uploadFont(event.target.files?.[0]));
     $("#global-font").addEventListener("change", (event) => {
@@ -2152,6 +2298,8 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
     $("#receipt-note").addEventListener("input", (event) => setOption("note", event.target.value.slice(0, 100)));
     $("#currency").addEventListener("change", (event) => setOption("currency", event.target.value));
     $("#decimals").addEventListener("change", (event) => setOption("decimals", Number(event.target.value)));
+    $("#token-format").addEventListener("change", (event) => setOption("tokenFormat", event.target.value));
+    $("#token-unit").addEventListener("change", (event) => setOption("tokenUnit", event.target.value));
     $("#paper-color").addEventListener("input", (event) => setOption("paper", event.target.value));
     $("#ink-color").addEventListener("input", (event) => setOption("ink", event.target.value));
     $("#accent-color").addEventListener("input", (event) => setOption("accent", event.target.value));
@@ -2173,16 +2321,44 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
       setOption("priceConfigUrl", event.target.value.trim().slice(0, 500));
       void refreshUsage();
     });
+    $("#reload-price-config").addEventListener("click", async () => {
+      const button = $("#reload-price-config");
+      button.disabled = true;
+      button.textContent = "读取中…";
+      await loadPriceConfig(true);
+      button.disabled = false;
+      button.textContent = "重新读取";
+      await refreshUsage();
+    });
+    $("#model-catalog-select").addEventListener("change", (event) => {
+      const id = event.target.value;
+      if (!id) return;
+      const input = $("#model-mapping-ids");
+      const ids = parseModelIds(input.value);
+      if (!ids.includes(id)) input.value = [...ids, id].join("\n");
+      event.target.value = "";
+      renderDraftMappingTags();
+      const priceInput = $("#model-mapping-price");
+      if (!priceInput.value.trim() && state.priceConfig?.data?.billing_expr?.[id]) priceInput.value = id;
+    });
+    $("#model-mapping-ids").addEventListener("input", renderDraftMappingTags);
+    $("#model-mapping-draft-tags").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-remove-draft-id]");
+      if (!button) return;
+      const input = $("#model-mapping-ids");
+      input.value = parseModelIds(input.value).filter((id) => id !== button.dataset.removeDraftId).join("\n");
+      renderDraftMappingTags();
+    });
     $("#add-model-mapping").addEventListener("click", () => {
       const nameInput = $("#model-mapping-name");
       const idsInput = $("#model-mapping-ids");
       const priceInput = $("#model-mapping-price");
       const name = nameInput.value.trim().slice(0, 80);
       const ids = parseModelIds(idsInput.value);
-      const priceModel = priceInput.value.trim().slice(0, 160) || name;
+      const priceModel = priceInput.value.trim().slice(0, 160);
       const status = $("#model-mapping-status");
-      if (!name || !ids.length) {
-        status.textContent = "请填写显示名称和至少一个模型 ID。";
+      if (!name || !ids.length || !priceModel) {
+        status.textContent = "请填写显示名称、选择模型 ID 和计价模型。";
         return;
       }
       const mappings = [...state.options.modelMappings || []];
@@ -2194,6 +2370,7 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
       nameInput.value = "";
       idsInput.value = "";
       priceInput.value = "";
+      renderDraftMappingTags();
       status.textContent = existing >= 0 ? "已更新归并规则。" : "已添加归并规则。";
     });
     $("#model-mapping-list").addEventListener("change", (event) => {
@@ -2204,7 +2381,7 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
       if (!current) return;
       const name = row.querySelector("[data-mapping-name]")?.value.trim().slice(0, 80) || "";
       const ids = parseModelIds(row.querySelector("[data-mapping-ids]")?.value);
-      const priceModel = row.querySelector("[data-mapping-price]")?.value.trim().slice(0, 160) || name;
+      const priceModel = row.querySelector("[data-mapping-price]")?.value.trim().slice(0, 160) || "";
       const mappings = [...state.options.modelMappings];
       if (!name || !ids.length) {
         mappings.splice(index, 1);
@@ -2214,6 +2391,19 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
       saveModelMappings(mappings);
     });
     $("#model-mapping-list").addEventListener("click", (event) => {
+      const removeId = event.target.closest("[data-remove-mapping-id]");
+      if (removeId) {
+        const row2 = removeId.closest("[data-mapping-index]");
+        const index2 = Number(row2?.dataset.mappingIndex);
+        const current = state.options.modelMappings?.[index2];
+        if (!current) return;
+        const ids = current.ids.filter((id) => id !== removeId.dataset.removeMappingId);
+        const mappings = [...state.options.modelMappings];
+        if (ids.length) mappings[index2] = { ...current, ids };
+        else mappings.splice(index2, 1);
+        saveModelMappings(mappings);
+        return;
+      }
       const button = event.target.closest("[data-remove-mapping]");
       if (!button) return;
       const row = button.closest("[data-mapping-index]");
@@ -2276,6 +2466,7 @@ ${embeddedFont}</style>${serialized}</div></foreignObject></svg>`;
       applyOptionsToControls();
       updateExportButton();
       bindControls();
+      void loadModelCatalog();
       selectSettingsTab(state.activeTab);
       const previewObserver = new ResizeObserver(fitReceiptPreview);
       previewObserver.observe($("#receipt-frame"));

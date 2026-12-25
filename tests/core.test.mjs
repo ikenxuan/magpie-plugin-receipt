@@ -13,7 +13,9 @@ import {
   customFontIdFor,
   fontMimeForAsset,
   getPeriodRange,
+  findCatalogModel,
   moveModule,
+  normalizeModelCatalog,
   normalizeCustomFonts,
   normalizeExtensions,
   normalizeFontRegions,
@@ -31,6 +33,19 @@ test("new-api billing expressions calculate token prices without executing JavaS
   assert.equal(evaluateBillingExpression(expression, { input: 1_000_000, output: 200_000, cacheRead: 300_000 }), 0.2709);
   assert.equal(evaluateBillingExpression('len <= 100 ? tier("short", p * 2) : tier("long", p * 4)', { input: 100 }), 0.0002);
   assert.equal(evaluateBillingExpression('tier("image", fixed(0.04)) * image_count', { imageCount: 3 }), 0.12);
+});
+
+test("new-api model catalog preserves vendor and model metadata for visual selection", () => {
+  const catalog = normalizeModelCatalog({ data: [
+    { model_name: "deepseek-flash", vendor_name: "DeepSeek", description: "Flash", tags: "推理,工具", status: 1 },
+    { model_name: "", vendor_name: "Ignored" },
+  ] });
+  assert.equal(catalog.length, 1);
+  assert.deepEqual(catalog[0], {
+    id: "deepseek-flash", name: "deepseek-flash", vendor: "DeepSeek", description: "Flash",
+    icon: "", tags: ["推理", "工具"], endpoints: [], status: 1, nameRule: 0,
+  });
+  assert.equal(findCatalogModel(catalog, "DEEPSEEK-FLASH")?.vendor, "DeepSeek");
 });
 
 test("quick periods and explicit dates use inclusive calendar days", () => {

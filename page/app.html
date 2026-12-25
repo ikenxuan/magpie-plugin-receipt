@@ -131,6 +131,7 @@
               <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="M10 3v9m0 0 3.2-3.2M10 12l-3.2-3.2M4.5 13.5v2h11v-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span>导出当前小票</span>
             </button>
+            <button class="secondary-button full-width" id="copy-image-button" type="button">复制渲染图片</button>
             <p class="helper-copy">文字、间距、区域字体与条码随倍率等比放大。PNG、WebP 支持透明背景，JPEG 自动补白。</p>
             <p class="field-message" id="export-status" role="status" aria-live="polite"></p>
           </section>
@@ -145,6 +146,10 @@
             <div class="select-pair">
               <div class="date-field"><label for="currency">显示货币</label><select id="currency"><option value="auto">自动 · Magpie 设置</option><option value="USD">USD · 美元</option><option value="CNY">CNY · 人民币</option></select></div>
               <div class="date-field"><label for="decimals">金额精度</label><select id="decimals"><option value="2">2 位</option><option value="3">3 位</option><option value="4">4 位</option><option value="6">6 位</option></select></div>
+            </div>
+            <div class="select-pair">
+              <div class="date-field"><label for="token-format">Token 显示格式</label><select id="token-format"><option value="grouped">分组数字 · 1,234</option><option value="compact">紧凑单位 · 1.2K</option><option value="full">完整单位 · 1,234 tokens</option></select></div>
+              <div class="date-field"><label for="token-unit">Token 单位换算</label><select id="token-unit"><option value="auto">自动 · K / M / B</option><option value="tokens">Token</option><option value="thousands">千 Token</option><option value="millions">百万 Token</option><option value="billions">十亿 Token</option></select></div>
             </div>
             <div class="date-field" id="note-field">
               <label for="receipt-note">自定义备注 <span class="field-hint">在模块中启用“自定义备注”后显示</span></label>
@@ -216,15 +221,16 @@
             </div>
             <div class="date-field">
               <label for="price-config-url">价格配置接口</label>
-              <input id="price-config-url" type="url" maxlength="500" placeholder="https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json">
+              <div class="inline-field"><input id="price-config-url" type="url" maxlength="500" placeholder="https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json"><button id="reload-price-config" class="secondary-button" type="button">重新读取</button></div>
               <small class="field-hint">兼容 new-api ratio_config JSON；修改后会重新读取价格。</small>
             </div>
             <div class="model-mapping-editor">
               <div class="select-pair">
                 <div class="date-field"><label for="model-mapping-name">归并显示名称</label><input id="model-mapping-name" type="text" maxlength="80" placeholder="DeepSeek"></div>
-                <div class="date-field"><label for="model-mapping-ids">上游模型 ID</label><textarea id="model-mapping-ids" rows="2" maxlength="10240" placeholder="deepseek-chat\ndeepseek-v3\nDeepSeek-V3"></textarea></div>
+                <div class="date-field"><label for="model-catalog-select">选择模型目录</label><select id="model-catalog-select" disabled><option value="">正在读取模型目录…</option></select></div>
               </div>
-              <div class="date-field"><label for="model-mapping-price">价格模型 ID <span class="field-hint">留空则使用显示名称</span></label><input id="model-mapping-price" type="text" maxlength="160" placeholder="DeepSeek-Flash"></div>
+              <div class="date-field"><label for="model-mapping-ids">已选模型 ID <span class="field-hint">也可粘贴自定义 ID</span></label><div id="model-mapping-draft-tags" class="mapping-tags" aria-label="待添加模型 ID"></div><textarea id="model-mapping-ids" rows="2" maxlength="10240" placeholder="从模型目录选择后会自动加入这里"></textarea></div>
+              <div class="date-field"><label for="model-mapping-price">价格模型 ID</label><select id="model-mapping-price"><option value="">选择计价模型…</option></select></div>
               <button id="add-model-mapping" class="secondary-button full-width" type="button">添加或更新归并规则</button>
               <p class="field-message" id="model-mapping-status" role="status"></p>
             </div>
