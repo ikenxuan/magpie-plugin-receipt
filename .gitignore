@@ -1,7 +1,0 @@
-node_modules/
-.receipt-data/
-*.tgz
-test-results/
-playwright-report/
-.DS_Store
-Thumbs.db

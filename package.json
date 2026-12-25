@@ -23,12 +23,6 @@
     "README.md",
     "LICENSE"
   ],
-  "scripts": {
-    "build": "node scripts/build.mjs",
-    "test": "node --test tests/*.test.mjs",
-    "test:ui": "node --test tests/*.browser.mjs",
-    "check": "node scripts/check.mjs"
-  },
   "engines": {
     "node": ">=20"
   },
@@ -54,16 +48,5 @@
     "permissions": [
       "usage:day"
     ]
-  },
-  "devDependencies": {
-    "@heroui/react": "^3.2.9",
-    "@heroui/styles": "^3.2.9",
-    "@tailwindcss/node": "^4.3.5",
-    "esbuild": "^0.28.2",
-    "playwright-core": "^1.66.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "tailwind-variants": "^4.2.1",
-    "tailwindcss": "^4.3.5"
   }
 }
