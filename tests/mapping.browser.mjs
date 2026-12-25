@@ -45,7 +45,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     return route.fulfill({ contentType: "text/javascript", body: `window.magpie = {
       ready: Promise.resolve(), visible: true, onVisibility() {},
       options: { get: () => JSON.parse(sessionStorage.getItem('options')), set: value => sessionStorage.setItem('options', JSON.stringify(value)) },
-      read: () => ({ date: '2026-12-25', calls: 2, cost: 4, input: 1000000, output: 200000, cacheRead: 300000,
+      read: (capability, range) => ({ from: range.from, date: '2026-12-25', calls: 2, cost: 4, input: 1000000, output: 200000, cacheRead: 300000,
         agents: [{ models: ${JSON.stringify(ids)}.map(model => ({model, calls: 1, cost: 2, input: 500000, output: 100000, cacheRead: 150000})) }] })
     };` });
   });
@@ -127,5 +127,24 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await screenshot("receipt-modules-1440.png");
   await page.getByRole("tab", { name: "导出" }).click();
   await screenshot("receipt-export-1440.png");
+
+  for (const period of ["month", "all"]) {
+    await page.locator(`[data-period="${period}"]`).click();
+    await page.waitForFunction((selectedPeriod) => (
+      document.querySelector(`[data-period="${selectedPeriod}"]`)?.getAttribute("aria-pressed") === "true"
+      && document.querySelector("#connection-indicator")?.dataset.state === "live"
+    ), period);
+    const labels = await page.locator(".trend-label").evaluateAll((nodes) => nodes
+      .filter((node) => node.textContent.trim())
+      .map((node) => {
+        const rect = node.getBoundingClientRect();
+        return { text: node.textContent.trim(), left: rect.left, right: rect.right };
+      }));
+    assert.equal(labels.length, 7, `${period} trend should show seven readable date ticks`);
+    for (let index = 1; index < labels.length; index += 1) {
+      assert.ok(labels[index - 1].right <= labels[index].left + 1,
+        `${period} trend labels overlap: ${labels[index - 1].text} and ${labels[index].text}`);
+    }
+  }
   assert.deepEqual(errors, []);
 });

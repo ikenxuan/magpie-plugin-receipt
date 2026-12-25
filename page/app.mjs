@@ -463,11 +463,15 @@ function trendPoints(summary) {
 function trendModule(module, summary) {
   const points = trendPoints(summary);
   const maxCost = Math.max(0, ...points.map(({ cost }) => cost));
-  const bars = points.map((point) => {
+  const tickCount = Math.min(points.length, 7);
+  const visibleTickIndexes = new Set(Array.from({ length: tickCount }, (_, index) => (
+    tickCount === 1 ? 0 : Math.round(index * (points.length - 1) / (tickCount - 1))
+  )));
+  const bars = points.map((point, index) => {
     const height = maxCost ? Math.max(5, point.cost / maxCost * 100) : 3;
-    const label = point.date.slice(5).replace("-", "/");
+    const label = visibleTickIndexes.has(index) ? point.date.slice(5).replace("-", "/") : "";
     const todayClass = point.date === summary.date ? "today" : "";
-    return `<div class="trend-bar-cell" aria-label="${escapeHTML(point.date)} · ${escapeHTML(moneyLine(point.cost))}"><span class="trend-bar ${todayClass}" style="--bar-height:${height.toFixed(1)}%"></span><span class="trend-label">${escapeHTML(label)}</span></div>`;
+    return `<div class="trend-bar-cell" role="img" aria-label="${escapeHTML(point.date)} · ${escapeHTML(moneyLine(point.cost))}"><span class="trend-bar ${todayClass}" style="--bar-height:${height.toFixed(1)}%"></span><span class="trend-label">${escapeHTML(label)}</span></div>`;
   });
   const moreNote = summary.from && summary.from !== "all" && trendPoints(summary).length === 14
     ? `<p class="micro-disclaimer">显示区间内最近 14 日</p>`
