@@ -319,6 +319,127 @@ function records(value) {
   return Array.isArray(value) ? value.filter((item) => item && typeof item === "object") : [];
 }
 
+function billingTokens(source) {
+  const tokens = [];
+  let index = 0;
+  while (index < source.length) {
+    const rest = source.slice(index);
+    const whitespace = rest.match(/^\s+/);
+    if (whitespace) { index += whitespace[0].length; continue; }
+    const number = rest.match(/^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i);
+    if (number) { tokens.push({ type: "number", value: Number(number[0]) }); index += number[0].length; continue; }
+    const string = rest.match(/^"([^"\\]*(?:\\.[^"\\]*)*)"/);
+    if (string) { tokens.push({ type: "string", value: string[1].replace(/\\(["\\])/g, "$1") }); index += string[0].length; continue; }
+    const identifier = rest.match(/^[A-Za-z_][A-Za-z0-9_]*/);
+    if (identifier) { tokens.push({ type: "identifier", value: identifier[0] }); index += identifier[0].length; continue; }
+    const operator = ["<=", ">=", "==", "!=", "&&", "||"].find((value) => rest.startsWith(value));
+    if (operator) { tokens.push({ type: "operator", value: operator }); index += operator.length; continue; }
+    if ("+-*/%<>()?,:".includes(rest[0])) { tokens.push({ type: "operator", value: rest[0] }); index += 1; continue; }
+    throw new Error(`Unsupported billing expression token near ${rest.slice(0, 16)}`);
+  }
+  tokens.push({ type: "eof", value: "" });
+  return tokens;
+}
+
+function billingValue(value) {
+  if (typeof value === "boolean") return value ? 1 : 0;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+/** Evaluate a new-api billing expression and return its USD amount. */
+export function evaluateBillingExpression(expression, usage = {}, at = new Date()) {
+  if (typeof expression !== "string" || !expression.trim()) throw new Error("Billing expression is empty");
+  const tokens = billingTokens(expression);
+  let cursor = 0;
+  const peek = () => tokens[cursor];
+  const take = (value) => {
+    if (value && peek().value !== value) throw new Error(`Expected ${value} in billing expression`);
+    return tokens[cursor++];
+  };
+  const vars = {
+    p: positive(usage.input ?? usage.promptTokens),
+    c: positive(usage.output ?? usage.completionTokens),
+    cr: positive(usage.cacheRead),
+    cc: positive(usage.cacheWrite),
+    cc1h: positive(usage.cacheWrite1h),
+    cc12h: positive(usage.cacheWrite12h),
+    ai: positive(usage.audioInput),
+    ao: positive(usage.audioOutput),
+    len: positive(usage.input ?? usage.promptTokens),
+    image_count: positive(usage.imageCount),
+    n: positive(usage.imageCount),
+  };
+  const parameters = usage.params && typeof usage.params === "object"
+    ? usage.params
+    : (usage.parameters && typeof usage.parameters === "object" ? usage.parameters : {});
+  const date = at instanceof Date && Number.isFinite(at.getTime()) ? at : new Date();
+  const call = (name, args) => {
+    switch (name) {
+      case "tier": return billingValue(args[1]);
+      case "fixed": return billingValue(args[0]) * 1_000_000;
+      case "weekday": return date.getUTCDay();
+      case "hour": return date.getUTCHours();
+      case "param": return parameters[String(args[0] ?? "")] ?? 0;
+      default: throw new Error(`Unsupported billing function: ${name}`);
+    }
+  };
+  const primary = () => {
+    const token = peek();
+    if (token.type === "number") { take(); return token.value; }
+    if (token.type === "string") { take(); return token.value; }
+    if (token.type === "identifier") {
+      take();
+      if (peek().value !== "(") return Object.hasOwn(vars, token.value) ? vars[token.value] : (token.value === "true" ? true : token.value === "false" ? false : (() => { throw new Error(`Unknown billing variable: ${token.value}`); })());
+      take("(");
+      const args = [];
+      if (peek().value !== ")") { do { args.push(expressionPart(0)); } while (peek().value === "," && (take(","), true)); }
+      take(")");
+      return call(token.value, args);
+    }
+    if (token.value === "(") { take(); const value = expressionPart(0); take(")"); return value; }
+    if (token.value === "+" || token.value === "-") { take(); const value = primary(); return token.value === "-" ? -billingValue(value) : billingValue(value); }
+    throw new Error("Expected billing expression value");
+  };
+  const precedence = { "||": 1, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6 };
+  const apply = (operator, left, right) => {
+    switch (operator) {
+      case "||": return Boolean(left) || Boolean(right);
+      case "&&": return Boolean(left) && Boolean(right);
+      case "==": return left === right;
+      case "!=": return left !== right;
+      case "<": return left < right;
+      case "<=": return left <= right;
+      case ">": return left > right;
+      case ">=": return left >= right;
+      case "+": return billingValue(left) + billingValue(right);
+      case "-": return billingValue(left) - billingValue(right);
+      case "*": return billingValue(left) * billingValue(right);
+      case "/": return billingValue(right) === 0 ? 0 : billingValue(left) / billingValue(right);
+      case "%": return billingValue(right) === 0 ? 0 : billingValue(left) % billingValue(right);
+      default: throw new Error(`Unsupported billing operator: ${operator}`);
+    }
+  };
+  function expressionPart(minPrecedence) {
+    let left = primary();
+    while (true) {
+      const operator = peek().value;
+      if (operator === "?" && minPrecedence <= 0) {
+        take("?"); const yes = expressionPart(0); take(":"); const no = expressionPart(0); left = Boolean(left) ? yes : no; continue;
+      }
+      const current = precedence[operator];
+      if (!current || current < minPrecedence) break;
+      take();
+      const right = expressionPart(current + 1);
+      left = apply(operator, left, right);
+    }
+    return left;
+  }
+  const value = expressionPart(0);
+  if (peek().type !== "eof") throw new Error("Unexpected trailing billing expression input");
+  return Math.max(0, billingValue(value)) / 1_000_000;
+}
+
 export function summarizeUsage(day = {}) {
   const source = day && typeof day === "object" ? day : {};
   const models = new Map();
@@ -342,6 +463,10 @@ export function summarizeUsage(day = {}) {
       model.calls += positive(entry.calls);
       model.cost += positive(entry.cost);
       model.tokens += positive(entry.input) + positive(entry.output) + positive(entry.cacheRead) + positive(entry.cacheWrite);
+      for (const field of ["input", "output", "cacheRead", "cacheWrite"]) {
+        const current = Number(model[field]) || 0;
+        Object.defineProperty(model, field, { value: current + positive(entry[field]), writable: true, enumerable: false, configurable: true });
+      }
       models.set(key, model);
     }
   }
@@ -380,6 +505,68 @@ export function summarizeUsage(day = {}) {
       cost: positive(point.cost),
     })),
   };
+}
+
+function resolveModelMapping(modelName, mappings) {
+  const source = String(modelName || "未知模型");
+  for (const mapping of records(mappings)) {
+    const aliases = Array.isArray(mapping.aliases)
+      ? mapping.aliases
+      : String(mapping.aliases || mapping.ids || "").split(/[\n,，]/);
+    if (aliases.some((alias) => String(alias).trim() && String(alias).trim() === source)) {
+      return {
+        name: String(mapping.name || mapping.displayName || source).trim() || source,
+        priceModel: String(mapping.priceModel || mapping.model || mapping.name || source).trim() || source,
+      };
+    }
+  }
+  return { name: source, priceModel: source };
+}
+
+export function applyModelPricing(summary, options = {}, priceConfig = null, now = new Date()) {
+  if (!summary || typeof summary !== "object") return summary;
+  const config = priceConfig?.data || priceConfig || {};
+  const expressions = config.billing_expr && typeof config.billing_expr === "object" ? config.billing_expr : {};
+  const mappings = Array.isArray(options.modelMappings) ? options.modelMappings : [];
+  const models = new Map();
+  let pricedEntries = 0;
+  const originalModelCost = [...records(summary.models)].reduce((sum, entry) => sum + positive(entry.cost), 0);
+  for (const entry of records(summary.models)) {
+    const resolved = resolveModelMapping(entry.model || entry.name, mappings);
+    const model = models.get(resolved.name) || {
+      name: resolved.name, model: resolved.name, calls: 0, cost: 0, tokens: 0,
+    };
+    model.calls += positive(entry.calls);
+    model.tokens += positive(entry.tokens);
+    const expression = expressions[resolved.priceModel] || expressions[entry.model] || expressions[entry.name];
+    const input = positive(entry.input);
+    const output = positive(entry.output);
+    const cacheRead = positive(entry.cacheRead);
+    const cacheWrite = positive(entry.cacheWrite);
+    let calculated = null;
+    if (expression) {
+      try {
+        calculated = evaluateBillingExpression(expression, {
+          input, output, cacheRead, cacheWrite,
+        }, now);
+      } catch {
+        calculated = null;
+      }
+    }
+    const cost = calculated === null ? positive(entry.cost) : calculated;
+    model.cost += cost;
+    if (calculated !== null) pricedEntries += 1;
+    models.set(resolved.name, model);
+  }
+  const next = {
+    ...summary,
+    models: [...models.values()].sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name)),
+  };
+  if (pricedEntries > 0) {
+    const remainder = Math.max(0, positive(summary.cost) - originalModelCost);
+    next.cost = remainder + [...models.values()].reduce((sum, model) => sum + model.cost, 0);
+  }
+  return next;
 }
 
 export function resolveModules(saved, extensions = []) {

@@ -21,6 +21,7 @@ import {
   resolveModules,
   setModuleEnabled as setModuleEnabledInList,
   shiftDate,
+  applyModelPricing,
   summarizeUsage,
 } from "./core.mjs";
 import { dataSources, receiptModules } from "./extensions.mjs";
@@ -75,6 +76,9 @@ const state = {
   exporting: false,
   extensionData: {},
   extensionErrors: {},
+  priceConfig: null,
+  priceConfigUrl: "",
+  priceConfigError: "",
   eventSource: null,
 };
 
@@ -196,7 +200,34 @@ function normalizeOptions(saved) {
     customFonts,
     backgroundId: /^[a-f0-9]{64}\.(?:png|jpeg|webp)$/.test(source.backgroundId || source.customBackground) ? source.backgroundId || source.customBackground : "",
     backgroundFit: ["cover", "contain", "repeat"].includes(source.backgroundFit) ? source.backgroundFit : "cover",
+    priceConfigUrl: typeof source.priceConfigUrl === "string" && source.priceConfigUrl.trim()
+      ? source.priceConfigUrl.trim().slice(0, 500)
+      : "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json",
+    modelMappings: Array.isArray(source.modelMappings)
+      ? source.modelMappings.map((item) => ({
+        name: typeof item?.name === "string" ? item.name.trim().slice(0, 80) : "",
+        priceModel: typeof item?.priceModel === "string" ? item.priceModel.trim().slice(0, 160) : "",
+        ids: Array.isArray(item?.ids)
+          ? [...new Set(item.ids.filter((id) => typeof id === "string").map((id) => id.trim().slice(0, 160)).filter(Boolean))].slice(0, 64)
+          : [],
+      })).filter((item) => item.name && item.ids.length).slice(0, 200)
+      : [],
   };
+}
+
+async function loadPriceConfig() {
+  const url = state.options?.priceConfigUrl;
+  if (!url || url === state.priceConfigUrl) return;
+  state.priceConfigUrl = url;
+  state.priceConfigError = "";
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    state.priceConfig = await response.json();
+  } catch (error) {
+    state.priceConfig = null;
+    state.priceConfigError = error.message || String(error);
+  }
 }
 
 function localDate() {
@@ -530,6 +561,38 @@ function updateModuleList() {
   if (barcodeField) barcodeField.hidden = !barcodeEnabled;
 }
 
+function updateModelMappingList() {
+  const list = $("#model-mapping-list");
+  const count = $("#model-mapping-count");
+  if (!list || !state.options) return;
+  const mappings = state.options.modelMappings || [];
+  if (count) count.textContent = `${mappings.length} 个归并规则`;
+  list.innerHTML = mappings.length
+    ? mappings.map((mapping, index) => `
+      <li class="model-mapping-row" data-mapping-index="${index}">
+        <div class="model-mapping-fields">
+          <label><span>显示名称</span><input data-mapping-name type="text" maxlength="80" value="${escapeHTML(mapping.name)}" aria-label="归并模型显示名称"></label>
+          <label><span>模型 ID（逗号或换行分隔）</span><textarea data-mapping-ids rows="2" maxlength="10240" aria-label="归并模型 ID">${escapeHTML(mapping.ids.join("\\n"))}</textarea></label>
+          <label><span>价格模型 ID</span><input data-mapping-price type="text" maxlength="160" value="${escapeHTML(mapping.priceModel || mapping.name)}" aria-label="价格模型 ID"></label>
+        </div>
+        <button class="text-button remove-mapping" type="button" data-remove-mapping>移除</button>
+      </li>`).join("")
+    : '<li class="model-mapping-empty">暂无归并规则。将不同供应商返回的模型 ID 放入同一条规则即可合并显示与计价。</li>';
+}
+
+function parseModelIds(value) {
+  return [...new Set(String(value || "").split(/[\\n,，]+/).map((id) => id.trim().slice(0, 160)).filter(Boolean))].slice(0, 64);
+}
+
+function saveModelMappings(mappings) {
+  state.options.modelMappings = mappings;
+  state.optionsRevision += 1;
+  updateModelMappingList();
+  renderReceipt();
+  scheduleSave();
+  void refreshUsage();
+}
+
 function renderReceipt() {
   if (!state.summary || !state.options) return;
   const summary = state.summary;
@@ -563,8 +626,10 @@ function renderReceipt() {
     ? `全部历史 · ${rangeText}`
     : rangeText;
   $("#receipt-sections").innerHTML = moduleMarkup || `<div class="empty-state"><p>小票内容已隐藏</p><small>在模块设置中重新启用一个数据模块</small></div>`;
-  $("#unpriced-note").hidden = summary.unpriced === 0;
-  $("#unpriced-note").textContent = `${count(summary.unpriced)} 次调用缺少价格，未计入已知费用。`;
+  $("#unpriced-note").hidden = summary.unpriced === 0 && !state.priceConfigError;
+  $("#unpriced-note").textContent = state.priceConfigError
+    ? `价格配置读取失败，已保留网关原始费用 · ${state.priceConfigError}`
+    : `${count(summary.unpriced)} 次调用缺少价格，未计入已知费用。`;
   $("#load-state").hidden = true;
   updateReceiptAppearance();
   renderBarcode(summary);
@@ -642,6 +707,7 @@ async function refreshUsage() {
   setConnection("connecting", state.summary ? "正在更新" : "正在连接");
 
   try {
+    await loadPriceConfig();
     const today = localDate();
     const range = getPeriodRange(state.selection, today);
     const response = await magpie.read("usage:day", { ...range, tz: state.timeZone });
@@ -655,7 +721,7 @@ async function refreshUsage() {
       state.timeZone = timeZone;
       if (["week", "month", "all"].includes(state.selection.period)) state.refreshRequested = true;
     }
-    const summary = summarizeUsage(response);
+    const summary = applyModelPricing(summarizeUsage(response), state.options, state.priceConfig, new Date());
     const extensionResult = await refreshExtensions({
       magpie,
       usage: response,
@@ -733,8 +799,10 @@ function applyOptionsToControls() {
   $("#paper-mode").value = state.options.background;
   $("#background-fit").value = state.options.backgroundFit;
   $("#barcode-height").value = String(state.options.barcodeHeight);
+  $("#price-config-url").value = state.options.priceConfigUrl;
   updateFontControls();
   updateModuleList();
+  updateModelMappingList();
   updateReceiptAppearance();
 }
 
@@ -1551,6 +1619,58 @@ function bindControls() {
     const height = Math.max(64, Math.min(240, Number(event.target.value) || 128));
     event.target.value = String(height);
     setOption("barcodeHeight", height);
+  });
+  $("#price-config-url").addEventListener("change", (event) => {
+    setOption("priceConfigUrl", event.target.value.trim().slice(0, 500));
+    void refreshUsage();
+  });
+  $("#add-model-mapping").addEventListener("click", () => {
+    const nameInput = $("#model-mapping-name");
+    const idsInput = $("#model-mapping-ids");
+    const priceInput = $("#model-mapping-price");
+    const name = nameInput.value.trim().slice(0, 80);
+    const ids = parseModelIds(idsInput.value);
+    const priceModel = priceInput.value.trim().slice(0, 160) || name;
+    const status = $("#model-mapping-status");
+    if (!name || !ids.length) {
+      status.textContent = "请填写显示名称和至少一个模型 ID。";
+      return;
+    }
+    const mappings = [...(state.options.modelMappings || [])];
+    const existing = mappings.findIndex((mapping) => mapping.name.toLowerCase() === name.toLowerCase());
+    const next = { name, ids, priceModel };
+    if (existing >= 0) mappings[existing] = next;
+    else mappings.push(next);
+    saveModelMappings(mappings.slice(0, 200));
+    nameInput.value = "";
+    idsInput.value = "";
+    priceInput.value = "";
+    status.textContent = existing >= 0 ? "已更新归并规则。" : "已添加归并规则。";
+  });
+  $("#model-mapping-list").addEventListener("change", (event) => {
+    const row = event.target.closest("[data-mapping-index]");
+    if (!row) return;
+    const index = Number(row.dataset.mappingIndex);
+    const current = state.options.modelMappings?.[index];
+    if (!current) return;
+    const name = row.querySelector("[data-mapping-name]")?.value.trim().slice(0, 80) || "";
+    const ids = parseModelIds(row.querySelector("[data-mapping-ids]")?.value);
+    const priceModel = row.querySelector("[data-mapping-price]")?.value.trim().slice(0, 160) || name;
+    const mappings = [...state.options.modelMappings];
+    if (!name || !ids.length) {
+      mappings.splice(index, 1);
+    } else {
+      mappings[index] = { name, ids, priceModel };
+    }
+    saveModelMappings(mappings);
+  });
+  $("#model-mapping-list").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove-mapping]");
+    if (!button) return;
+    const row = button.closest("[data-mapping-index]");
+    if (!row) return;
+    const index = Number(row.dataset.mappingIndex);
+    saveModelMappings(state.options.modelMappings.filter((_, itemIndex) => itemIndex !== index));
   });
 
   $("#layer-list").addEventListener("change", (event) => {

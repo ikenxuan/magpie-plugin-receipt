@@ -210,6 +210,25 @@
               <h2>模块热插拔</h2>
               <p>从组件库添加模块，拖动图层调整票面顺序，也可以即时改名或移除。</p>
             </div>
+            <div class="panel-subheading model-pricing-heading">
+              <h3>模型归并与价格</h3>
+              <span id="model-mapping-count">0 个归并规则</span>
+            </div>
+            <div class="date-field">
+              <label for="price-config-url">价格配置接口</label>
+              <input id="price-config-url" type="url" maxlength="500" placeholder="https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json">
+              <small class="field-hint">兼容 new-api ratio_config JSON；修改后会重新读取价格。</small>
+            </div>
+            <div class="model-mapping-editor">
+              <div class="select-pair">
+                <div class="date-field"><label for="model-mapping-name">归并显示名称</label><input id="model-mapping-name" type="text" maxlength="80" placeholder="DeepSeek"></div>
+                <div class="date-field"><label for="model-mapping-ids">上游模型 ID</label><textarea id="model-mapping-ids" rows="2" maxlength="10240" placeholder="deepseek-chat\ndeepseek-v3\nDeepSeek-V3"></textarea></div>
+              </div>
+              <div class="date-field"><label for="model-mapping-price">价格模型 ID <span class="field-hint">留空则使用显示名称</span></label><input id="model-mapping-price" type="text" maxlength="160" placeholder="DeepSeek-Flash"></div>
+              <button id="add-model-mapping" class="secondary-button full-width" type="button">添加或更新归并规则</button>
+              <p class="field-message" id="model-mapping-status" role="status"></p>
+            </div>
+            <ul class="model-mapping-list" id="model-mapping-list" aria-label="模型归并规则"></ul>
             <div class="panel-subheading">
               <h3>票面图层</h3>
               <span id="enabled-module-count">0 个模块</span>

@@ -8,6 +8,7 @@ import {
   FONT_REGIONS,
   MODULES,
   createBarcode,
+  evaluateBillingExpression,
   customFontFamily,
   customFontIdFor,
   fontMimeForAsset,
@@ -24,6 +25,13 @@ import {
   shiftDate,
   summarizeUsage,
 } from "../page/core.mjs";
+
+test("new-api billing expressions calculate token prices without executing JavaScript", () => {
+  const expression = 'tier("standard", p * 0.15 + cr * 0.003 + c * 0.6)';
+  assert.equal(evaluateBillingExpression(expression, { input: 1_000_000, output: 200_000, cacheRead: 300_000 }), 0.2709);
+  assert.equal(evaluateBillingExpression('len <= 100 ? tier("short", p * 2) : tier("long", p * 4)', { input: 100 }), 0.0002);
+  assert.equal(evaluateBillingExpression('tier("image", fixed(0.04)) * image_count', { imageCount: 3 }), 0.12);
+});
 
 test("quick periods and explicit dates use inclusive calendar days", () => {
   const today = "2026-12-18";
