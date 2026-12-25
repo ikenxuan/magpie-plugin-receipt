@@ -224,13 +224,17 @@ function normalizeOptions(saved) {
 
 async function loadPriceConfig(force = false) {
   const url = state.options?.priceConfigUrl;
-  if (!url || (!force && url === state.priceConfigUrl)) return;
+  if (!url || (!force && url === state.priceConfigUrl && state.priceConfig)) return;
   state.priceConfigUrl = url;
   state.priceConfigError = "";
+  updateModelCatalog(state.modelCatalog);
   try {
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    state.priceConfig = await response.json();
+    const config = await response.json();
+    const expressions = config?.data?.billing_expr || config?.billing_expr;
+    if (!expressions || typeof expressions !== "object" || Array.isArray(expressions)) throw new Error("接口中未找到 billing_expr 模型价格表");
+    state.priceConfig = config;
     updateModelCatalog(state.modelCatalog);
   } catch (error) {
     state.priceConfig = null;
@@ -684,7 +688,16 @@ function priceModelOptions(selected = "") {
     return `<option value="${escapeHTML(id)}"${id === selected ? " selected" : ""}>${escapeHTML(label)}</option>`;
   });
   if (selected && !ids.includes(selected)) options.unshift(`<option value="${escapeHTML(selected)}" selected>${escapeHTML(selected)} · 当前未在价格表中</option>`);
-  return `<option value="">选择计价模型…</option>${options.join("")}`;
+  const emptyLabel = ids.length ? "选择计价模型…" : state.priceConfigError ? "价格表读取失败，请点击上方重新读取" : "正在读取价格模型…";
+  const status = $("#price-model-status");
+  if (status) status.textContent = ids.length ? `${ids.length} 个价格模型可选` : state.priceConfigError || "价格表尚未加载";
+  return `<option value="">${emptyLabel}</option>${options.join("")}`;
+}
+
+function matchingPriceModel(modelId) {
+  const expressions = state.priceConfig?.data?.billing_expr || state.priceConfig?.billing_expr || {};
+  const key = String(modelId || "").trim().toLowerCase();
+  return Object.keys(expressions).find((id) => id.toLowerCase() === key) || "";
 }
 
 function parseModelIds(value) {
@@ -1790,7 +1803,10 @@ function bindControls() {
     event.target.value = "";
     renderDraftMappingTags();
     const priceInput = $("#model-mapping-price");
-    if (!priceInput.value.trim() && state.priceConfig?.data?.billing_expr?.[id]) priceInput.value = id;
+    if (!priceInput.value.trim()) {
+      const priceModel = matchingPriceModel(id);
+      if (priceModel) priceInput.value = priceModel;
+    }
   });
   $("#model-mapping-ids").addEventListener("input", renderDraftMappingTags);
   $("#model-mapping-draft-tags").addEventListener("click", (event) => {
