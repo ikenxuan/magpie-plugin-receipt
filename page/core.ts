@@ -1,13 +1,155 @@
+export type FontCategoryId = "sans" | "serif" | "print" | "pixel";
+export type FontCategory = { id: FontCategoryId; label: string };
+export type FontFile = { path: string; weight: string; style: string };
+export type BuiltinFont = {
+  id: string;
+  name: string;
+  category: FontCategoryId;
+  family: string;
+  description: string;
+  files: FontFile[];
+};
+export type FontRegionId = "brand" | "title" | "period" | "total" | "section" | "body" | "values" | "barcode";
+export type FontRegion = {
+  id: FontRegionId;
+  label: string;
+  description: string;
+  defaultFont: string;
+};
+export type CustomFont = { id: string; name: string; assetId: string; format: string };
+export type ModuleFormat = "text" | "number" | "tokens" | "money";
+export type ReceiptModule = {
+  id: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+  title?: string;
+  source?: string;
+  field?: string;
+  valueLabel?: string;
+  format?: ModuleFormat;
+};
+export type ModelSummary = {
+  name: string;
+  model: string;
+  calls: number;
+  cost: number;
+  tokens: number;
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+};
+export type AgentSummary = { name: string; calls: number; cost: number; tokens: number };
+export type DaySummary = { date: string; calls: number; tokens: number; cost: number };
+export type UsageSummary = {
+  from: string;
+  date: string;
+  today: string;
+  calls: number;
+  errors: number;
+  cost: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoning: number;
+  unpriced: number;
+  cacheUnknown: number;
+  totalTokens: number;
+  currency: "USD" | "CNY";
+  rate: number;
+  zone: string;
+  moreAgents: number;
+  modelDetailsIncomplete: boolean;
+  models: ModelSummary[];
+  agents: AgentSummary[];
+  days: DaySummary[];
+};
+type WorkingModelSummary = ModelSummary & Required<Pick<ModelSummary, "input" | "output" | "cacheRead" | "cacheWrite">>;
+
+function createWorkingModelSummary(name: string): WorkingModelSummary {
+  const model = { name, model: name, calls: 0, cost: 0, tokens: 0 } as WorkingModelSummary;
+  for (const field of ["input", "output", "cacheRead", "cacheWrite"] as const) {
+    Object.defineProperty(model, field, { value: 0, writable: true, enumerable: false, configurable: true });
+  }
+  return model;
+}
+export type ModelCatalogEntry = {
+  id: string;
+  name: string;
+  vendor: string;
+  description: string;
+  icon: string;
+  tags: string[];
+  endpoints: unknown[];
+  status: number;
+  nameRule: number;
+  vendorInfo?: { description?: string; [key: string]: unknown };
+  observed?: boolean;
+};
+export type ModelMapping = { name: string; ids: string[]; priceModel?: string };
+export type ModelRuleDisplay = ModelMapping & { priceSummary: string };
+export const ORIGINAL_PRICE_MODEL = "@original";
+export type PriceConfigData = { billing_expr?: Record<string, string> };
+export type PriceConfig = PriceConfigData & { data?: PriceConfigData };
+export type BillingUsage = {
+  input?: number;
+  promptTokens?: number;
+  output?: number;
+  completionTokens?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  cacheWrite1h?: number;
+  cacheWrite12h?: number;
+  audioInput?: number;
+  audioOutput?: number;
+  imageCount?: number;
+  params?: Record<string, BillingValue>;
+  parameters?: Record<string, BillingValue>;
+};
+export type ReceiptOptions = {
+  brand: string;
+  receiptTitle: string;
+  note: string;
+  modules: ReceiptModule[];
+  background: string;
+  paper: string;
+  ink: string;
+  accent: string;
+  currency: string;
+  decimals: number;
+  barcodeHeight: number;
+  customFont: string;
+  customFontId: string;
+  fontId: string;
+  fontRegions: Record<FontRegionId, string>;
+  customFonts: CustomFont[];
+  customBackground: string;
+  backgroundId: string;
+  backgroundFit: string;
+  servicePort: number;
+  tokenFormat?: string;
+  tokenUnit?: string;
+  modelMappings?: ModelMapping[];
+  priceConfigUrl?: string;
+};
+type UnknownRecord = Record<string, unknown>;
+type BillingValue = number | string | boolean;
+type BillingToken =
+  | { type: "number"; value: number }
+  | { type: "string" | "identifier" | "operator" | "eof"; value: string };
+
 export const RECEIPT_BASE_WIDTH = 720;
 
-export const FONT_CATEGORIES = [
+export const FONT_CATEGORIES: FontCategory[] = [
   { id: "sans", label: "现代无衬线" },
   { id: "serif", label: "编辑衬线" },
   { id: "print", label: "打印小票" },
   { id: "pixel", label: "像素复古" },
 ];
 
-export const FONTS = [
+export const FONTS: BuiltinFont[] = [
   {
     id: "instrument-sans",
     name: "Instrument Sans",
@@ -91,7 +233,7 @@ export const FONTS = [
   },
 ];
 
-export const FONT_REGIONS = [
+export const FONT_REGIONS: FontRegion[] = [
   { id: "brand", label: "店面名称", description: "票头品牌与店铺名", defaultFont: "ibm-plex-mono" },
   { id: "title", label: "小票标题", description: "账单主标题", defaultFont: "instrument-sans" },
   { id: "period", label: "周期与时间", description: "统计日期与账单周期", defaultFont: "ibm-plex-mono" },
@@ -104,11 +246,11 @@ export const FONT_REGIONS = [
 
 export const DEFAULT_FONT_REGIONS = Object.fromEntries(
   FONT_REGIONS.map(({ id, defaultFont }) => [id, defaultFont]),
-);
+) as Record<FontRegionId, string>;
 
 export const BUILTIN_FONT_IDS = FONTS.map(({ id }) => id);
 const CUSTOM_FONT_ASSET = /^[a-f0-9]{64}\.(?:woff2?|ttf|otf)$/;
-const FONT_MIME = {
+const FONT_MIME: Record<string, string> = {
   woff2: "font/woff2",
   woff: "font/woff",
   ttf: "font/ttf",
@@ -116,20 +258,20 @@ const FONT_MIME = {
 };
 export const MAX_CUSTOM_FONTS = 12;
 
-export const MODULES = [
+export const MODULES: ReceiptModule[] = [
   { id: "cost", label: "费用总额", description: "主金额、平均调用费用与未计价调用", enabled: true },
   { id: "tokens", label: "Token 明细", description: "输入、输出与缓存 Token 合计", enabled: true },
   { id: "calls", label: "网关调用", description: "总调用、成功与错误响应", enabled: true },
   { id: "cache", label: "缓存用量", description: "缓存读取、写入与未知状态", enabled: false },
   { id: "models", label: "模型分项", description: "按模型 ID 合并费用与调用量", enabled: true },
   { id: "agents", label: "应用分项", description: "按调用应用汇总费用与 Token", enabled: false },
-  { id: "trend", label: "每日趋势", description: "区间内最近 14 日的费用柱状图", enabled: true },
+  { id: "trend", label: "趋势统计", description: "按统计区间查看每日费用变化", enabled: true },
   { id: "note", label: "自定义备注", description: "票面中间的个人留言", enabled: false },
   { id: "barcode", label: "票据条形码", description: "可调高度的 Code 39 装饰条码", enabled: true },
   { id: "footer", label: "小票落款", description: "底部品牌与致谢落款", enabled: true },
 ];
 
-export const DEFAULT_OPTIONS = {
+export const DEFAULT_OPTIONS: ReceiptOptions = {
   brand: "MAGPIE GATEWAY",
   receiptTitle: "今日账单",
   note: "感谢使用 Magpie",
@@ -152,24 +294,26 @@ export const DEFAULT_OPTIONS = {
   servicePort: 46137,
 };
 
-export const QUICK_PERIODS = ["day", "week", "month", "all"];
+export const QUICK_PERIODS = ["day", "week", "month", "all"] as const;
+export type QuickPeriod = (typeof QUICK_PERIODS)[number];
+export type UsageSelection = { period: QuickPeriod | "range"; date?: string; from?: string; to?: string };
 
-export function fontMimeForAsset(assetId) {
-  const extension = String(assetId).split(".").at(-1);
+export function fontMimeForAsset(assetId: string): string {
+  const extension = String(assetId).split(".").at(-1) ?? "";
   return FONT_MIME[extension] || "";
 }
 
-export function customFontIdFor(assetId) {
+export function customFontIdFor(assetId: string): string {
   return `custom-${assetId}`;
 }
 
-export function customFontFamily(assetId) {
+export function customFontFamily(assetId: string): string {
   return `ReceiptCustom-${String(assetId).slice(0, 12)}`;
 }
 
-export function normalizeCustomFonts(saved, legacy = {}) {
-  const entries = [];
-  const add = (assetId, name, fallbackName) => {
+export function normalizeCustomFonts(saved: unknown, legacy: UnknownRecord = {}): CustomFont[] {
+  const entries: CustomFont[] = [];
+  const add = (assetId: string, name: unknown, fallbackName: string): void => {
     if (!CUSTOM_FONT_ASSET.test(assetId)) return;
     const id = customFontIdFor(assetId);
     if (entries.some((entry) => entry.id === id) || entries.length >= MAX_CUSTOM_FONTS) return;
@@ -184,12 +328,13 @@ export function normalizeCustomFonts(saved, legacy = {}) {
 
   for (const item of Array.isArray(saved) ? saved : []) {
     if (!item || typeof item !== "object") continue;
-    const assetId = typeof item.assetId === "string"
-      ? item.assetId
-      : typeof item.id === "string" && item.id.startsWith("custom-")
-        ? item.id.slice("custom-".length)
+    const data = asRecord(item);
+    const assetId = typeof data.assetId === "string"
+      ? data.assetId
+      : typeof data.id === "string" && data.id.startsWith("custom-")
+        ? data.id.slice("custom-".length)
         : "";
-    add(assetId, item.name, `自定义字体 ${entries.length + 1}`);
+    add(assetId, data.name, `自定义字体 ${entries.length + 1}`);
   }
 
   const legacyCandidates = [
@@ -205,31 +350,46 @@ export function normalizeCustomFonts(saved, legacy = {}) {
   return entries;
 }
 
-export function normalizeFontRegions(saved, availableFontIds = []) {
-  const source = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+export function normalizeFontRegions(saved: unknown, availableFontIds: string[] = []): Record<FontRegionId, string> {
+  const source = asRecord(saved);
   const allowed = new Set([...BUILTIN_FONT_IDS, ...availableFontIds, "inherit"]);
-  return Object.fromEntries(FONT_REGIONS.map((region) => {
+  const result = Object.fromEntries(FONT_REGIONS.map((region) => {
     const value = source[region.id];
     return [region.id, typeof value === "string" && allowed.has(value) ? value : region.defaultFont];
   }));
+  return result as Record<FontRegionId, string>;
 }
 
-export function resolveFontId(value, customFonts = []) {
+export function resolveFontId(value: unknown, customFonts: CustomFont[] = []): string {
   const allowed = new Set([...BUILTIN_FONT_IDS, ...customFonts.map(({ id }) => id)]);
   return typeof value === "string" && allowed.has(value) ? value : DEFAULT_OPTIONS.fontId;
 }
 
-export function normalizeExtensions(definitions = [], moduleDefinitions = []) {
-  const sources = new Map();
-  const modules = [];
+export type ExtensionContext = { magpie: unknown; usage: unknown; summary: UsageSummary; range: { from: string; date: string }; selection: UsageSelection; timeZone: string };
+export type ExtensionDataSource = { id: string; modules?: ExtensionModuleDefinition[]; load: (context: ExtensionContext) => unknown | Promise<unknown> };
+export type ExtensionModuleDefinition = {
+  id: string;
+  source: string;
+  field: string;
+  label?: string;
+  description?: string;
+  enabled?: boolean;
+  valueLabel?: string;
+  format?: string;
+};
+export function normalizeExtensions(
+  definitions: ExtensionDataSource[] = [],
+  moduleDefinitions: ExtensionModuleDefinition[] = [],
+): { sources: Map<string, ExtensionDataSource>; modules: ReceiptModule[] } {
+  const sources = new Map<string, ExtensionDataSource>();
+  const modules: ReceiptModule[] = [];
   if (!Array.isArray(definitions)) return { sources, modules };
 
   for (const definition of definitions) {
     if (!definition || typeof definition.id !== "string" || !/^[a-z][a-z0-9_-]{0,31}$/.test(definition.id)) continue;
     if (typeof definition.load === "function") sources.set(definition.id, definition);
   }
-  const definitionsWithModules = definitions.flatMap((definition) =>
-    Array.isArray(definition?.modules) ? definition.modules : []);
+  const definitionsWithModules = definitions.flatMap((definition) => definition.modules ?? []);
   for (const module of [...definitionsWithModules, ...moduleDefinitions]) {
     if (!module || typeof module.id !== "string" || !/^[a-z][a-z0-9_-]{0,31}$/.test(module.id)) continue;
     if (!sources.has(module.source) || !/^[a-z][a-zA-Z0-9_.-]{0,63}$/.test(module.field || "")) continue;
@@ -243,13 +403,17 @@ export function normalizeExtensions(definitions = [], moduleDefinitions = []) {
       source: module.source,
       field: module.field,
       valueLabel: typeof module.valueLabel === "string" ? module.valueLabel.slice(0, 48) : module.label || module.id,
-      format: ["text", "number", "tokens", "money"].includes(module.format) ? module.format : "text",
+      format: isModuleFormat(module.format) ? module.format : "text",
     });
   }
   return { sources, modules: [...new Map(modules.map((module) => [module.id, module])).values()] };
 }
 
-const CODE39 = {
+function isModuleFormat(value: string | undefined): value is ModuleFormat {
+  return value === "text" || value === "number" || value === "tokens" || value === "money";
+}
+
+const CODE39: Record<string, string> = {
   0: "111221211", 1: "211211112", 2: "112211112", 3: "212211111",
   4: "111221112", 5: "211221111", 6: "112221111", 7: "111211212",
   8: "211211211", 9: "112211211", A: "211112112", B: "112112112",
@@ -264,13 +428,13 @@ const CODE39 = {
   "*": "121121211",
 };
 
-export function shiftDate(date, amount) {
+export function shiftDate(date: string, amount: number): string {
   const value = new Date(`${date}T12:00:00Z`);
   value.setUTCDate(value.getUTCDate() + amount);
   return value.toISOString().slice(0, 10);
 }
 
-export function getPeriodRange(selection, today) {
+export function getPeriodRange(selection: UsageSelection, today: string): { from: string; date: string } {
   switch (selection.period) {
     case "day": {
       if (!selection.date) return { from: "", date: "" };
@@ -284,13 +448,13 @@ export function getPeriodRange(selection, today) {
     case "all":
       return { from: "all", date: today };
     case "range":
-      return { from: selection.from, date: selection.to };
+      return { from: selection.from || "", date: selection.to || "" };
     default:
       throw new Error(`Unknown usage period: ${selection.period}`);
   }
 }
 
-export function resolveReceiptTitle(value, selection = {}, today = "") {
+export function resolveReceiptTitle(value: unknown, selection: Partial<UsageSelection> = {}, today = ""): string {
   const configured = typeof value === "string" ? value.trim().slice(0, 40) : "";
   if (configured && configured !== DEFAULT_OPTIONS.receiptTitle) return configured;
 
@@ -310,17 +474,29 @@ export function resolveReceiptTitle(value, selection = {}, today = "") {
   }
 }
 
-function positive(value) {
+function positive(value: unknown): number {
   const number = Number(value);
   return Number.isFinite(number) ? Math.max(0, number) : 0;
 }
 
-function records(value) {
-  return Array.isArray(value) ? value.filter((item) => item && typeof item === "object") : [];
+function asRecord(value: unknown): UnknownRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as UnknownRecord
+    : {};
 }
 
-function billingTokens(source) {
-  const tokens = [];
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function records<T extends object = UnknownRecord>(value: unknown): T[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is T => item !== null && typeof item === "object" && !Array.isArray(item))
+    : [];
+}
+
+function billingTokens(source: string): BillingToken[] {
+  const tokens: BillingToken[] = [];
   let index = 0;
   while (index < source.length) {
     const rest = source.slice(index);
@@ -334,28 +510,29 @@ function billingTokens(source) {
     if (identifier) { tokens.push({ type: "identifier", value: identifier[0] }); index += identifier[0].length; continue; }
     const operator = ["<=", ">=", "==", "!=", "&&", "||"].find((value) => rest.startsWith(value));
     if (operator) { tokens.push({ type: "operator", value: operator }); index += operator.length; continue; }
-    if ("+-*/%<>()?,:".includes(rest[0])) { tokens.push({ type: "operator", value: rest[0] }); index += 1; continue; }
+    const character = rest[0];
+    if (character && "+-*/%<>()?,:".includes(character)) { tokens.push({ type: "operator", value: character }); index += 1; continue; }
     throw new Error(`Unsupported billing expression token near ${rest.slice(0, 16)}`);
   }
   tokens.push({ type: "eof", value: "" });
   return tokens;
 }
 
-function billingValue(value) {
+function billingValue(value: BillingValue): number {
   if (typeof value === "boolean") return value ? 1 : 0;
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
 }
 
 /** Evaluate a new-api billing expression and return its USD amount. */
-export function evaluateBillingExpression(expression, usage = {}, at = new Date()) {
+export function evaluateBillingExpression(expression: string, usage: BillingUsage = {}, at: Date = new Date()): number {
   if (typeof expression !== "string" || !expression.trim()) throw new Error("Billing expression is empty");
   const tokens = billingTokens(expression);
   let cursor = 0;
-  const peek = () => tokens[cursor];
-  const take = (value) => {
+  const peek = (): BillingToken => tokens[cursor] ?? { type: "eof", value: "" };
+  const take = (value?: string): BillingToken => {
     if (value && peek().value !== value) throw new Error(`Expected ${value} in billing expression`);
-    return tokens[cursor++];
+    return tokens[cursor++] ?? { type: "eof", value: "" };
   };
   const vars = {
     p: positive(usage.input ?? usage.promptTokens),
@@ -374,7 +551,7 @@ export function evaluateBillingExpression(expression, usage = {}, at = new Date(
     ? usage.params
     : (usage.parameters && typeof usage.parameters === "object" ? usage.parameters : {});
   const date = at instanceof Date && Number.isFinite(at.getTime()) ? at : new Date();
-  const call = (name, args) => {
+  const call = (name: string, args: BillingValue[]): BillingValue => {
     switch (name) {
       case "tier": return billingValue(args[1]);
       case "fixed": return billingValue(args[0]) * 1_000_000;
@@ -384,15 +561,21 @@ export function evaluateBillingExpression(expression, usage = {}, at = new Date(
       default: throw new Error(`Unsupported billing function: ${name}`);
     }
   };
-  const primary = () => {
+  const primary = (): BillingValue => {
     const token = peek();
     if (token.type === "number") { take(); return token.value; }
     if (token.type === "string") { take(); return token.value; }
     if (token.type === "identifier") {
       take();
-      if (peek().value !== "(") return Object.hasOwn(vars, token.value) ? vars[token.value] : (token.value === "true" ? true : token.value === "false" ? false : (() => { throw new Error(`Unknown billing variable: ${token.value}`); })());
+      if (peek().value !== "(") {
+        const variable = vars[token.value as keyof typeof vars];
+        if (variable !== undefined) return variable;
+        if (token.value === "true") return true;
+        if (token.value === "false") return false;
+        throw new Error(`Unknown billing variable: ${token.value}`);
+      }
       take("(");
-      const args = [];
+      const args: BillingValue[] = [];
       if (peek().value !== ")") { do { args.push(expressionPart(0)); } while (peek().value === "," && (take(","), true)); }
       take(")");
       return call(token.value, args);
@@ -401,17 +584,17 @@ export function evaluateBillingExpression(expression, usage = {}, at = new Date(
     if (token.value === "+" || token.value === "-") { take(); const value = primary(); return token.value === "-" ? -billingValue(value) : billingValue(value); }
     throw new Error("Expected billing expression value");
   };
-  const precedence = { "||": 1, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6 };
-  const apply = (operator, left, right) => {
+  const precedence: Record<string, number> = { "||": 1, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6 };
+  const apply = (operator: string, left: BillingValue, right: BillingValue): BillingValue => {
     switch (operator) {
       case "||": return Boolean(left) || Boolean(right);
       case "&&": return Boolean(left) && Boolean(right);
       case "==": return left === right;
       case "!=": return left !== right;
-      case "<": return left < right;
-      case "<=": return left <= right;
-      case ">": return left > right;
-      case ">=": return left >= right;
+      case "<": return Number(left) < Number(right);
+      case "<=": return Number(left) <= Number(right);
+      case ">": return Number(left) > Number(right);
+      case ">=": return Number(left) >= Number(right);
       case "+": return billingValue(left) + billingValue(right);
       case "-": return billingValue(left) - billingValue(right);
       case "*": return billingValue(left) * billingValue(right);
@@ -420,18 +603,18 @@ export function evaluateBillingExpression(expression, usage = {}, at = new Date(
       default: throw new Error(`Unsupported billing operator: ${operator}`);
     }
   };
-  function expressionPart(minPrecedence) {
+  function expressionPart(minPrecedence: number): BillingValue {
     let left = primary();
     while (true) {
       const operator = peek().value;
       if (operator === "?" && minPrecedence <= 0) {
         take("?"); const yes = expressionPart(0); take(":"); const no = expressionPart(0); left = Boolean(left) ? yes : no; continue;
       }
-      const current = precedence[operator];
+      const current = precedence[String(operator)];
       if (!current || current < minPrecedence) break;
       take();
       const right = expressionPart(current + 1);
-      left = apply(operator, left, right);
+      left = apply(String(operator), left, right);
     }
     return left;
   }
@@ -440,15 +623,15 @@ export function evaluateBillingExpression(expression, usage = {}, at = new Date(
   return Math.max(0, billingValue(value)) / 1_000_000;
 }
 
-export function summarizeUsage(day = {}) {
-  const source = day && typeof day === "object" ? day : {};
-  const models = new Map();
-  const agents = new Map();
+export function summarizeUsage(day: unknown = {}): UsageSummary {
+  const source = asRecord(day);
+  const models = new Map<string, WorkingModelSummary>();
+  const agents = new Map<string, AgentSummary>();
   let modelDetailsIncomplete = positive(source.moreAgents) > 0;
 
   for (const agent of records(source.agents)) {
-    const agentName = agent.name || "其他应用";
-    const agentKey = agent.id || agentName;
+    const agentName = text(agent.name) || "其他应用";
+    const agentKey = text(agent.id) || agentName;
     const agentSummary = agents.get(agentKey) || { name: agentName, calls: 0, cost: 0, tokens: 0 };
     agentSummary.calls += positive(agent.calls);
     agentSummary.cost += positive(agent.cost);
@@ -457,15 +640,19 @@ export function summarizeUsage(day = {}) {
     modelDetailsIncomplete ||= positive(agent.moreModels) > 0;
 
     for (const entry of records(agent.models)) {
-      const modelName = entry.model || "未知模型";
+      const modelName = text(entry.model) || "未知模型";
       const key = modelName;
-      const model = models.get(key) || { name: modelName, model: modelName, calls: 0, cost: 0, tokens: 0 };
+      const model = models.get(key) || createWorkingModelSummary(modelName);
       model.calls += positive(entry.calls);
       model.cost += positive(entry.cost);
       model.tokens += positive(entry.input) + positive(entry.output) + positive(entry.cacheRead) + positive(entry.cacheWrite);
-      for (const field of ["input", "output", "cacheRead", "cacheWrite"]) {
-        const current = Number(model[field]) || 0;
-        Object.defineProperty(model, field, { value: current + positive(entry[field]), writable: true, enumerable: false, configurable: true });
+      for (const field of ["input", "output", "cacheRead", "cacheWrite"] as const) {
+        Object.defineProperty(model, field, {
+          value: positive(model[field]) + positive(entry[field]),
+          writable: true,
+          enumerable: false,
+          configurable: true,
+        });
       }
       models.set(key, model);
     }
@@ -477,9 +664,9 @@ export function summarizeUsage(day = {}) {
   const cacheWrite = positive(source.cacheWrite);
 
   return {
-    from: source.from || source.date || "",
-    date: source.date || "",
-    today: source.today || source.date || "",
+    from: text(source.from) || text(source.date),
+    date: text(source.date),
+    today: text(source.today) || text(source.date),
     calls: positive(source.calls),
     errors: positive(source.errors),
     cost: positive(source.cost),
@@ -493,13 +680,13 @@ export function summarizeUsage(day = {}) {
     totalTokens: input + output + cacheRead + cacheWrite,
     currency: source.currency === "CNY" ? "CNY" : "USD",
     rate: positive(source.rate),
-    zone: typeof source.zone === "string" ? source.zone : "",
+    zone: text(source.zone),
     moreAgents: positive(source.moreAgents),
     modelDetailsIncomplete,
     models: [...models.values()].sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name)),
     agents: [...agents.values()].sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name)),
     days: records(source.days).map((point) => ({
-      date: point.date,
+      date: text(point.date),
       calls: positive(point.calls),
       tokens: positive(point.tokens),
       cost: positive(point.cost),
@@ -507,10 +694,10 @@ export function summarizeUsage(day = {}) {
   };
 }
 
-export function normalizeModelCatalog(payload) {
-  const source = payload && typeof payload === "object" ? payload : {};
-  const rows = records(source.data || source.models || payload);
-  return rows.map((item) => {
+export function normalizeModelCatalog(payload: unknown): ModelCatalogEntry[] {
+  const source = asRecord(payload);
+  const rows = records<UnknownRecord>(source.data || source.models || payload);
+  return rows.map((item): ModelCatalogEntry | null => {
     const modelId = typeof item.model_name === "string" ? item.model_name.trim() : "";
     if (!modelId) return null;
     return {
@@ -521,30 +708,35 @@ export function normalizeModelCatalog(payload) {
       icon: typeof item.icon === "string" ? item.icon.trim() : "",
       tags: typeof item.tags === "string"
         ? item.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean)
-        : Array.isArray(item.tags) ? item.tags.map((tag) => String(tag).trim()).filter(Boolean) : [],
+        : Array.isArray(item.tags) ? item.tags.map((tag: unknown) => String(tag).trim()).filter(Boolean) : [],
       endpoints: Array.isArray(item.endpoints) ? item.endpoints : [],
       status: Number(item.status) || 0,
       nameRule: Number(item.name_rule) || 0,
     };
-  }).filter(Boolean);
+  }).filter((item): item is ModelCatalogEntry => item !== null);
 }
 
-export function findCatalogModel(catalog, modelId) {
+export function findCatalogModel(catalog: unknown, modelId: string): ModelCatalogEntry | null {
   const source = String(modelId || "").trim();
   const key = source.toLowerCase();
   if (!key) return null;
-  const models = records(catalog);
-  const exact = models.find((item) => String(item.id || item.model_name || "").trim() === source);
+  const models = records<ModelCatalogEntry>(catalog);
+  const exact = models.find((item) => item.id.trim() === source);
   if (exact) return exact;
-  const matches = models.filter((item) => String(item.id || item.model_name || "").trim().toLowerCase() === key);
+  const matches = models.filter((item) => item.id.trim().toLowerCase() === key);
   return matches.length === 1 ? matches[0] : null;
 }
 
-function normalizedModelKey(value) {
+function normalizedModelKey(value: string): string {
   return String(value || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
-export function resolvePriceModel(name, modelIds = [], priceConfig = null, modelCatalog = []) {
+export function resolvePriceModel(
+  name: string,
+  modelIds: string[] = [],
+  priceConfig: PriceConfig | null = null,
+  modelCatalog: ModelCatalogEntry[] = [],
+): string {
   const config = priceConfig?.data || priceConfig || {};
   const expressions = config.billing_expr && typeof config.billing_expr === "object" ? config.billing_expr : {};
   const groupName = String(name || "").trim();
@@ -554,8 +746,8 @@ export function resolvePriceModel(name, modelIds = [], priceConfig = null, model
 
   const keys = Object.keys(expressions);
   if (!keys.length) return "";
-  const models = records(modelCatalog);
-  const folded = new Map();
+  const models = modelCatalog;
+  const folded = new Map<string, string>();
   for (const id of [...keys, ...models.map((item) => item.id)]) {
     const key = normalizedModelKey(id);
     if (!key) continue;
@@ -581,13 +773,19 @@ export function resolvePriceModel(name, modelIds = [], priceConfig = null, model
   return "";
 }
 
-function indexModelMappings(mappings, priceConfig, modelCatalog) {
-  const index = new Map();
-  for (const mapping of records(mappings)) {
-    const aliases = String(mapping.aliases || mapping.ids || "").split(/[\r\n,，]/).map((id) => id.trim()).filter(Boolean);
-    const name = String(mapping.name || mapping.displayName || "").trim();
-    const priceModel = String(mapping.priceModel || mapping.model || "").trim()
-      || resolvePriceModel(name, aliases, priceConfig, modelCatalog);
+function indexModelMappings(
+  mappings: ModelMapping[] | undefined,
+  priceConfig: PriceConfig | null,
+  modelCatalog: ModelCatalogEntry[],
+): Map<string, { name: string; priceModel: string }> {
+  const index = new Map<string, { name: string; priceModel: string }>();
+  for (const mapping of records<ModelMapping>(mappings)) {
+    const aliases = mapping.ids.map((id) => id.trim()).filter(Boolean);
+    const name = mapping.name.trim();
+    const selectedPrice = String(mapping.priceModel || "").trim();
+    const priceModel = selectedPrice === ORIGINAL_PRICE_MODEL
+      ? ""
+      : selectedPrice || resolvePriceModel(name, aliases, priceConfig, modelCatalog);
     for (const id of aliases) {
       if (!index.has(id)) index.set(id, { name: name || id, priceModel });
     }
@@ -595,27 +793,34 @@ function indexModelMappings(mappings, priceConfig, modelCatalog) {
   return index;
 }
 
-export function applyModelPricing(summary, options = {}, priceConfig = null, now = new Date(), modelCatalog = []) {
-  if (!summary || typeof summary !== "object") return summary;
+export function applyModelPricing(
+  summary: UsageSummary,
+  options: Partial<ReceiptOptions> = {},
+  priceConfig: PriceConfig | null = null,
+  now = new Date(),
+  modelCatalog: ModelCatalogEntry[] = [],
+): UsageSummary {
   const config = priceConfig?.data || priceConfig || {};
   const expressions = config.billing_expr && typeof config.billing_expr === "object" ? config.billing_expr : {};
   const mappings = indexModelMappings(options.modelMappings, priceConfig, modelCatalog);
-  const models = new Map();
+  const models = new Map<string, WorkingModelSummary>();
   let pricedEntries = 0;
-  const originalModelCost = [...records(summary.models)].reduce((sum, entry) => sum + positive(entry.cost), 0);
-  for (const entry of records(summary.models)) {
+  const originalModelCost = summary.models.reduce((sum, entry) => sum + positive(entry.cost), 0);
+  for (const entry of summary.models) {
     const source = String(entry.model || entry.name || "未知模型");
     const resolved = mappings.get(source) || { name: source, priceModel: source };
-    const model = models.get(resolved.name) || {
-      name: resolved.name, model: resolved.name, calls: 0, cost: 0, tokens: 0,
-    };
-    model.calls += positive(entry.calls);
-    model.tokens += positive(entry.tokens);
-    const expression = Object.hasOwn(expressions, resolved.priceModel) ? expressions[resolved.priceModel] : null;
+    const model = models.get(resolved.name) || createWorkingModelSummary(resolved.name);
     const input = positive(entry.input);
     const output = positive(entry.output);
     const cacheRead = positive(entry.cacheRead);
     const cacheWrite = positive(entry.cacheWrite);
+    model.calls += positive(entry.calls);
+    model.tokens += positive(entry.tokens);
+    model.input = positive(model.input) + input;
+    model.output = positive(model.output) + output;
+    model.cacheRead = positive(model.cacheRead) + cacheRead;
+    model.cacheWrite = positive(model.cacheWrite) + cacheWrite;
+    const expression = resolved.priceModel && Object.hasOwn(expressions, resolved.priceModel) ? expressions[resolved.priceModel] : null;
     let calculated = null;
     if (expression) {
       try {
@@ -642,13 +847,14 @@ export function applyModelPricing(summary, options = {}, priceConfig = null, now
   return next;
 }
 
-export function resolveModules(saved, extensions = []) {
+export function resolveModules(saved: unknown, extensions: ReceiptModule[] = []): { modules: ReceiptModule[]; unknownIds: string[] } {
   const available = [...MODULES, ...extensions];
-  const choices = records(saved).filter((item) => typeof item.id === "string");
-  const userOptions = new Map(choices.map((item) => [item.id, item]));
+  const choices = records<UnknownRecord>(saved).filter((item): item is UnknownRecord & { id: string } => typeof item.id === "string");
+  const userOptions = new Map(choices.map((item) => [item.id, item] as const));
   const registered = new Set(available.map((module) => module.id));
-  const ordered = [...new Set(choices.map((item) => item.id))]
-    .map((id) => available.find((module) => module.id === id)).filter(Boolean);
+  const ordered = [...new Set(choices.map((item) => text(item.id)))]
+    .map((id) => available.find((module) => module.id === id))
+    .filter((module): module is ReceiptModule => module !== undefined);
   const used = new Set(ordered.map((module) => module.id));
 
   for (const module of available) {
@@ -656,29 +862,31 @@ export function resolveModules(saved, extensions = []) {
   }
 
   return {
-    modules: ordered.map((module) => ({
-      ...module,
-      enabled: typeof userOptions.get(module.id)?.enabled === "boolean"
-        ? userOptions.get(module.id).enabled
-        : module.enabled,
-      title: typeof userOptions.get(module.id)?.title === "string"
-        ? userOptions.get(module.id).title.slice(0, 48)
-        : module.label,
-    })),
-    unknownIds: [...userOptions.keys()].filter((id) => !registered.has(id)),
+    modules: ordered.map((module): ReceiptModule => {
+      const saved = userOptions.get(module.id);
+      const savedTitle = text(saved?.title).slice(0, 48);
+      return {
+        ...module,
+        enabled: typeof saved?.enabled === "boolean" ? saved.enabled : module.enabled,
+        title: module.id === "trend" && savedTitle === "每日趋势"
+          ? "趋势统计"
+          : savedTitle || module.label,
+      };
+    }),
+    unknownIds: [...userOptions.keys()].filter((id) => typeof id === "string" && !registered.has(id)),
   };
 }
 
-export function reorderModules(modules, orderedEnabledIds = []) {
-  const list = records(modules).filter((module) => typeof module.id === "string");
-  const enabledById = new Map();
+export function reorderModules(modules: ReceiptModule[], orderedEnabledIds: string[] = []): ReceiptModule[] {
+  const list = modules;
+  const enabledById = new Map<string, ReceiptModule>();
   for (const module of list) {
     if (module.enabled) enabledById.set(module.id, module);
   }
 
-  const seen = new Set();
-  const enabled = [];
-  for (const id of Array.isArray(orderedEnabledIds) ? orderedEnabledIds : []) {
+  const seen = new Set<string>();
+  const enabled: ReceiptModule[] = [];
+  for (const id of orderedEnabledIds) {
     const module = enabledById.get(id);
     if (!module || seen.has(id)) continue;
     seen.add(id);
@@ -691,8 +899,8 @@ export function reorderModules(modules, orderedEnabledIds = []) {
   return [...enabled, ...list.filter((module) => !module.enabled)];
 }
 
-export function setModuleEnabled(modules, id, enabled) {
-  const list = records(modules).filter((module) => typeof module.id === "string");
+export function setModuleEnabled(modules: ReceiptModule[], id: string, enabled: boolean): ReceiptModule[] {
+  const list = modules;
   const target = list.find((module) => module.id === id);
   if (!target) return list;
   const rest = list.filter((module) => module.id !== id);
@@ -716,8 +924,8 @@ export function setModuleEnabled(modules, id, enabled) {
   ];
 }
 
-export function moveModule(modules, id, direction) {
-  const list = records(modules).filter((module) => typeof module.id === "string");
+export function moveModule(modules: ReceiptModule[], id: string, direction: number): ReceiptModule[] {
+  const list = modules;
   const enabled = list.filter((module) => module.enabled);
   const index = enabled.findIndex((module) => module.id === id);
   const destination = index + direction;
@@ -726,16 +934,16 @@ export function moveModule(modules, id, direction) {
   return reorderModules(list, enabled.map((module) => module.id));
 }
 
-export function createBarcode(value) {
+export function createBarcode(value: string): { value: string; encoded: string; bars: Array<{ x: number; width: number }>; width: number } {
   const readable = String(value).toUpperCase().replace(/[^A-Z0-9. -$/+%]/g, "-").slice(0, 20) || "MAGPIE";
   const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
   const checksum = alphabet[[...readable].reduce((sum, character) => sum + Math.max(0, alphabet.indexOf(character)), 0) % alphabet.length];
   const encoded = `*${readable}${checksum}*`;
-  const bars = [];
+  const bars: Array<{ x: number; width: number }> = [];
   let cursor = 0;
 
   for (let charIndex = 0; charIndex < encoded.length; charIndex += 1) {
-    const pattern = CODE39[encoded[charIndex]];
+    const pattern = CODE39[encoded[charIndex]] ?? "";
     for (let index = 0; index < pattern.length; index += 1) {
       const width = pattern[index] === "2" ? 2.4 : 1;
       if (index % 2 === 0) bars.push({ x: cursor, width });

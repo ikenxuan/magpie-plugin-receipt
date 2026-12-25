@@ -1,0 +1,22 @@
+.module-trend .trend-chart-card { margin: 0; padding: 0; min-width: 0; }
+.trend-chart { display: block; width: 100%; height: auto; aspect-ratio: 624 / 184; overflow: visible; }
+.trend-axis { stroke: color-mix(in srgb, var(--receipt-ink) 22%, transparent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.trend-bar { fill: color-mix(in srgb, var(--receipt-accent) 67%, var(--receipt-paper)); transition: fill 140ms ease; }
+.trend-mark:last-of-type .trend-bar { fill: var(--receipt-accent); }
+.trend-mark:hover .trend-bar { fill: var(--receipt-accent); }
+.trend-label { fill: color-mix(in srgb, var(--receipt-ink) 74%, transparent); font-family: var(--receipt-font-values); font-size: 13px; letter-spacing: 0; }
+.trend-caption { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin-top: 4px; color: color-mix(in srgb, var(--receipt-ink) 66%, transparent); font-family: var(--receipt-font-body); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
+.trend-period { color: var(--receipt-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.trend-empty { margin: 0; padding: 12px; color: color-mix(in srgb, var(--receipt-ink) 68%, transparent); font-family: var(--receipt-font-body); font-size: 22px; text-align: center; }
+.module-models .receipt-line, .module-agents .receipt-line { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(48%); align-items: start; gap: 8px 20px; border-bottom: 1px solid color-mix(in srgb, var(--receipt-ink) 12%, transparent); padding-bottom: 10px; }
+.module-models .receipt-line:last-child, .module-agents .receipt-line:last-child { border-bottom: 0; }
+.module-models .receipt-line-label, .module-agents .receipt-line-label { min-width: 0; overflow-wrap: anywhere; }
+.module-models .receipt-line-value, .module-agents .receipt-line-value { max-width: 100%; white-space: normal; }
+@media (max-width: 520px) {
+  .trend-caption { font-size: 12px; }
+  .trend-label { font-size: 14px; }
+  .module-models .receipt-line, .module-agents .receipt-line { gap: 8px 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trend-bar { transition: none; }
+}

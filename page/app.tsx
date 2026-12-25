@@ -20,50 +20,165 @@ import {
   resolveFontId,
   resolveModules,
   setModuleEnabled as setModuleEnabledInList,
-  shiftDate,
   applyModelPricing,
   evaluateBillingExpression,
   resolvePriceModel,
   findCatalogModel,
   normalizeModelCatalog,
+  ORIGINAL_PRICE_MODEL,
   summarizeUsage,
-} from "./core.mjs";
-import { dataSources, receiptModules } from "./extensions.mjs";
+  QUICK_PERIODS,
+  type BuiltinFont,
+  type BillingUsage,
+  type CustomFont,
+  type ExtensionContext,
+  type FontRegionId,
+  type ModelCatalogEntry,
+  type ModelMapping,
+  type PriceConfig,
+  type ReceiptModule,
+  type ReceiptOptions,
+  type UsageSelection,
+  type UsageSummary,
+  type QuickPeriod,
+} from "./core.ts";
+import { dataSources, receiptModules } from "./extensions.ts";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import ModelConfig from "./model-config.jsx";
+import ModelConfig from "./model-config.tsx";
+import Workspace from "./workspace.tsx";
+import { createTrendChart } from "./trend.ts";
 
 const FONT_LIMIT = 16 * 1024 * 1024;
 const MAX_IMAGE_SIDE = 16384;
 const MAX_IMAGE_PIXELS = 40_000_000;
-const EXPORT_MIME = {
+type ExportFormat = "png" | "jpeg" | "webp" | "svg";
+type AppOptions = ReceiptOptions & Required<Pick<ReceiptOptions, "tokenFormat" | "tokenUnit" | "modelMappings" | "priceConfigUrl">> & { fontData: string; fontFormat: string };
+type DisplayMoney = { amount: number; currency: "USD"; rateUnavailable?: boolean } | { amount: number; currency: "CNY"; rate: number };
+type MoneyText = { money: DisplayMoney; markup: string; text: string };
+type FontDefinition = { id: string; name: string; family: string; category: string };
+
+const EXPORT_MIME: Record<Exclude<ExportFormat, "svg">, string> = {
   png: "image/png",
   jpeg: "image/jpeg",
   webp: "image/webp",
 };
-const FONT_FORMATS = {
+const FONT_FORMATS: Record<string, string> = {
   woff2: "font/woff2",
   woff: "font/woff",
   ttf: "font/ttf",
   otf: "font/otf",
 };
-const FONT_CSS_FORMATS = {
+const FONT_CSS_FORMATS: Record<string, string> = {
   "font/woff2": "woff2",
   "font/woff": "woff",
   "font/ttf": "truetype",
   "font/otf": "opentype",
 };
 const DEFAULT_PRICE_CONFIG_URL = "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json";
-let embeddedBuiltinFonts;
+type RuntimeFont = { face: FontFace; data: string; mime: string };
+type LayerDrag = {
+  pointerId: number;
+  row: HTMLLIElement;
+  handle: HTMLButtonElement;
+  list: HTMLOListElement;
+  grabOffsetY: number;
+  startY: number;
+  pointerY: number;
+  originalIds: string[];
+  moved: boolean;
+  scrollFrame: number;
+};
+type AppState = {
+  options: AppOptions;
+  summary: UsageSummary | null;
+  selection: UsageSelection;
+  timeZone: string;
+  today: string;
+  visible: boolean;
+  loading: boolean;
+  refreshRequested: boolean;
+  refreshTimer: number | null;
+  saveTimer: number | null;
+  saving: boolean;
+  lastSaveStarted: number;
+  savedRevision: number;
+  saveRetryDelay: number;
+  optionsRevision: number;
+  fontRuntime: Map<string, RuntimeFont>;
+  layerDrag: LayerDrag | null;
+  backgroundData: string;
+  backgroundMime: string;
+  exporting: boolean;
+  extensionData: Record<string, unknown>;
+  extensionErrors: Record<string, string>;
+  rawSummary: UsageSummary | null;
+  officialModelCatalog: ModelCatalogEntry[];
+  observedModels: ModelCatalogEntry[];
+  modelCatalog: ModelCatalogEntry[];
+  modelCatalogError: string;
+  priceConfig: PriceConfig | null;
+  priceConfigUrl: string;
+  priceConfigError: string;
+  loadingPriceConfig: boolean;
+  eventSource: EventSource | null;
+};
+type GatewayUsageResponse = { today?: string; zone?: string; [key: string]: unknown };
+type ExportResult = { path?: string };
+type MagpieBridge = {
+  ready: Promise<void>;
+  visible?: boolean;
+  service?: string;
+  options: { get: () => Promise<unknown>; set: (value: ReceiptOptions) => Promise<void> };
+  read: (capability: "usage:day", range: { from: string; date: string; tz: string }) => Promise<GatewayUsageResponse>;
+  onVisibility: (listener: (visible: boolean) => void) => void;
+  image?: { save: (blob: Blob, name: string) => Promise<{ path?: string }> };
+};
+type UploadAssetResponse = { id: string };
+
+declare global {
+  interface Window {
+    magpie: MagpieBridge;
+  }
+}
+
+const magpie = window.magpie;
+
+let embeddedBuiltinFonts: Promise<string> | undefined;
 const extensions = normalizeExtensions(dataSources, receiptModules);
 const serviceBase = new URL(".", location.href);
-const session = document.querySelector('meta[name="receipt-session"]')?.content || "";
+const session = document.querySelector<HTMLMetaElement>('meta[name="receipt-session"]')?.content || "";
 
-const $ = (selector) => document.querySelector(selector);
-const receipt = $("#receipt");
-const state = {
-  options: null,
+type InputSelector = "#selected-day" | "#range-start" | "#range-end" | "#brand-name" | "#receipt-title" | "#receipt-note"
+  | "#paper-color" | "#ink-color" | "#accent-color" | "#barcode-height" | "#font-file" | "#background-file" | "#apply-uploaded-font";
+type SelectSelector = "#currency" | "#decimals" | "#token-format" | "#token-unit" | "#paper-mode" | "#background-fit" | "#global-font"
+  | "#export-format" | "#export-scale";
+function $(selector: InputSelector): HTMLInputElement;
+function $(selector: SelectSelector): HTMLSelectElement;
+function $(selector: "#copy-image-button" | "#refresh-button" | "#export-button"): HTMLButtonElement;
+function $(selector: "#layer-list"): HTMLOListElement;
+function $(selector: "#barcode-bars"): SVGGElement;
+function $(selector: "#barcode-svg"): SVGSVGElement;
+function $(selector: string): HTMLElement;
+function $(selector: string): Element {
+  const found = document.querySelector(selector);
+  if (!found) throw new Error(`页面缺少必要元素：${selector}`);
+  return found;
+}
+
+function onField(selector: InputSelector | SelectSelector, type: "input" | "change", handler: (value: string) => void): void {
+  const field = $(selector);
+  if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) field.addEventListener(type, () => handler(field.value));
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+const state: AppState = {
+  options: normalizeOptions(DEFAULT_OPTIONS),
   summary: null,
-  selection: { period: "day", date: "", from: "", to: "" },
+  selection: { period: "day", date: "" },
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
   today: "",
   visible: true,
@@ -78,7 +193,6 @@ const state = {
   optionsRevision: 0,
   fontRuntime: new Map(),
   layerDrag: null,
-  activeTab: "export",
   backgroundData: "",
   backgroundMime: "",
   exporting: false,
@@ -92,15 +206,26 @@ const state = {
   priceConfig: null,
   priceConfigUrl: "",
   priceConfigError: "",
+  loadingPriceConfig: false,
   eventSource: null,
 };
-let modelConfigRoot;
+const workspaceRoot = createRoot($("#root"));
+flushSync(() => workspaceRoot.render(<Workspace
+  onPeriod={periodChanged}
+  onApplyRange={applyDateRange}
+  onRefresh={refreshUsage}
+  onExport={exportReceipt}
+  onCopy={copyReceiptImage}
+  onRemoveBackground={removeBackground}
+/>));
+const receipt = $("#receipt");
+const modelConfigRoot = createRoot($("#model-config-root"));
 
-function assetURL(folder, id) {
+function assetURL(folder: string, id: string): string {
   return new URL(`assets/${folder}/${encodeURIComponent(id)}`, serviceBase).href;
 }
 
-async function serviceRequest(path, options = {}) {
+async function serviceRequest(path: string, options: RequestInit = {}): Promise<Response> {
   const headers = new Headers(options.headers || {});
   headers.set("X-Receipt-Session", session);
   const response = await fetch(new URL(path, serviceBase), { ...options, headers, cache: "no-store" });
@@ -112,9 +237,9 @@ async function serviceRequest(path, options = {}) {
   return response;
 }
 
-async function uploadAsset(endpoint, file) {
+async function uploadAsset(endpoint: string, file: File): Promise<UploadAssetResponse> {
   const url = new URL(`api/${endpoint}`, serviceBase);
-  url.searchParams.set("name", file.name || `custom.${file.extension || "bin"}`);
+  url.searchParams.set("name", file.name || "custom.bin");
   const response = await serviceRequest(url.href, {
     method: "POST",
     headers: { "Content-Type": "application/octet-stream" },
@@ -123,14 +248,14 @@ async function uploadAsset(endpoint, file) {
   return response.json();
 }
 
-async function assetDataURL(folder, id, mimeType) {
+async function assetDataURL(folder: string, id: string, mimeType: string): Promise<string> {
   const response = await fetch(assetURL(folder, id), { cache: "force-cache" });
   if (!response.ok) throw new Error("自定义资源文件无法读取。");
   const data = bufferToBase64(await response.arrayBuffer());
   return `data:${mimeType};base64,${data}`;
 }
 
-async function refreshExtensions(context) {
+async function refreshExtensions(context: ExtensionContext): Promise<{ data: Record<string, unknown>; errors: Record<string, string> }> {
   const entries = await Promise.all([...extensions.sources].map(async ([id, source]) => {
     const controller = new AbortController();
     let timer;
@@ -141,7 +266,8 @@ async function refreshExtensions(context) {
           reject(new Error("数据源读取超时"));
         }, 10_000);
       });
-      const value = await Promise.race([source.load({ ...context, signal: controller.signal }), timeout]);
+      const sourceContext = { ...context, signal: controller.signal };
+      const value = await Promise.race([source.load(sourceContext), timeout]);
       return [id, value, ""];
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -156,26 +282,26 @@ async function refreshExtensions(context) {
   };
 }
 
-function escapeHTML(value) {
+function escapeHTML(value: unknown): string {
   return String(value).replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
     '"': "&quot;",
     "'": "&#39;",
-  })[character]);
+  })[character] ?? character);
 }
 
-function validColor(value, fallback) {
+function validColor(value: unknown, fallback: string): string {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
 }
 
-function cleanText(value, fallback, limit) {
+function cleanText(value: unknown, fallback: string, limit: number): string {
   return typeof value === "string" ? value.trim().slice(0, limit) : fallback;
 }
 
-function normalizeOptions(saved) {
-  const source = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+function normalizeOptions(saved: unknown): AppOptions {
+  const source: Record<string, unknown> = saved && typeof saved === "object" && !Array.isArray(saved) ? saved as Record<string, unknown> : {};
   const modules = resolveModules(source.modules, extensions.modules).modules.map((module) => ({
     ...module,
     title: cleanText(module.title, module.label, 48) || module.label,
@@ -190,6 +316,27 @@ function normalizeOptions(saved) {
   const legacyFontData = typeof source.fontData === "string" && source.fontData.length <= Math.ceil(640 * 1024 * 4 / 3) + 8
     ? source.fontData
     : "";
+  const background = typeof source.background === "string" ? source.background : "";
+  const currency = typeof source.currency === "string" ? source.currency : "";
+  const tokenFormat = typeof source.tokenFormat === "string" ? source.tokenFormat : "";
+  const tokenUnit = typeof source.tokenUnit === "string" ? source.tokenUnit : "";
+  const backgroundId = typeof source.backgroundId === "string"
+    ? source.backgroundId
+    : typeof source.customBackground === "string" ? source.customBackground : "";
+  const backgroundFit = typeof source.backgroundFit === "string" ? source.backgroundFit : "";
+  const modelMappings = Array.isArray(source.modelMappings)
+    ? source.modelMappings.map((item: unknown) => {
+      const mapping = item && typeof item === "object" && !Array.isArray(item) ? item as Record<string, unknown> : {};
+      const ids = Array.isArray(mapping.ids)
+        ? [...new Set(mapping.ids.filter((id): id is string => typeof id === "string").flatMap((id) => id.split(/[\r\n,，]+/)).map((id) => id.trim().slice(0, 160)).filter(Boolean))].slice(0, 64)
+        : [];
+      return {
+        name: typeof mapping.name === "string" ? mapping.name.trim().slice(0, 80) : "",
+        priceModel: typeof mapping.priceModel === "string" ? mapping.priceModel.trim().slice(0, 160) : "",
+        ids,
+      };
+    }).filter((mapping) => mapping.name && mapping.ids.length).slice(0, 200)
+    : [];
 
   return {
     ...DEFAULT_OPTIONS,
@@ -198,55 +345,47 @@ function normalizeOptions(saved) {
     receiptTitle: cleanText(source.receiptTitle, DEFAULT_OPTIONS.receiptTitle, 40) || DEFAULT_OPTIONS.receiptTitle,
     note: cleanText(source.note, DEFAULT_OPTIONS.note, 100),
     modules,
-    background: ["paper", "solid", "transparent", "image"].includes(source.background) ? source.background : DEFAULT_OPTIONS.background,
+    background: ["paper", "solid", "transparent", "image"].includes(background) ? background : DEFAULT_OPTIONS.background,
     paper: validColor(source.paper, DEFAULT_OPTIONS.paper),
     ink: validColor(source.ink, DEFAULT_OPTIONS.ink),
     accent: validColor(source.accent, DEFAULT_OPTIONS.accent),
-    currency: ["auto", "USD", "CNY"].includes(source.currency) ? source.currency : "auto",
+    currency: ["auto", "USD", "CNY"].includes(currency) ? currency : "auto",
     decimals: [2, 3, 4, 6].includes(Number(source.decimals)) ? Number(source.decimals) : 4,
-    tokenFormat: ["grouped", "compact", "full"].includes(source.tokenFormat) ? source.tokenFormat : "grouped",
-    tokenUnit: ["auto", "tokens", "thousands", "millions", "billions"].includes(source.tokenUnit) ? source.tokenUnit : "auto",
+    tokenFormat: ["grouped", "compact", "full"].includes(tokenFormat) ? tokenFormat : "grouped",
+    tokenUnit: ["auto", "tokens", "thousands", "millions", "billions"].includes(tokenUnit) ? tokenUnit : "auto",
     barcodeHeight: Math.max(64, Math.min(240, Number(source.barcodeHeight) || DEFAULT_OPTIONS.barcodeHeight)),
     customFont: cleanText(source.customFont, "", 100),
     customFontId: customFonts[0]?.assetId || "",
     fontData: legacyFontData,
-    fontFormat: Object.values(FONT_FORMATS).includes(source.fontFormat) ? source.fontFormat : "",
+    fontFormat: typeof source.fontFormat === "string" && Object.values(FONT_FORMATS).includes(source.fontFormat) ? source.fontFormat : "",
     fontId,
     fontRegions: normalizeFontRegions(source.fontRegions, availableFontIds),
     customFonts,
-    backgroundId: /^[a-f0-9]{64}\.(?:png|jpeg|webp)$/.test(source.backgroundId || source.customBackground) ? source.backgroundId || source.customBackground : "",
-    backgroundFit: ["cover", "contain", "repeat"].includes(source.backgroundFit) ? source.backgroundFit : "cover",
+    backgroundId: /^[a-f0-9]{64}\.(?:png|jpeg|webp)$/.test(backgroundId) ? backgroundId : "",
+    backgroundFit: ["cover", "contain", "repeat"].includes(backgroundFit) ? backgroundFit : "cover",
     priceConfigUrl: typeof source.priceConfigUrl === "string" && source.priceConfigUrl.trim()
       ? source.priceConfigUrl.trim().slice(0, 500)
       : DEFAULT_PRICE_CONFIG_URL,
-    modelMappings: Array.isArray(source.modelMappings)
-      ? source.modelMappings.map((item) => ({
-        name: typeof item?.name === "string" ? item.name.trim().slice(0, 80) : "",
-        priceModel: typeof item?.priceModel === "string" ? item.priceModel.trim().slice(0, 160) : "",
-        ids: Array.isArray(item?.ids)
-          ? [...new Set(item.ids.filter((id) => typeof id === "string").flatMap((id) => id.split(/[\r\n,，]+/)).map((id) => id.trim().slice(0, 160)).filter(Boolean))].slice(0, 64)
-          : [],
-      })).filter((item) => item.name && item.ids.length).slice(0, 200)
-      : [],
+    modelMappings,
   };
 }
 
-async function loadPriceConfig(force = false) {
+async function loadPriceConfig(force = false): Promise<void> {
   const url = state.options?.priceConfigUrl;
   if (!url || (!force && url === state.priceConfigUrl && state.priceConfig)) return;
   state.priceConfigUrl = url;
   state.priceConfigError = "";
   renderModelCatalog();
   try {
-    let config;
+    let config: PriceConfig;
     if (url === DEFAULT_PRICE_CONFIG_URL) {
       const endpoint = new URL("api/metadata/prices", serviceBase);
       if (force) endpoint.searchParams.set("refresh", "1");
-      config = await (await serviceRequest(endpoint.href)).json();
+      config = await (await serviceRequest(endpoint.href)).json() as PriceConfig;
     } else {
       const response = await fetch(url, { cache: "no-store" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      config = await response.json();
+      config = await response.json() as PriceConfig;
     }
     const expressions = config?.data?.billing_expr || config?.billing_expr;
     if (!expressions || typeof expressions !== "object" || Array.isArray(expressions)) throw new Error("接口中未找到 billing_expr 模型价格表");
@@ -257,12 +396,12 @@ async function loadPriceConfig(force = false) {
       renderReceipt();
     }
   } catch (error) {
-    state.priceConfigError = error.message || String(error);
+    state.priceConfigError = errorMessage(error);
     renderModelCatalog();
   }
 }
 
-async function loadModelCatalog() {
+async function loadModelCatalog(): Promise<void> {
   try {
     const vendorEndpoint = new URL("api/metadata/vendors", serviceBase);
     const modelEndpoint = new URL("api/metadata/models", serviceBase);
@@ -271,17 +410,20 @@ async function loadModelCatalog() {
       serviceRequest(modelEndpoint.href),
     ]);
     if (!vendorsResponse.ok || !modelsResponse.ok) throw new Error("模型目录请求失败");
-    const [vendorsPayload, modelsPayload] = await Promise.all([vendorsResponse.json(), modelsResponse.json()]);
-    const vendors = new Map((Array.isArray(vendorsPayload?.data) ? vendorsPayload.data : [])
-      .filter((vendor) => vendor?.name)
-      .map((vendor) => [vendor.name, vendor]));
+    const [vendorsPayload, modelsPayload] = await Promise.all([vendorsResponse.json(), modelsResponse.json()]) as [unknown, unknown];
+    const vendorRows = vendorsPayload && typeof vendorsPayload === "object" && "data" in vendorsPayload && Array.isArray(vendorsPayload.data)
+      ? vendorsPayload.data as Array<Record<string, unknown>>
+      : [];
+    const vendors = new Map(vendorRows
+      .filter((vendor): vendor is Record<string, unknown> & { name: string } => typeof vendor.name === "string")
+      .map((vendor) => [vendor.name, vendor] as const));
     state.officialModelCatalog = normalizeModelCatalog(modelsPayload)
-      .map((model) => ({ ...model, vendorInfo: vendors.get(model.vendor) || null }))
+      .map((model) => ({ ...model, vendorInfo: vendors.get(model.vendor) }))
       .sort((a, b) => a.vendor.localeCompare(b.vendor, "zh-CN") || a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id));
     state.modelCatalogError = "";
   } catch (error) {
     state.officialModelCatalog = [];
-    state.modelCatalogError = error.message || String(error);
+    state.modelCatalogError = errorMessage(error);
   }
   renderModelCatalog();
 }
@@ -297,17 +439,17 @@ function localDate() {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-function validDate(value) {
+function validDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function count(value) {
+function count(value: unknown): string {
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.max(0, Number(value) || 0));
 }
 
-function formatTokens(value) {
+function formatTokens(value: unknown): string {
   const number = Math.max(0, Number(value) || 0);
   const unit = state.options?.tokenUnit || "auto";
   const format = state.options?.tokenFormat || "grouped";
@@ -329,12 +471,12 @@ function formatTokens(value) {
   return format === "full" ? `${text} ${suffix}` : (format === "compact" || divisor > 1 ? `${text}${suffix.replace(" tokens", "")}` : text);
 }
 
-function displayMoney(usdValue) {
+function displayMoney(usdValue: number): DisplayMoney {
   const summary = state.summary;
   const requested = state.options.currency;
-  const target = requested === "auto" ? summary.currency : requested;
+  const target = requested === "auto" ? summary?.currency ?? "USD" : requested;
 
-  if (target === "CNY" && summary.rate > 0) {
+  if (target === "CNY" && summary && summary.rate > 0) {
     return { amount: Math.max(0, usdValue) * summary.rate, currency: "CNY", rate: summary.rate };
   }
 
@@ -345,7 +487,7 @@ function displayMoney(usdValue) {
   return { amount: Math.max(0, usdValue), currency: "USD" };
 }
 
-function moneyText(usdValue) {
+function moneyText(usdValue: number): MoneyText {
   const money = displayMoney(usdValue);
   const formatted = money.amount.toFixed(state.options.decimals);
   const [integer, fraction] = formatted.split(".");
@@ -358,20 +500,21 @@ function moneyText(usdValue) {
   };
 }
 
-function moneyLine(usdValue) {
+function moneyLine(usdValue: number): string {
   return moneyText(usdValue).text;
 }
 
-function extensionField(source, field) {
-  return field.split(".").reduce((value, part) => {
+function extensionField(source: unknown, field: string): unknown {
+  return field.split(".").reduce<unknown>((value, part) => {
     if (!value || typeof value !== "object" || !Object.hasOwn(value, part)) return undefined;
-    return value[part];
+    return (value as Record<string, unknown>)[part];
   }, source);
 }
 
-function extensionModule(module) {
-  const value = extensionField(state.extensionData[module.source], module.field);
-  const error = state.extensionErrors[module.source];
+function extensionModule(module: ReceiptModule): string {
+  const source = module.source || "";
+  const value = extensionField(state.extensionData[source], module.field || "");
+  const error = state.extensionErrors[source];
   let formatted = "—";
   if (value !== undefined && value !== null) {
     if (module.format === "money") formatted = moneyLine(Number(value) || 0);
@@ -379,21 +522,21 @@ function extensionModule(module) {
     else if (module.format === "number") formatted = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(Number(value) || 0);
     else formatted = (typeof value === "object" ? JSON.stringify(value) : String(value)).slice(0, 120);
   }
-  const detail = error ? `数据源不可用 · ${error}` : module.valueLabel;
-  return moduleSection(module, module.source.toUpperCase(), `<div class="receipt-lines">${receiptLine(detail, formatted)}</div>`);
+  const detail = error ? `数据源不可用 · ${error}` : module.valueLabel || "";
+  return moduleSection(module, source.toUpperCase(), `<div class="receipt-lines">${receiptLine(detail, formatted)}</div>`);
 }
 
-function receiptLine(label, value, options = {}) {
+function receiptLine(label: string, value: string, options: { strong?: boolean; hint?: string } = {}): string {
   const classes = options.strong ? "receipt-line strong" : "receipt-line";
   const hint = options.hint ? `<small class="line-hint">${escapeHTML(options.hint)}</small>` : "";
   return `<div class="${classes}"><span class="receipt-line-label">${escapeHTML(label)}${hint}</span><span class="receipt-line-value">${escapeHTML(value)}</span></div>`;
 }
 
-function moduleSection(module, meta, content, extraClass = "") {
+function moduleSection(module: ReceiptModule, meta: string, content: string, extraClass = ""): string {
   return `<section class="receipt-module module-${module.id} ${extraClass}"><div class="module-heading"><span class="module-heading-title">${escapeHTML(module.title)}</span><small>${escapeHTML(meta)}</small></div>${content}</section>`;
 }
 
-function costModule(module, summary) {
+function costModule(module: ReceiptModule, summary: UsageSummary): string {
   const total = moneyText(summary.cost);
   const costPerCall = summary.calls ? moneyLine(summary.cost / summary.calls) : moneyLine(0);
   const moneyNote = total.money.currency === "CNY"
@@ -405,23 +548,23 @@ function costModule(module, summary) {
   return moduleSection(module, total.money.currency, content, "cost-module");
 }
 
-function tokensModule(module, summary) {
+function tokensModule(module: ReceiptModule, summary: UsageSummary): string {
   const content = `<div class="receipt-lines">${receiptLine("Token 合计", formatTokens(summary.totalTokens), { strong: true })}${receiptLine("输入", formatTokens(summary.input))}${receiptLine("输出", formatTokens(summary.output), { hint: summary.reasoning ? `推理 ${formatTokens(summary.reasoning)}` : "" })}${receiptLine("缓存读取", formatTokens(summary.cacheRead))}${receiptLine("缓存写入", formatTokens(summary.cacheWrite))}</div>`;
   return moduleSection(module, "TOKENS", content);
 }
 
-function callsModule(module, summary) {
+function callsModule(module: ReceiptModule, summary: UsageSummary): string {
   const successful = Math.max(0, summary.calls - summary.errors);
   const content = `<div class="receipt-lines">${receiptLine("调用总数", count(summary.calls), { strong: true })}${receiptLine("成功响应", count(successful))}${receiptLine("错误响应", count(summary.errors))}</div>`;
   return moduleSection(module, "REQUESTS", content);
 }
 
-function cacheModule(module, summary) {
+function cacheModule(module: ReceiptModule, summary: UsageSummary): string {
   const content = `<div class="receipt-lines">${receiptLine("缓存读取", count(summary.cacheRead), { strong: true })}${receiptLine("缓存写入", count(summary.cacheWrite))}${receiptLine("缓存状态未知", count(summary.cacheUnknown))}</div>`;
   return moduleSection(module, "CACHE TOKENS", content);
 }
 
-function modelsModule(module, summary) {
+function modelsModule(module: ReceiptModule, summary: UsageSummary): string {
   const items = summary.models.slice(0, 7);
   const rows = items.map((model) => receiptLine(model.name, moneyLine(model.cost), { hint: `${count(model.calls)} 次 · ${formatTokens(model.tokens)}` }));
   if (!rows.length) rows.push(receiptLine("暂无模型调用", moneyLine(0)));
@@ -432,7 +575,7 @@ function modelsModule(module, summary) {
   return moduleSection(module, omitted, `<div class="receipt-lines model-lines">${rows.join("")}</div>`);
 }
 
-function agentsModule(module, summary) {
+function agentsModule(module: ReceiptModule, summary: UsageSummary): string {
   const items = summary.agents.slice(0, 7);
   const rows = items.map((agent) => receiptLine(agent.name, moneyLine(agent.cost), { hint: `${count(agent.calls)} 次 · ${formatTokens(agent.tokens)}` }));
   if (!rows.length) rows.push(receiptLine("暂无应用调用", moneyLine(0)));
@@ -443,48 +586,23 @@ function agentsModule(module, summary) {
   return moduleSection(module, omitted, `<div class="receipt-lines agent-lines">${rows.join("")}</div>`);
 }
 
-function trendPoints(summary) {
-  const end = summary.date || summary.today || localDate();
-  let start = summary.from && summary.from !== "all" ? summary.from : shiftDate(end, -13);
-  if (!validDate(start) || !validDate(end)) return [];
-  if (start > end) start = end;
-  const span = Math.floor((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000);
-  if (span > 13) start = shiftDate(end, -13);
-
-  const byDate = new Map(summary.days.map((point) => [point.date, point]));
-  const points = [];
-  for (let date = start; date <= end; date = shiftDate(date, 1)) {
-    const point = byDate.get(date);
-    points.push({ date, cost: point?.cost || 0, calls: point?.calls || 0 });
-  }
-  return points;
+function trendModule(module: ReceiptModule, summary: UsageSummary): string {
+  const chart = createTrendChart(
+    summary.days,
+    summary.from,
+    summary.date,
+    "费用趋势",
+    moneyLine,
+  );
+  return moduleSection(module, "SPEND BY PERIOD", chart);
 }
 
-function trendModule(module, summary) {
-  const points = trendPoints(summary);
-  const maxCost = Math.max(0, ...points.map(({ cost }) => cost));
-  const tickCount = Math.min(points.length, 7);
-  const visibleTickIndexes = new Set(Array.from({ length: tickCount }, (_, index) => (
-    tickCount === 1 ? 0 : Math.round(index * (points.length - 1) / (tickCount - 1))
-  )));
-  const bars = points.map((point, index) => {
-    const height = maxCost ? Math.max(5, point.cost / maxCost * 100) : 3;
-    const label = visibleTickIndexes.has(index) ? point.date.slice(5).replace("-", "/") : "";
-    const todayClass = point.date === summary.date ? "today" : "";
-    return `<div class="trend-bar-cell" role="img" aria-label="${escapeHTML(point.date)} · ${escapeHTML(moneyLine(point.cost))}"><span class="trend-bar ${todayClass}" style="--bar-height:${height.toFixed(1)}%"></span><span class="trend-label">${escapeHTML(label)}</span></div>`;
-  });
-  const moreNote = summary.from && summary.from !== "all" && trendPoints(summary).length === 14
-    ? `<p class="micro-disclaimer">显示区间内最近 14 日</p>`
-    : "";
-  return moduleSection(module, "DAILY SPEND", `<div class="trend-bars" style="--bar-count:${Math.max(points.length, 1)}">${bars.join("")}</div>${moreNote}`);
-}
-
-function noteModule(module) {
+function noteModule(module: ReceiptModule): string {
   return moduleSection(module, "PERSONAL NOTE", `<p class="receipt-note-text">${escapeHTML(state.options.note || "")}</p>`);
 }
 
-function renderBarcode(summary) {
-  const barcodeWrap = $("#barcode-wrap");
+function renderBarcode(summary: UsageSummary): void {
+  const barcodeWrap = receipt.querySelector("#barcode-wrap");
   if (!barcodeWrap) return;
   const barcode = createBarcode(`MP-${(summary.date || summary.today).replaceAll("-", "")}-${String(summary.calls).padStart(4, "0")}`);
   const group = $("#barcode-bars");
@@ -503,7 +621,7 @@ function renderBarcode(summary) {
   $("#barcode-svg").setAttribute("aria-label", `装饰性 Code 39 条码 ${barcode.encoded}`);
 }
 
-function fontDefinition(fontId) {
+function fontDefinition(fontId: string): BuiltinFont | FontDefinition | null {
   const builtin = FONTS.find(({ id }) => id === fontId);
   if (builtin) return builtin;
   const custom = state.options?.customFonts?.find(({ id }) => id === fontId);
@@ -516,18 +634,18 @@ function fontDefinition(fontId) {
   };
 }
 
-function fontStack(fontId) {
+function fontStack(fontId: string): string {
   const definition = fontDefinition(fontId);
   if (!definition) return '"Instrument Sans", sans-serif';
   return `"${definition.family}", "Instrument Sans", sans-serif`;
 }
 
-function resolvedRegionFont(regionId) {
+function resolvedRegionFont(regionId: FontRegionId): string {
   const selected = state.options?.fontRegions?.[regionId];
   return selected && selected !== "inherit" ? selected : state.options.fontId;
 }
 
-function updateReceiptAppearance() {
+function updateReceiptAppearance(): void {
   const hasImage = state.options.background === "image" && state.options.backgroundId;
   receipt.dataset.background = state.options.background === "image" && !hasImage ? "paper" : state.options.background;
   $("#receipt-frame").dataset.background = receipt.dataset.background;
@@ -546,22 +664,22 @@ function updateReceiptAppearance() {
   }
 }
 
-function paperTexture() {
+function paperTexture(): string {
   return state.options.background === "paper"
     ? "radial-gradient(#5d4d3010 .55px, transparent .7px)"
     : "none";
 }
 
-function barcodeModule(module) {
+function barcodeModule(module: ReceiptModule): string {
   return `<div class="barcode-wrap" id="barcode-wrap"><svg id="barcode-svg" class="barcode-svg" viewBox="0 0 360 100" preserveAspectRatio="none" role="img"><title>${escapeHTML(module.title)}</title><desc>由日期和调用次数生成的装饰性 Code 39 条码</desc><g id="barcode-bars" shape-rendering="crispEdges"></g></svg><p id="barcode-caption" class="barcode-caption"></p></div>`;
 }
 
-function footerModule() {
+function footerModule(): string {
   return '<div class="footer-credit"><span>MAGPIE / USAGE RECEIPT</span><span>THANK YOU</span></div>';
 }
 
-function moduleIcon(moduleId) {
-  const icons = {
+function moduleIcon(moduleId: string): string {
+  const icons: Record<string, string> = {
     cost: '<path d="M10 3.2v13.6M13.4 6.2c-.7-.9-1.9-1.4-3.4-1.4-2 0-3.4 1-3.4 2.5 0 3.5 6.8 1.6 6.8 5.1 0 1.5-1.4 2.6-3.5 2.6-1.6 0-3-.6-3.8-1.7"/>',
     tokens: '<path d="M4 6.2h12M4 10h8M4 13.8h10"/><circle cx="15.5" cy="10" r="1.1" fill="currentColor" stroke="none"/>',
     calls: '<path d="M5.2 4.2 8 9l-2.2 2.2c1.1 2.2 2.8 3.9 5 5L13 14l4.8 2.8-1 2.2c-.5 1-1.7 1.4-2.8 1-4.6-1.6-8.2-5.2-9.8-9.8-.4-1.1 0-2.3 1-2.8Z" transform="translate(0 -1.5) scale(.92)"/>',
@@ -576,11 +694,11 @@ function moduleIcon(moduleId) {
   return `<svg class="module-icon" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${icons[moduleId] || '<rect x="4" y="4" width="12" height="12" rx="2"/><path d="M7 10h6"/>'}</svg>`;
 }
 
-function enabledModules() {
+function enabledModules(): ReceiptModule[] {
   return state.options.modules.filter((module) => module.enabled);
 }
 
-function updateModuleList() {
+function updateModuleList(): void {
   const layers = $("#layer-list");
   const library = $("#module-library");
   const enabled = enabledModules();
@@ -662,12 +780,18 @@ function updateModelMappingList() {
     });
   const summary = state.summary;
   const mappings = state.options.modelMappings.map((mapping) => {
-    const priceModel = mapping.priceModel || resolvePriceModel(mapping.name, mapping.ids, state.priceConfig, state.officialModelCatalog);
+    const priceModel = mapping.priceModel === ORIGINAL_PRICE_MODEL
+      ? ORIGINAL_PRICE_MODEL
+      : mapping.priceModel || resolvePriceModel(mapping.name, mapping.ids, state.priceConfig, state.officialModelCatalog);
     const usageCost = summary?.models.find((item) => item.name === mapping.name)?.cost;
     return {
       ...mapping,
       priceModel,
-      priceSummary: priceModel ? priceModelSummary(priceModel, usageCost) : "没有匹配到价格模型；保留 Magpie 原始费用。",
+      priceSummary: priceModel === ORIGINAL_PRICE_MODEL
+        ? "归并模型 ID，并保留每个上游记录中的原始费用。"
+        : priceModel
+          ? priceModelSummary(priceModel, usageCost)
+          : "没有匹配到价格模型；保留 Magpie 原始费用。",
     };
   });
   let priceStatus = state.priceConfigError;
@@ -689,10 +813,13 @@ function updateModelMappingList() {
       if (!priceModel || !state.rawSummary || !name || !ids.length) return base;
       const merged = applyModelPricing(state.rawSummary, {
         ...state.options,
-        modelMappings: [...state.options.modelMappings, { name, ids, priceModel }],
+        modelMappings: [
+          ...state.options.modelMappings.filter((mapping) => mapping.name.toLowerCase() !== name.toLowerCase()),
+          { name, ids, priceModel },
+        ],
       }, state.priceConfig, new Date(), state.officialModelCatalog);
       const estimate = merged.models.find((item) => item.name === name)?.cost;
-      return Number.isFinite(estimate)
+      return estimate !== undefined && Number.isFinite(estimate)
         ? `${base} · 当前区间 ${moneyLine(estimate)}。时段价格按当前 UTC 档位估算。`
         : base;
     }}
@@ -740,7 +867,7 @@ function updateModelMappingList() {
 }
 
 function renderModelCatalog() {
-  const unique = new Map();
+  const unique = new Map<string, ModelCatalogEntry>();
   for (const item of state.officialModelCatalog) {
     if (item?.id && !unique.has(item.id)) unique.set(item.id, item);
   }
@@ -751,22 +878,23 @@ function renderModelCatalog() {
   updateModelMappingList();
 }
 
-function priceModelSummary(id, usageCost, automatic = false) {
+function priceModelSummary(id: string, usageCost?: number, automatic = false): string {
+  if (id === ORIGINAL_PRICE_MODEL) return "保留每个上游模型记录中的原始费用。";
   const expressions = state.priceConfig?.data?.billing_expr || state.priceConfig?.billing_expr || {};
   const expression = expressions[id] || "";
   const item = findCatalogModel(state.officialModelCatalog, id);
-  const rates = expression ? [
+  const rates = expression ? ([
     ["输入", { input: 1_000_000 }],
     ["输出", { output: 1_000_000 }],
     ["缓存读", { cacheRead: 1_000_000 }],
-  ].map(([label, usage]) => `${label} ${formatUSD(evaluateSafely(expression, usage))}`).join(" · ") : "费率不可用";
-  const cost = Number.isFinite(usageCost) && state.summary ? ` · 当前区间估算 ${moneyLine(usageCost)}` : "";
+  ] as const).map(([label, usage]) => `${label} ${formatUSD(evaluateSafely(expression, usage))}`).join(" · ") : "费率不可用";
+  const cost = usageCost !== undefined && Number.isFinite(usageCost) && state.summary ? ` · 当前区间估算 ${moneyLine(usageCost)}` : "";
   const metadata = [item?.vendorInfo?.description, item?.description, item?.tags?.join(" · ")].filter(Boolean).join(" · ");
   const period = /\b(?:weekday|hour)\s*\(/.test(expression) ? "当前 UTC 时段" : "当前价格";
   return `${automatic ? "自动匹配" : "计价模型"}：${item?.vendor ? `${item.vendor} · ` : ""}${id} · ${period} · ${rates} USD / 百万 token${metadata ? ` · ${metadata}` : ""}${cost}`;
 }
 
-function evaluateSafely(expression, usage) {
+function evaluateSafely(expression: string, usage: BillingUsage): number {
   try {
     return evaluateBillingExpression(expression, usage, new Date());
   } catch {
@@ -774,11 +902,11 @@ function evaluateSafely(expression, usage) {
   }
 }
 
-function formatUSD(value) {
+function formatUSD(value: number): string {
   return `$${new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 }).format(Math.max(0, Number(value) || 0))}`;
 }
 
-function saveModelMappings(mappings) {
+function saveModelMappings(mappings: ModelMapping[]): void {
   state.options.modelMappings = mappings;
   state.optionsRevision += 1;
   updateModelMappingList();
@@ -814,11 +942,13 @@ function renderReceipt() {
     state.selection,
     summary.today || state.today || localDate(),
   );
-  const rangeText = summary.from === summary.date
-    ? summary.date
-    : `${summary.from || "—"} — ${summary.date || "—"}`;
-  $("#receipt-period-text").textContent = state.selection.period === "all"
-    ? `全部历史 · ${rangeText}`
+  const allHistory = state.selection.period === "all" || summary.from === "all";
+  const start = allHistory && !validDate(summary.from)
+    ? summary.days.map(({ date }) => date).filter(validDate).sort()[0]
+    : summary.from;
+  const rangeText = start === summary.date ? start : `${start || "—"} — ${summary.date || "—"}`;
+  $("#receipt-period-text").textContent = allHistory
+    ? start ? `全部历史 · ${rangeText}` : "全部历史"
     : rangeText;
   $("#receipt-sections").innerHTML = moduleMarkup || `<div class="empty-state"><p>小票内容已隐藏</p><small>在模块设置中重新启用一个数据模块</small></div>`;
   $("#unpriced-note").hidden = summary.unpriced === 0 && !state.priceConfigError;
@@ -833,7 +963,7 @@ function renderReceipt() {
 }
 
 function fitTotalCost() {
-  const total = receipt.querySelector(".total-cost");
+  const total = receipt.querySelector<HTMLElement>(".total-cost");
   if (!total) return;
   total.style.removeProperty("font-size");
   const styles = getComputedStyle(total);
@@ -852,10 +982,10 @@ function fitReceiptPreview() {
   frame.style.height = `${Math.ceil(receipt.offsetHeight * scale)}px`;
 }
 
-function setConnection(status, label) {
+function setConnection(status: "live" | "connecting" | "error", label: string): void {
   const indicator = $("#connection-indicator");
   indicator.dataset.state = status;
-  indicator.querySelector("span").textContent = label;
+  $("#connection-indicator span").textContent = label;
 }
 
 function updateLastUpdated() {
@@ -872,13 +1002,17 @@ function setDateError(message = "") {
   $("#date-error").textContent = message;
 }
 
+function exportFormat(value: string): ExportFormat {
+  return value === "jpeg" || value === "webp" || value === "svg" ? value : "png";
+}
+
 function setActivePeriod() {
-  document.querySelectorAll(".period-button").forEach((button) => {
+  document.querySelectorAll<HTMLButtonElement>(".period-button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.period === state.selection.period));
   });
 }
 
-function showReadError(error) {
+function showReadError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   $("#load-state").textContent = state.summary
     ? `更新失败：${message} · 小票保留最近一次成功读取的数据`
@@ -924,6 +1058,10 @@ async function refreshUsage() {
       name: model.name || model.model,
       vendor: "当前网关用量",
       description: "来自 Magpie usage:day 记录的上游模型 ID",
+      icon: "",
+      endpoints: [],
+      status: 1,
+      nameRule: 0,
       tags: [],
     }));
     renderModelCatalog();
@@ -965,7 +1103,7 @@ async function refreshUsage() {
 
 function startPolling() {
   if (state.refreshTimer) clearInterval(state.refreshTimer);
-  state.refreshTimer = setInterval(() => void refreshUsage(), 30_000);
+  state.refreshTimer = window.setInterval(() => void refreshUsage(), 30_000);
 }
 
 function stopPolling() {
@@ -1013,7 +1151,7 @@ function applyOptionsToControls() {
   updateReceiptAppearance();
 }
 
-function setOption(key, value) {
+function setOption<Key extends keyof AppOptions>(key: Key, value: AppOptions[Key]): void {
   state.options[key] = value;
   state.optionsRevision += 1;
   updateReceiptAppearance();
@@ -1022,10 +1160,10 @@ function setOption(key, value) {
 }
 
 function scheduleSave(wait = 350) {
-  clearTimeout(state.saveTimer);
+  if (state.saveTimer !== null) window.clearTimeout(state.saveTimer);
   $("#settings-status").textContent = "正在保存设置…";
   const interval = Math.max(wait, state.lastSaveStarted + 1100 - Date.now());
-  state.saveTimer = setTimeout(() => void saveOptions(), interval);
+  state.saveTimer = window.setTimeout(() => void saveOptions(), interval);
 }
 
 async function saveOptions() {
@@ -1043,15 +1181,15 @@ async function saveOptions() {
   } catch (error) {
     scheduleSave(state.saveRetryDelay);
     state.saveRetryDelay = Math.min(30_000, state.saveRetryDelay * 2);
-    $("#settings-status").textContent = error?.code === "options_too_large"
+    $("#settings-status").textContent = error && typeof error === "object" && "code" in error && error.code === "options_too_large"
       ? "设置超过 Magpie 的 1 MiB 限制，请精简扩展配置。"
-      : `设置保存失败，将自动重试 · ${error.message || error}`;
+      : `设置保存失败，将自动重试 · ${errorMessage(error)}`;
   } finally {
     state.saving = false;
   }
 }
 
-function updateModule(id, patch) {
+function updateModule(id: string, patch: Partial<ReceiptModule>): void {
   const index = state.options.modules.findIndex((module) => module.id === id);
   if (index < 0) return;
   state.options.modules[index] = { ...state.options.modules[index], ...patch };
@@ -1061,7 +1199,7 @@ function updateModule(id, patch) {
   scheduleSave();
 }
 
-function commitModuleOrder(ids, { save = true, refreshList = true } = {}) {
+function commitModuleOrder(ids: string[], { save = true, refreshList = true } = {}): void {
   state.options.modules = reorderModules(state.options.modules, ids);
   state.optionsRevision += 1;
   if (refreshList) updateModuleList();
@@ -1069,12 +1207,12 @@ function commitModuleOrder(ids, { save = true, refreshList = true } = {}) {
   if (save) scheduleSave();
 }
 
-function previewModuleOrder(ids) {
+function previewModuleOrder(ids: string[]): void {
   state.options.modules = reorderModules(state.options.modules, ids);
   renderReceipt();
 }
 
-function moveModule(id, direction, focusHandle = false) {
+function moveModule(id: string, direction: number, focusHandle = false): void {
   const next = moveModuleInList(state.options.modules, id, direction);
   if (next === state.options.modules) return;
   state.options.modules = next;
@@ -1084,11 +1222,11 @@ function moveModule(id, direction, focusHandle = false) {
   scheduleSave();
   if (focusHandle) {
     const row = $("#layer-list").querySelector(`[data-module-id="${CSS.escape(id)}"]`);
-    row?.querySelector("[data-drag-handle]")?.focus();
+    row?.querySelector<HTMLButtonElement>("[data-drag-handle]")?.focus();
   }
 }
 
-function setModuleEnabled(id, enabled) {
+function setModuleEnabled(id: string, enabled: boolean): void {
   state.options.modules = setModuleEnabledInList(state.options.modules, id, enabled);
   state.optionsRevision += 1;
   updateModuleList();
@@ -1096,9 +1234,14 @@ function setModuleEnabled(id, enabled) {
   scheduleSave();
 }
 
-function startLayerDrag(event) {
-  const handle = event.target.closest("[data-drag-handle]");
-  const row = event.target.closest(".layer-row");
+function layerIds(list: HTMLOListElement): string[] {
+  return [...list.querySelectorAll<HTMLLIElement>(".layer-row")].map((item) => item.dataset.moduleId || "").filter(Boolean);
+}
+
+function startLayerDrag(event: PointerEvent): void {
+  if (!(event.target instanceof Element)) return;
+  const handle = event.target.closest<HTMLButtonElement>("[data-drag-handle]");
+  const row = event.target.closest<HTMLLIElement>(".layer-row");
   if (!handle || !row || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0) || state.layerDrag) return;
   event.preventDefault();
   const list = $("#layer-list");
@@ -1111,7 +1254,7 @@ function startLayerDrag(event) {
     grabOffsetY: Math.max(0, Math.min(rect.height, event.clientY - rect.top)),
     startY: event.clientY,
     pointerY: event.clientY,
-    originalIds: [...list.querySelectorAll(".layer-row")].map((item) => item.dataset.moduleId),
+    originalIds: layerIds(list),
     moved: false,
     scrollFrame: 0,
   };
@@ -1123,8 +1266,8 @@ function startLayerDrag(event) {
   document.body.classList.add("is-layer-dragging");
 }
 
-function positionLayerDrag(drag) {
-  const rows = [...drag.list.querySelectorAll(".layer-row")];
+function positionLayerDrag(drag: LayerDrag): void {
+  const rows = [...drag.list.querySelectorAll<HTMLLIElement>(".layer-row")];
   let before = null;
   for (const candidate of rows) {
     if (candidate === drag.row) continue;
@@ -1138,7 +1281,7 @@ function positionLayerDrag(drag) {
   const alreadyPlaced = reference ? drag.row.nextElementSibling === reference : drag.row === rows.at(-1);
   if (!alreadyPlaced) {
     drag.list.insertBefore(drag.row, reference);
-    previewModuleOrder([...drag.list.querySelectorAll(".layer-row")].map((item) => item.dataset.moduleId));
+    previewModuleOrder(layerIds(drag.list));
   }
   drag.row.style.transform = "none";
   const rowRect = drag.row.getBoundingClientRect();
@@ -1147,7 +1290,7 @@ function positionLayerDrag(drag) {
   drag.row.style.transform = `translateY(${delta}px)`;
 }
 
-function layerAutoScrollSpeed(drag) {
+function layerAutoScrollSpeed(drag: LayerDrag): number {
   const topEdge = 76 + 64;
   const bottomEdge = window.innerHeight - 64;
   if (drag.pointerY < topEdge && window.scrollY > 0) {
@@ -1159,7 +1302,7 @@ function layerAutoScrollSpeed(drag) {
   return 0;
 }
 
-function startLayerAutoScroll(drag) {
+function startLayerAutoScroll(drag: LayerDrag): void {
   if (drag.scrollFrame) return;
   const step = () => {
     if (state.layerDrag !== drag) {
@@ -1177,7 +1320,7 @@ function startLayerAutoScroll(drag) {
   drag.scrollFrame = requestAnimationFrame(step);
 }
 
-function moveLayerDrag(event) {
+function moveLayerDrag(event: PointerEvent): void {
   const drag = state.layerDrag;
   if (!drag || event.pointerId !== drag.pointerId) return;
   event.preventDefault();
@@ -1191,7 +1334,7 @@ function moveLayerDrag(event) {
   startLayerAutoScroll(drag);
 }
 
-function finishLayerDrag(drag, { cancel = false } = {}) {
+function finishLayerDrag(drag: LayerDrag, { cancel = false } = {}): void {
   if (state.layerDrag !== drag) return;
   state.layerDrag = null;
   if (drag.scrollFrame) cancelAnimationFrame(drag.scrollFrame);
@@ -1206,14 +1349,14 @@ function finishLayerDrag(drag, { cancel = false } = {}) {
       previewModuleOrder(drag.originalIds);
       updateModuleList();
     } else {
-      commitModuleOrder([...drag.list.querySelectorAll(".layer-row")].map((item) => item.dataset.moduleId));
+      commitModuleOrder(layerIds(drag.list));
     }
   } else {
     updateModuleList();
   }
 }
 
-function endLayerDrag(event) {
+function endLayerDrag(event: PointerEvent): void {
   const drag = state.layerDrag;
   if (!drag || event.pointerId !== drag.pointerId) return;
   if (event.type === "pointerup") {
@@ -1266,7 +1409,8 @@ function updateFontControls() {
       </div>`;
   }).join("");
   regionContainer.querySelectorAll("select").forEach((select) => {
-    select.value = state.options.fontRegions[select.dataset.fontRegion] || "inherit";
+    const region = FONT_REGIONS.find(({ id }) => id === select.dataset.fontRegion);
+    if (region) select.value = state.options.fontRegions[region.id] || "inherit";
   });
 
   if (customCount) {
@@ -1279,7 +1423,7 @@ function updateFontControls() {
           <span class="custom-font-preview" style="font-family:&quot;${escapeHTML(customFontFamily(font.assetId))}&quot;, sans-serif">Aa 小票</span>
           <span class="custom-font-copy">
             <strong>${escapeHTML(font.name)}</strong>
-            <small>${escapeHTML(font.assetId.split(".").at(-1).toUpperCase())} · 自定义字体</small>
+            <small>${escapeHTML(font.assetId.split(".").at(-1)?.toUpperCase())} · 自定义字体</small>
           </span>
           <button class="text-button remove-custom-font" type="button" data-remove-font="${escapeHTML(font.id)}" aria-label="移除自定义字体 ${escapeHTML(font.name)}">移除</button>
         </li>`).join("")
@@ -1287,21 +1431,7 @@ function updateFontControls() {
   }
 }
 
-function selectSettingsTab(tabId, focus = false) {
-  const tabs = [...document.querySelectorAll('[role="tab"][data-settings-tab]')];
-  if (!tabs.some((tab) => tab.dataset.settingsTab === tabId)) return;
-  state.activeTab = tabId;
-  for (const tab of tabs) {
-    const active = tab.dataset.settingsTab === tabId;
-    tab.setAttribute("aria-selected", String(active));
-    tab.tabIndex = active ? 0 : -1;
-    const panel = document.getElementById(tab.getAttribute("aria-controls"));
-    if (panel) panel.hidden = !active;
-    if (active && focus) tab.focus();
-  }
-}
-
-function bufferToBase64(buffer) {
+function bufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 0x8000) {
@@ -1310,7 +1440,7 @@ function bufferToBase64(buffer) {
   return btoa(binary);
 }
 
-async function installCustomFont(font, data, format) {
+async function installCustomFont(font: CustomFont, data: string, format: string): Promise<void> {
   const family = customFontFamily(font.assetId);
   const face = new FontFace(family, `url("data:${format};base64,${data}")`);
   await face.load();
@@ -1330,7 +1460,7 @@ async function loadCustomFonts() {
       const data = (await assetDataURL("fonts", font.assetId, mime)).split(",")[1];
       await installCustomFont(font, data, mime);
     } catch (error) {
-      failed.push(`${font.name}: ${error.message || error}`);
+      failed.push(`${font.name}: ${errorMessage(error)}`);
     }
   }
   if (failed.length) status.textContent = `部分自定义字体载入失败：${failed.join("；")}`;
@@ -1344,7 +1474,7 @@ async function migrateLegacyFont() {
   const { fontData, fontFormat, customFont } = state.options;
   if (!fontData || !fontFormat) return;
   const bytes = Uint8Array.from(atob(fontData), (character) => character.charCodeAt(0));
-  const extensionByFormat = { "font/woff2": "woff2", "font/woff": "woff", "font/ttf": "ttf", "font/otf": "otf" };
+  const extensionByFormat: Record<string, string> = { "font/woff2": "woff2", "font/woff": "woff", "font/ttf": "ttf", "font/otf": "otf" };
   const extension = extensionByFormat[fontFormat];
   const file = new File([bytes], customFont || `legacy.${extension}`, { type: fontFormat });
   const asset = await uploadAsset("fonts", file);
@@ -1373,9 +1503,9 @@ async function migrateLegacyFont() {
   $("#font-status").textContent = `已迁移旧版字体 ${migrated.name}。`;
 }
 
-async function uploadFont(file) {
+async function uploadFont(file?: File): Promise<void> {
   if (!file) return;
-  const extension = file.name.toLowerCase().split(".").at(-1);
+  const extension = file.name.toLowerCase().split(".").at(-1) || "";
   const format = FONT_FORMATS[extension];
   const status = $("#font-status");
   if (!format) {
@@ -1419,7 +1549,7 @@ async function uploadFont(file) {
       ? `${font.name} 已存在，并已设为默认字体。`
       : `已载入 ${font.name}，可在各区域分别选用。`;
   } catch (error) {
-    status.textContent = `字体载入失败：${error.message || error}`;
+    status.textContent = `字体载入失败：${errorMessage(error)}`;
   } finally {
     $("#font-file").value = "";
   }
@@ -1427,16 +1557,20 @@ async function uploadFont(file) {
 
 async function loadCustomBackground() {
   if (!state.options.backgroundId) return;
-  const extension = state.options.backgroundId.split(".").at(-1);
-  const formats = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" };
-  state.backgroundMime = formats[extension] || "image/png";
+  state.backgroundMime = backgroundMime(state.options.backgroundId);
   state.backgroundData = await assetDataURL("backgrounds", state.options.backgroundId, state.backgroundMime);
   updateReceiptAppearance();
   renderReceipt();
   $("#background-status").textContent = "已载入自定义纸张背景。";
 }
 
-async function uploadBackground(file) {
+function backgroundMime(filename: string): string {
+  const extension = filename.toLowerCase().split(".").at(-1);
+  if (extension === "jpg" || extension === "jpeg") return EXPORT_MIME.jpeg;
+  return extension === "webp" ? EXPORT_MIME.webp : EXPORT_MIME.png;
+}
+
+async function uploadBackground(file?: File): Promise<void> {
   const status = $("#background-status");
   if (!file) return;
   if (file.size > 24 * 1024 * 1024) {
@@ -1446,7 +1580,7 @@ async function uploadBackground(file) {
   status.textContent = "正在载入背景图片…";
   try {
     const asset = await uploadAsset("backgrounds", file);
-    const mime = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" }[file.name.toLowerCase().split(".").at(-1).replace("jpg", "jpeg")];
+    const mime = backgroundMime(asset.id);
     const data = bufferToBase64(await file.arrayBuffer());
     state.backgroundData = `data:${mime};base64,${data}`;
     state.backgroundMime = mime;
@@ -1459,7 +1593,7 @@ async function uploadBackground(file) {
     scheduleSave();
     status.textContent = `已载入 ${file.name}。`;
   } catch (error) {
-    status.textContent = `背景图片载入失败：${error.message || error}`;
+    status.textContent = `背景图片载入失败：${errorMessage(error)}`;
   } finally {
     $("#background-file").value = "";
   }
@@ -1478,7 +1612,7 @@ function removeBackground() {
   scheduleSave();
 }
 
-function removeFont(fontId) {
+function removeFont(fontId: string): void {
   const target = state.options.customFonts.find((font) => font.id === fontId);
   if (!target) return;
   const runtime = state.fontRuntime.get(target.id);
@@ -1501,7 +1635,7 @@ function removeFont(fontId) {
   scheduleSave();
 }
 
-function periodChanged(period) {
+function periodChanged(period: QuickPeriod): void {
   state.selection = { period, date: "", from: "", to: "" };
   $("#selected-day").value = "";
   const range = getPeriodRange(state.selection, localDate());
@@ -1512,7 +1646,7 @@ function periodChanged(period) {
   void refreshUsage();
 }
 
-function applyDateSelection(value) {
+function applyDateSelection(value: string): void {
   if (value && !validDate(value)) {
     setDateError("请选择有效日期。");
     return;
@@ -1553,9 +1687,9 @@ function applyDateRange() {
   void refreshUsage();
 }
 
-function updateExportButton() {
-  const format = $("#export-format").value;
-  const labels = {
+function updateExportButton(): void {
+  const format = exportFormat($("#export-format").value);
+  const labels: Record<ExportFormat, string> = {
     png: "保存 PNG 小票",
     jpeg: "保存 JPEG 小票",
     webp: "保存 WebP 小票",
@@ -1564,20 +1698,21 @@ function updateExportButton() {
   $("#export-button span").textContent = labels[format] || labels.png;
 }
 
-function copyComputedStyles(source, target) {
+function copyComputedStyles(source: Element, target: Element): void {
   const styles = getComputedStyle(source);
   for (let index = 0; index < styles.length; index += 1) {
     const property = styles.item(index);
-    target.style.setProperty(property, styles.getPropertyValue(property));
+    (target as HTMLElement).style.setProperty(property, styles.getPropertyValue(property));
   }
   const sourceChildren = [...source.children];
   const targetChildren = [...target.children];
   for (let index = 0; index < sourceChildren.length; index += 1) {
-    if (targetChildren[index]) copyComputedStyles(sourceChildren[index], targetChildren[index]);
+    const targetChild = targetChildren[index];
+    if (targetChild) copyComputedStyles(sourceChildren[index], targetChild);
   }
 }
 
-async function builtinFontCSS() {
+async function builtinFontCSS(): Promise<string> {
   if (!embeddedBuiltinFonts) {
     const files = FONTS.flatMap((font) => font.files.map((file) => ({ ...file, family: font.family })));
     embeddedBuiltinFonts = Promise.all(files.map(async ({ family, path, weight, style }) => {
@@ -1591,7 +1726,7 @@ async function builtinFontCSS() {
   return embeddedBuiltinFonts;
 }
 
-function customFontCSS() {
+function customFontCSS(): string {
   return state.options.customFonts.flatMap((font) => {
     const runtime = state.fontRuntime.get(font.id);
     if (!runtime?.data || !runtime.mime) return [];
@@ -1600,13 +1735,13 @@ function customFontCSS() {
   }).join("\n");
 }
 
-async function createReceiptSVG() {
+async function createReceiptSVG(): Promise<{ markup: string; width: number; height: number; background: string; paper: string; name: string }> {
   const builtinFonts = await builtinFontCSS();
   await document.fonts.ready;
   // Preview transforms never change the 720px layout used for export.
   const width = RECEIPT_BASE_WIDTH;
   const height = Math.ceil(receipt.scrollHeight);
-  const clone = receipt.cloneNode(true);
+  const clone = receipt.cloneNode(true) as HTMLElement;
   copyComputedStyles(receipt, clone);
   clone.style.width = `${width}px`;
   clone.style.height = `${height}px`;
@@ -1633,10 +1768,10 @@ async function createReceiptSVG() {
   return { markup, width, height, background: state.options.background, paper: state.options.paper, name: exportName(state.summary) };
 }
 
-async function imageFromBlob(blob) {
+async function imageFromBlob(blob: Blob): Promise<HTMLImageElement> {
   // Data URLs keep a foreignObject SVG origin-clean in Chromium and WebKit.
   const url = await blobDataURL(blob);
-  return new Promise((resolve, reject) => {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
     image.onerror = () => reject(new Error("无法渲染小票图像。"));
@@ -1644,28 +1779,29 @@ async function imageFromBlob(blob) {
   });
 }
 
-function canvasBlob(canvas, type, quality) {
-  return new Promise((resolve, reject) => {
+function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
+  return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("浏览器未能生成图像文件。")), type, quality);
   });
 }
 
-function blobDataURL(blob) {
-  return new Promise((resolve, reject) => {
+function blobDataURL(blob: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("无法读取导出的图像数据。"));
     reader.onerror = () => reject(new Error("无法读取导出的图像数据。"));
     reader.readAsDataURL(blob);
   });
 }
 
-function exportName(summary) {
+function exportName(summary: UsageSummary | null): string {
+  if (!summary) return `magpie-receipt-${localDate()}`;
   const from = summary.from || summary.date || "usage";
   const to = summary.date || localDate();
   return `magpie-receipt-${from}-${to}`.replace(/[^a-zA-Z0-9_-]/g, "-");
 }
 
-async function saveExport(blob, format, name) {
+async function saveExport(blob: Blob, format: ExportFormat, name: string): Promise<ExportResult> {
   const endpoint = new URL("api/exports", serviceBase);
   endpoint.searchParams.set("format", format);
   endpoint.searchParams.set("name", name);
@@ -1674,10 +1810,10 @@ async function saveExport(blob, format, name) {
     headers: { "Content-Type": blob.type || "application/octet-stream" },
     body: blob,
   });
-  return response.json();
+  return await response.json() as ExportResult;
 }
 
-async function renderReceiptImage(scale, format = "png") {
+async function renderReceiptImage(scale: number, format: Exclude<ExportFormat, "svg"> = "png"): Promise<{ blob: Blob; width: number; height: number; name: string }> {
   if (![1, 2, 3, 4].includes(scale)) throw new Error("请选择 1× 到 4× 的清晰度。");
   const { markup, width: sourceWidth, height: sourceHeight, background, paper, name } = await createReceiptSVG();
   const targetWidth = RECEIPT_BASE_WIDTH * scale;
@@ -1708,7 +1844,7 @@ async function renderReceiptImage(scale, format = "png") {
   return { blob, width: targetWidth, height: targetHeight, name };
 }
 
-async function copyReceiptImage() {
+async function copyReceiptImage(): Promise<void> {
   const button = $("#copy-image-button");
   const status = $("#export-status");
   if (!state.summary) {
@@ -1729,14 +1865,14 @@ async function copyReceiptImage() {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
     status.textContent = `图片已复制 · ${width} × ${height} px，可以直接粘贴。`;
   } catch (error) {
-    status.textContent = `复制失败：${error.message || error}`;
+    status.textContent = `复制失败：${errorMessage(error)}`;
   } finally {
     state.exporting = false;
     button.disabled = false;
   }
 }
 
-async function exportReceipt() {
+async function exportReceipt(): Promise<void> {
   const button = $("#export-button");
   const status = $("#export-status");
   if (!state.summary) {
@@ -1749,7 +1885,7 @@ async function exportReceipt() {
   button.disabled = true;
   status.textContent = "正在渲染小票…";
   try {
-    const format = $("#export-format").value;
+    const format = exportFormat($("#export-format").value);
     const scale = Number($("#export-scale").value);
     if (![1, 2, 3, 4].includes(scale)) throw new Error("请选择 1× 到 4× 的清晰度。");
     const { markup, width: sourceWidth, height: sourceHeight, name } = await createReceiptSVG();
@@ -1776,7 +1912,7 @@ async function exportReceipt() {
     const saved = await saveExport(blob, format, name);
     status.textContent = `${format.toUpperCase()} 已保存至 Downloads · ${renderedWidth} × ${renderedHeight} px${saved.path ? ` · ${saved.path}` : ""}`;
   } catch (error) {
-    status.textContent = `导出失败：${error.message || error}`;
+      status.textContent = `导出失败：${errorMessage(error)}`;
   } finally {
     state.exporting = false;
     button.disabled = false;
@@ -1784,33 +1920,19 @@ async function exportReceipt() {
 }
 
 function bindControls() {
-  document.querySelectorAll(".period-button").forEach((button) => {
-    button.addEventListener("click", () => periodChanged(button.dataset.period));
-  });
-  const tabs = [...document.querySelectorAll('[role="tab"][data-settings-tab]')];
-  tabs.forEach((tab, index) => {
-    tab.addEventListener("click", () => selectSettingsTab(tab.dataset.settingsTab));
-    tab.addEventListener("keydown", (event) => {
-      const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
-      if (!keys.includes(event.key)) return;
-      event.preventDefault();
-      let next = index;
-      if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
-      if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
-      if (event.key === "Home") next = 0;
-      if (event.key === "End") next = tabs.length - 1;
-      selectSettingsTab(tabs[next].dataset.settingsTab, true);
+  document.querySelectorAll<HTMLButtonElement>(".period-button").forEach((button) => {
+    button.addEventListener("click", () => {
+      const period = button.dataset.period;
+      if (period && QUICK_PERIODS.includes(period as QuickPeriod)) periodChanged(period as QuickPeriod);
     });
   });
-  $("#selected-day").addEventListener("change", (event) => applyDateSelection(event.target.value));
-  $("#apply-range").addEventListener("click", applyDateRange);
-  $("#refresh-button").addEventListener("click", () => void refreshUsage());
-  $("#export-button").addEventListener("click", () => void exportReceipt());
-  $("#copy-image-button").addEventListener("click", () => void copyReceiptImage());
+  onField("#selected-day", "change", applyDateSelection);
   $("#export-format").addEventListener("change", updateExportButton);
-  $("#font-file").addEventListener("change", (event) => void uploadFont(event.target.files?.[0]));
+  $("#font-file").addEventListener("change", () => void uploadFont($("#font-file").files?.[0]));
   $("#global-font").addEventListener("change", (event) => {
-    state.options.fontId = resolveFontId(event.target.value, state.options.customFonts);
+    const select = event.currentTarget;
+    if (!(select instanceof HTMLSelectElement)) return;
+    state.options.fontId = resolveFontId(select.value, state.options.customFonts);
     state.optionsRevision += 1;
     updateFontControls();
     updateReceiptAppearance();
@@ -1818,7 +1940,8 @@ function bindControls() {
     scheduleSave();
   });
   $("#font-region-list").addEventListener("change", (event) => {
-    const select = event.target.closest("[data-font-region]");
+    if (!(event.target instanceof HTMLSelectElement)) return;
+    const select = event.target.closest<HTMLSelectElement>("[data-font-region]");
     if (!select) return;
     const regionId = select.dataset.fontRegion;
     const region = FONT_REGIONS.find(({ id }) => id === regionId);
@@ -1826,74 +1949,83 @@ function bindControls() {
     const value = select.value === "inherit"
       ? "inherit"
       : resolveFontId(select.value, state.options.customFonts);
-    state.options.fontRegions[regionId] = value;
+    state.options.fontRegions[region.id] = value;
     state.optionsRevision += 1;
     updateReceiptAppearance();
     renderReceipt();
     scheduleSave();
   });
   $("#custom-font-list").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-remove-font]");
-    if (button) removeFont(button.dataset.removeFont);
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLButtonElement>("[data-remove-font]");
+    const fontId = button?.dataset.removeFont;
+    if (fontId) removeFont(fontId);
   });
-  $("#background-file").addEventListener("change", (event) => void uploadBackground(event.target.files?.[0]));
-  $("#remove-background").addEventListener("click", removeBackground);
+  $("#background-file").addEventListener("change", () => void uploadBackground($("#background-file").files?.[0]));
 
-  $("#brand-name").addEventListener("input", (event) => setOption("brand", event.target.value.slice(0, 40)));
-  $("#receipt-title").addEventListener("input", (event) => setOption("receiptTitle", event.target.value.slice(0, 40)));
-  $("#receipt-note").addEventListener("input", (event) => setOption("note", event.target.value.slice(0, 100)));
-  $("#currency").addEventListener("change", (event) => setOption("currency", event.target.value));
-  $("#decimals").addEventListener("change", (event) => setOption("decimals", Number(event.target.value)));
-  $("#token-format").addEventListener("change", (event) => setOption("tokenFormat", event.target.value));
-  $("#token-unit").addEventListener("change", (event) => setOption("tokenUnit", event.target.value));
-  $("#paper-color").addEventListener("input", (event) => setOption("paper", event.target.value));
-  $("#ink-color").addEventListener("input", (event) => setOption("ink", event.target.value));
-  $("#accent-color").addEventListener("input", (event) => setOption("accent", event.target.value));
+  onField("#brand-name", "input", (value) => setOption("brand", value.slice(0, 40)));
+  onField("#receipt-title", "input", (value) => setOption("receiptTitle", value.slice(0, 40)));
+  onField("#receipt-note", "input", (value) => setOption("note", value.slice(0, 100)));
+  onField("#currency", "change", (value) => setOption("currency", value));
+  onField("#decimals", "change", (value) => setOption("decimals", Number(value)));
+  onField("#token-format", "change", (value) => setOption("tokenFormat", value));
+  onField("#token-unit", "change", (value) => setOption("tokenUnit", value));
+  onField("#paper-color", "input", (value) => setOption("paper", value));
+  onField("#ink-color", "input", (value) => setOption("ink", value));
+  onField("#accent-color", "input", (value) => setOption("accent", value));
   $("#paper-mode").addEventListener("change", (event) => {
-    if (event.target.value === "image" && !state.options.backgroundId) {
-      event.target.value = "paper";
+    const select = event.currentTarget;
+    if (!(select instanceof HTMLSelectElement)) return;
+    if (select.value === "image" && !state.options.backgroundId) {
+      select.value = "paper";
       $("#background-status").textContent = "请先上传纸张图片。";
       return;
     }
-    setOption("background", event.target.value);
+    setOption("background", select.value);
   });
-  $("#background-fit").addEventListener("change", (event) => setOption("backgroundFit", event.target.value));
+  onField("#background-fit", "change", (value) => setOption("backgroundFit", value));
   $("#barcode-height").addEventListener("change", (event) => {
-    const height = Math.max(64, Math.min(240, Number(event.target.value) || 128));
-    event.target.value = String(height);
+    const input = event.currentTarget;
+    if (!(input instanceof HTMLInputElement)) return;
+    const height = Math.max(64, Math.min(240, Number(input.value) || 128));
+    input.value = String(height);
     setOption("barcodeHeight", height);
   });
   $("#layer-list").addEventListener("change", (event) => {
-    const row = event.target.closest(".layer-row");
+    if (!(event.target instanceof HTMLInputElement)) return;
+    const row = event.target.closest<HTMLLIElement>(".layer-row");
     if (!row) return;
     const module = state.options.modules.find((item) => item.id === row.dataset.moduleId);
     if (!module) return;
     if (event.target.matches(".module-title")) updateModule(module.id, { title: event.target.value.trim().slice(0, 48) || module.label });
   });
   $("#layer-list").addEventListener("click", (event) => {
-    const remove = event.target.closest("[data-remove-module]");
+    if (!(event.target instanceof Element)) return;
+    const remove = event.target.closest<HTMLElement>("[data-remove-module]");
     if (remove) {
-      const row = remove.closest(".layer-row");
-      setModuleEnabled(row.dataset.moduleId, false);
+      const row = remove.closest<HTMLElement>(".layer-row");
+      if (row?.dataset.moduleId) setModuleEnabled(row.dataset.moduleId, false);
       return;
     }
-    const button = event.target.closest("[data-move]");
+    const button = event.target.closest<HTMLButtonElement>("[data-move]");
     if (!button) return;
-    const row = button.closest(".layer-row");
-    moveModule(row.dataset.moduleId, button.dataset.move === "up" ? -1 : 1);
+    const row = button.closest<HTMLElement>(".layer-row");
+    if (row?.dataset.moduleId) moveModule(row.dataset.moduleId, button.dataset.move === "up" ? -1 : 1);
   });
   $("#layer-list").addEventListener("keydown", (event) => {
-    const handle = event.target.closest("[data-drag-handle]");
+    if (!(event instanceof KeyboardEvent) || !(event.target instanceof Element)) return;
+    const handle = event.target.closest<HTMLButtonElement>("[data-drag-handle]");
     if (!handle || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
     event.preventDefault();
-    const row = handle.closest(".layer-row");
-    moveModule(row.dataset.moduleId, event.key === "ArrowUp" ? -1 : 1, true);
+    const row = handle.closest<HTMLElement>(".layer-row");
+    if (row?.dataset.moduleId) moveModule(row.dataset.moduleId, event.key === "ArrowUp" ? -1 : 1, true);
   });
   $("#module-library").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-add-module]");
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLElement>("[data-add-module]");
     if (!button) return;
-    const row = button.closest(".library-row");
-    setModuleEnabled(row.dataset.moduleId, true);
+    const row = button.closest<HTMLElement>(".library-row");
+    if (row?.dataset.moduleId) setModuleEnabled(row.dataset.moduleId, true);
   });
   const layerList = $("#layer-list");
   layerList.addEventListener("pointerdown", startLayerDrag);
@@ -1901,7 +2033,7 @@ function bindControls() {
   layerList.addEventListener("pointerup", endLayerDrag);
   layerList.addEventListener("pointercancel", endLayerDrag);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && state.layerDrag) finishLayerDrag(state.layerDrag, { cancel: true });
+    if (event instanceof KeyboardEvent && event.key === "Escape" && state.layerDrag) finishLayerDrag(state.layerDrag, { cancel: true });
   });
 }
 
@@ -1917,12 +2049,10 @@ async function boot() {
     $("#range-start").max = state.today;
     $("#range-end").max = state.today;
     applyOptionsToControls();
-    modelConfigRoot = createRoot($("#model-config-root"));
     updateModelMappingList();
     updateExportButton();
     bindControls();
     void loadModelCatalog();
-    selectSettingsTab(state.activeTab);
     const previewObserver = new ResizeObserver(fitReceiptPreview);
     previewObserver.observe($("#receipt-frame"));
     previewObserver.observe(receipt);
@@ -1932,10 +2062,10 @@ async function boot() {
       await loadCustomFonts();
       await migrateLegacyFont();
     } catch (error) {
-      $("#font-status").textContent = `自定义字体载入失败：${error.message || error}`;
+      $("#font-status").textContent = `自定义字体载入失败：${errorMessage(error)}`;
     }
     try { await loadCustomBackground(); }
-    catch (error) { $("#background-status").textContent = `背景图片载入失败：${error.message || error}`; }
+    catch (error) { $("#background-status").textContent = `背景图片载入失败：${errorMessage(error)}`; }
 
     state.visible = magpie.visible !== false;
     magpie.onVisibility((visible) => {
@@ -1953,7 +2083,7 @@ async function boot() {
     await refreshUsage();
     if (state.visible) startPolling();
   } catch (error) {
-    $("#load-state").textContent = `Magpie 页面初始化失败：${error.message || error}`;
+    $("#load-state").textContent = `Magpie 页面初始化失败：${errorMessage(error)}`;
     $("#load-state").hidden = false;
     setConnection("error", "无法连接");
     receipt.setAttribute("aria-busy", "false");

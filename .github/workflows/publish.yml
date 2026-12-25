@@ -1,0 +1,80 @@
+name: Build and publish plugin
+
+on:
+  push:
+    branches:
+      - dev
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-plugin-main
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out development source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.18.0
+          cache: npm
+
+      - name: Set up Chrome for isolated page tests
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v1
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify source and plugin bundle
+        env:
+          RECEIPT_BROWSER: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: npm run verify
+
+      - name: Skip superseded development builds
+        id: latest-dev
+        shell: bash
+        run: |
+          latest_dev="$(git ls-remote origin refs/heads/dev | cut -f1)"
+          if [[ "$latest_dev" != "$GITHUB_SHA" ]]; then
+            echo "A newer dev commit supersedes this build."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out the current artifact branch
+        if: steps.latest-dev.outputs.current == 'true'
+        env:
+          DEPLOY_DIRECTORY: ${{ runner.temp }}/receipt-plugin-main
+        run: |
+          git fetch origin main
+          git worktree add --detach "$DEPLOY_DIRECTORY" origin/main
+          echo "DEPLOY_DIRECTORY=$DEPLOY_DIRECTORY" >> "$GITHUB_ENV"
+
+      - name: Replace artifact branch contents with dist
+        if: steps.latest-dev.outputs.current == 'true'
+        run: |
+          git -C "$DEPLOY_DIRECTORY" rm -r --ignore-unmatch -- .
+          cp -a dist/. "$DEPLOY_DIRECTORY/"
+          git -C "$DEPLOY_DIRECTORY" add --all
+
+      - name: Publish generated plugin artifacts
+        if: steps.latest-dev.outputs.current == 'true'
+        run: |
+          if git -C "$DEPLOY_DIRECTORY" diff --cached --quiet; then
+            echo "The generated plugin artifacts are already current."
+            exit 0
+          fi
+          git -C "$DEPLOY_DIRECTORY" config user.name "github-actions[bot]"
+          git -C "$DEPLOY_DIRECTORY" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$DEPLOY_DIRECTORY" commit -m "build: publish plugin artifacts from dev"
+          git -C "$DEPLOY_DIRECTORY" push origin HEAD:refs/heads/main

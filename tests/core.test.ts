@@ -28,7 +28,9 @@ import {
   setModuleEnabled,
   shiftDate,
   summarizeUsage,
-} from "../page/core.mjs";
+  type ReceiptModule,
+} from "../page/core.ts";
+import { aggregateTrend, renderTrendChart } from "../page/trend.ts";
 
 test("new-api billing expressions calculate token prices without executing JavaScript", () => {
   const expression = 'tier("standard", p * 0.15 + cr * 0.003 + c * 0.6)';
@@ -113,6 +115,10 @@ test("saved mappings share draft matching, manual overrides, and missing-price f
   const missing = applyModelPricing(raw, { modelMappings: [{ ...mapping, priceModel: "removed" }] }, config);
   assert.equal(missing.models[0].cost, 5);
   assert.equal(missing.cost, raw.cost);
+  const original = applyModelPricing(raw, { modelMappings: [{ ...mapping, priceModel: "@original" }] }, config);
+  assert.equal(original.models[0].name, "deepseek");
+  assert.equal(original.models[0].cost, 5);
+  assert.equal(original.cost, raw.cost);
   const catalog = normalizeModelCatalog([{ model_name: "DeepSeek-Flash", vendor_name: "MiniMax" }]);
   const single = applyModelPricing(raw, { modelMappings: [{ ...mapping, name: "MiniMax" }] }, config, new Date(), catalog);
   assert.equal(single.models[0].cost, 0.9);
@@ -148,6 +154,50 @@ test("quick periods and explicit dates use inclusive calendar days", () => {
   assert.deepEqual(getPeriodRange({ period: "month" }, today), { from: "2026-11-19", date: today });
   assert.deepEqual(getPeriodRange({ period: "range", from: "2026-01-03", to: "2026-02-03" }, today), { from: "2026-01-03", date: "2026-02-03" });
   assert.deepEqual(getPeriodRange({ period: "all" }, today), { from: "all", date: today });
+});
+
+test("all history aggregates every month and keeps empty periods in the chart", () => {
+  const days = [
+    { date: "2023-01-04", cost: 4, calls: 2, tokens: 0 },
+    { date: "2023-03-04", cost: 6, calls: 3, tokens: 0 },
+    { date: "2026-12-25", cost: 10, calls: 5, tokens: 0 },
+  ];
+
+  const buckets = aggregateTrend(days, "all", "2026-12-25");
+
+  assert.equal(buckets.length, 48);
+  assert.deepEqual(buckets[0], { start: "2023-01-04", end: "2023-01-31", cost: 4, calls: 2, unit: "month" });
+  assert.equal(buckets[1].cost, 0);
+  assert.equal(buckets[2].cost, 6);
+  assert.equal(buckets.at(-1)?.cost, 10);
+  const html = renderTrendChart(buckets, "费用趋势", (amount) => `$${amount.toFixed(2)}`);
+  assert.equal((html.match(/class="trend-mark"/g) || []).length, 48);
+  assert.equal((html.match(/class="trend-label"/g) || []).length, 7);
+  assert.match(html, /2023\/01/);
+  assert.match(html, /2026\/12/);
+  assert.match(html, /2023\/01 至 2026\/12 · 共 48 个月/);
+  assert.doesNotMatch(html, /最近 14 日/);
+});
+
+test("monthly trend retains daily rows and chart bars never overlap", () => {
+  const days = Array.from({ length: 30 }, (_, index) => ({
+    date: `2026-11-${String(index + 1).padStart(2, "0")}`,
+    cost: index + 1,
+    calls: 1,
+    tokens: 0,
+  }));
+  const buckets = aggregateTrend(days, "2026-11-26", "2026-12-25");
+  assert.equal(buckets.length, 30);
+  assert.ok(buckets.every((bucket) => bucket.unit === "day"));
+  assert.match(renderTrendChart(buckets, "费用趋势", String), /11\/26 至 12\/25 · 共 30 日/);
+
+  const marks = [...renderTrendChart(buckets, "费用趋势", String).matchAll(/<rect class="trend-bar" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/g)];
+  assert.equal(marks.length, 30);
+  for (let index = 1; index < marks.length; index += 1) {
+    const previousRight = Number(marks[index - 1][1]) + Number(marks[index - 1][2]);
+    const nextLeft = Number(marks[index][1]);
+    assert.ok(previousRight <= nextLeft + 0.01, `chart bars overlap at ${index}`);
+  }
 });
 
 test("calendar stepping stays correct across month and year boundaries", () => {
@@ -239,23 +289,23 @@ test("saved module order retains user choices and restores newly available built
 test("malformed saved module settings fall back to the current built-ins", () => {
   const result = resolveModules([null, { id: 8 }, { id: "note", enabled: false }]);
   assert.equal(result.modules.length, MODULES.length);
-  assert.equal(result.modules.find(({ id }) => id === "note").enabled, false);
+  assert.equal(result.modules.find(({ id }) => id === "note")?.enabled, false);
 });
 
 test("custom receipt modules accept registered sources and preserve order and saved visibility", () => {
   const sources = normalizeExtensions([
     { id: "billing", load: async () => ({ invoices: 3 }) },
     { id: "invalid source!", load: () => ({}) },
-    { id: "billing", modules: [{ id: "invoices", source: "billing", field: "invoices", label: "发票", format: "number" }] },
-    { id: "missing", modules: [{ id: "unsafe", source: "remote", field: "message" }] },
+    { id: "billing", load: () => ({}), modules: [{ id: "invoices", source: "billing", field: "invoices", label: "发票", format: "number" }] },
+    { id: "missing", load: () => ({}), modules: [{ id: "unsafe", source: "remote", field: "message" }] },
   ]);
   const resolved = resolveModules([{ id: "extension-invoices", enabled: true, title: "账单份数" }], sources.modules);
 
   assert.deepEqual(sources.modules.map(({ id }) => id), ["extension-invoices"]);
   assert.equal(sources.sources.has("billing"), true);
-  assert.equal(resolved.modules[0].title, "账单份数");
-  assert.equal(resolved.modules[0].enabled, true);
-  assert.equal(resolved.modules[0].source, "billing");
+  assert.equal(resolved.modules[0]?.title, "账单份数");
+  assert.equal(resolved.modules[0]?.enabled, true);
+  assert.equal(resolved.modules[0]?.source, "billing");
   assert.ok(resolved.modules.some(({ id }) => id === "barcode"));
 });
 
@@ -328,14 +378,14 @@ test("custom fonts deduplicate, validate assets, migrate legacy entries and enfo
 });
 
 test("module hot-swapping keeps enabled layers ordered and returns disabled modules to the library", () => {
-  const initial = [
-    { id: "cost", enabled: true, label: "Cost" },
-    { id: "tokens", enabled: true, label: "Tokens" },
-    { id: "cache", enabled: false, label: "Cache" },
+  const initial: ReceiptModule[] = [
+    { id: "cost", enabled: true, label: "Cost", description: "" },
+    { id: "tokens", enabled: true, label: "Tokens", description: "" },
+    { id: "cache", enabled: false, label: "Cache", description: "" },
   ];
   const added = setModuleEnabled(initial, "cache", true);
   assert.deepEqual(added.filter(({ enabled }) => enabled).map(({ id }) => id), ["cost", "tokens", "cache"]);
-  assert.equal(added.find(({ id }) => id === "cache").enabled, true);
+  assert.equal(added.find(({ id }) => id === "cache")?.enabled, true);
 
   const moved = moveModule(added, "cache", -1);
   assert.deepEqual(moved.filter(({ enabled }) => enabled).map(({ id }) => id), ["cost", "cache", "tokens"]);
