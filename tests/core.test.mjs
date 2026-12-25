@@ -7,6 +7,7 @@ import {
   FONTS,
   FONT_REGIONS,
   MODULES,
+  applyModelPricing,
   createBarcode,
   evaluateBillingExpression,
   customFontFamily,
@@ -14,6 +15,7 @@ import {
   fontMimeForAsset,
   getPeriodRange,
   findCatalogModel,
+  resolvePriceModel,
   moveModule,
   normalizeModelCatalog,
   normalizeCustomFonts,
@@ -46,6 +48,57 @@ test("new-api model catalog preserves vendor and model metadata for visual selec
     icon: "", tags: ["推理", "工具"], endpoints: [], status: 1, nameRule: 0,
   });
   assert.equal(findCatalogModel(catalog, "DEEPSEEK-FLASH")?.vendor, "DeepSeek");
+});
+
+test("new-api price model matching prefers a normalized group name before source IDs", () => {
+  const config = { data: { billing_expr: {
+    "DeepSeek-Flash": 'tier("standard", p * 0.15 + c * 0.6)',
+    "deepseek-flash": 'tier("canonical", p * 0.15 + c * 0.6)',
+    "deepseek-v4.1-flash": 'tier("standard", p * 0.15 + c * 0.6)',
+  } } };
+  assert.equal(resolvePriceModel("deepseek-flash", ["deepseek-v4.1-flash", "deepseek-v4.1-flash-free"], config), "deepseek-flash");
+  assert.equal(resolvePriceModel("another-group", ["deepseek-v4.1-flash"], config), "deepseek-v4.1-flash");
+});
+
+test("vendor aliases resolve to the vendor's canonical price model without case-collision errors", () => {
+  const config = { data: { billing_expr: {
+    "DeepSeek-Flash": 'tier("other-vendor", p * 0.9)',
+    "deepseek-flash": 'tier("deepseek", p * 0.15)',
+    "deepseek-r1": 'tier("reasoning", p * 0.6)',
+  } } };
+  const catalog = normalizeModelCatalog({ data: [
+    { model_name: "DeepSeek-Flash", vendor_name: "MiniMax (minimax.io)", tags: "推理" },
+    { model_name: "deepseek-flash", vendor_name: "DeepSeek", tags: "推理" },
+    { model_name: "deepseek-r1", vendor_name: "DeepSeek", tags: "推理" },
+  ] });
+
+  assert.equal(resolvePriceModel("deepseek", ["deepseek-r1", "upstream:deepseek-chat"], config, catalog), "deepseek-flash");
+  assert.equal(resolvePriceModel("DeepSeek-Flash", [], config, catalog), "DeepSeek-Flash");
+  assert.equal(findCatalogModel(catalog, "DeepSeek-Flash")?.vendor, "MiniMax (minimax.io)");
+  assert.equal(findCatalogModel(catalog, "DEEPSEEK-FLASH"), null);
+});
+
+test("grouped upstream model IDs apply the linked new-api formula to merged usage", () => {
+  const priceConfig = { data: { billing_expr: {
+    "deepseek-flash": 'weekday("UTC") >= 1 && weekday("UTC") <= 5 && ((hour("UTC") >= 1 && hour("UTC") < 4) || (hour("UTC") >= 6 && hour("UTC") < 10)) ? tier("peak", p * 0.3 + cr * 0.006 + c * 1.2) : tier("off_peak", p * 0.15 + cr * 0.003 + c * 0.6)',
+  } } };
+  const raw = summarizeUsage({
+    cost: 4,
+    agents: [{ models: [
+      { model: "gateway/deepseek-chat", calls: 1, cost: 2, input: 500_000, output: 100_000, cacheRead: 150_000 },
+      { model: "vendor:deepseek-reasoner", calls: 1, cost: 2, input: 500_000, output: 100_000, cacheRead: 150_000 },
+    ] }],
+  });
+  const options = { modelMappings: [{ name: "deepseek", ids: ["gateway/deepseek-chat", "vendor:deepseek-reasoner"], priceModel: "deepseek-flash" }] };
+  const offPeak = applyModelPricing(raw, options, priceConfig, new Date("2026-12-27T15:00:00Z"));
+  const peak = applyModelPricing(raw, options, priceConfig, new Date("2026-12-28T02:00:00Z"));
+
+  assert.equal(offPeak.models.length, 1);
+  assert.equal(offPeak.models[0].name, "deepseek");
+  assert.equal(offPeak.models[0].cost, 0.2709);
+  assert.equal(offPeak.cost, 0.2709);
+  assert.equal(peak.models[0].cost, 0.5418);
+  assert.equal(peak.cost, 0.5418);
 });
 
 test("quick periods and explicit dates use inclusive calendar days", () => {

@@ -443,9 +443,12 @@ button:disabled { cursor: default; opacity: .35; }
 .model-mapping-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 10px; border: 1px solid var(--line-soft); border-radius: 13px; background: var(--surface-raised); }
 .model-mapping-fields { display: grid; gap: 8px; min-width: 0; }
 .model-mapping-fields label { display: grid; gap: 4px; min-width: 0; color: var(--ink-secondary); font-size: 11px; }
-.model-mapping-fields input, .model-mapping-fields textarea { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink-ui); font: inherit; font-size: 13px; resize: vertical; }
+.model-mapping-fields input, .model-mapping-fields textarea, .model-mapping-fields select { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink-ui); font: inherit; font-size: 13px; }
+.model-mapping-fields textarea { resize: vertical; }
 .model-mapping-fields textarea { line-height: 1.45; }
 .model-mapping-empty { padding: 16px; border: 1px dashed var(--line); border-radius: 12px; color: var(--ink-secondary); font-size: 13px; line-height: 1.5; }
+.field-label { color: var(--ink-secondary); font-size: 14px; font-weight: 600; }
+.model-price-summary { margin: 0; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--accent-ui) 20%, var(--line)); border-radius: 10px; background: color-mix(in srgb, var(--accent-soft) 42%, var(--surface)); color: var(--ink-secondary); font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
 .inline-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: stretch; }
 .inline-field .secondary-button { white-space: nowrap; }
 .mapping-tags { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; align-items: center; }

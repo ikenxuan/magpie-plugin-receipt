@@ -8,6 +8,13 @@ import { fileURLToPath } from "node:url";
 
 const pageDirectory = fileURLToPath(new URL("./page/", import.meta.url));
 const ASSET_LIMIT = 24 * 1024 * 1024;
+const METADATA_ENDPOINTS = {
+  prices: "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json",
+  models: "https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/models.json",
+  vendors: "https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/vendors.json",
+};
+const METADATA_TIMEOUT_MS = 8_000;
+const METADATA_RESPONSE_LIMIT = 8 * 1024 * 1024;
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -26,6 +33,67 @@ const TYPES = {
 
 function fail(message, status = 400) {
   return Object.assign(new Error(message), { status });
+}
+
+function validateMetadata(type, payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.success !== true) {
+    throw fail("上游返回了无效的模型数据。", 502);
+  }
+  if (type === "prices") {
+    if (!payload.data || typeof payload.data !== "object" || Array.isArray(payload.data)
+      || !payload.data.billing_expr || typeof payload.data.billing_expr !== "object" || Array.isArray(payload.data.billing_expr)) {
+      throw fail("价格表结构无效，缺少 billing_expr。", 502);
+    }
+    return;
+  }
+  const key = type === "models" ? "model_name" : "name";
+  if (!Array.isArray(payload.data) || payload.data.some((item) => !item || typeof item !== "object" || typeof item[key] !== "string")) {
+    throw fail(`${type === "models" ? "模型目录" : "供应商目录"}结构无效。`, 502);
+  }
+}
+
+async function fetchMetadata(type) {
+  const url = METADATA_ENDPOINTS[type];
+  const signal = AbortSignal.timeout(METADATA_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch(url, { redirect: "error", signal, headers: { Accept: "application/json" } });
+  } catch (error) {
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") throw fail("模型数据接口请求超时，请稍后重试。", 504);
+    throw fail("无法连接模型数据接口，请检查网络后重试。", 502);
+  }
+  if (!response.ok) throw fail(`模型数据接口返回 HTTP ${response.status}，请稍后重试。`, 502);
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType && !/\bjson\b/i.test(contentType)) throw fail("模型数据接口未返回 JSON。", 502);
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > METADATA_RESPONSE_LIMIT) throw fail("模型数据响应超过大小限制。", 502);
+  const chunks = [];
+  let responseBytes = 0;
+  try {
+    const reader = response.body.getReader();
+    for (;;) {
+      const result = await reader.read();
+      if (result.done) break;
+      responseBytes += result.value.byteLength;
+      if (responseBytes > METADATA_RESPONSE_LIMIT) {
+        await reader.cancel();
+        throw fail("模型数据响应超过大小限制。", 502);
+      }
+      chunks.push(Buffer.from(result.value));
+    }
+  } catch (error) {
+    if (error.status) throw error;
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") throw fail("模型数据接口请求超时，请稍后重试。", 504);
+    throw fail("读取模型数据响应失败，请稍后重试。", 502);
+  }
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.concat(chunks, responseBytes).toString("utf8"));
+  } catch {
+    throw fail("模型数据接口返回了无效 JSON。", 502);
+  }
+  validateMetadata(type, payload);
+  return payload;
 }
 
 async function readBody(request, limit = ASSET_LIMIT) {
@@ -86,13 +154,15 @@ function bridgeAddress(value) {
   }
 }
 
-export async function startReceiptServer({ directory, port = 46137, downloads = path.join(homedir(), "Downloads") }) {
+export async function startReceiptServer({ directory, port = 46137, downloads = path.join(homedir(), "Downloads"), metadataFetcher = fetchMetadata }) {
   port = Number(port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw fail("无效的本地服务端口。");
   const dataDirectory = path.join(directory, "magpie-plugin-receipt");
   await mkdir(dataDirectory, { recursive: true });
   const session = randomBytes(32).toString("hex");
   const clients = new Set();
+  const metadataCache = new Map();
+  const metadataPending = new Map();
   let updateTimer;
   let watcher;
 
@@ -135,6 +205,28 @@ export async function startReceiptServer({ directory, port = 46137, downloads = 
           response.write("event: ready\ndata: {}\n\n");
           clients.add(response);
           response.on("close", () => clients.delete(response));
+          return;
+        }
+        const metadataType = /^\/api\/metadata\/(prices|models|vendors)$/.exec(url.pathname)?.[1];
+        if (metadataType && request.method === "GET") {
+          const forceRefresh = url.searchParams.get("refresh") === "1";
+          const cached = metadataCache.get(metadataType);
+          if (cached && !forceRefresh) {
+            json(cached.payload);
+            return;
+          }
+          let pending = metadataPending.get(metadataType);
+          if (!pending || forceRefresh) {
+            pending = metadataFetcher(metadataType).then((payload) => {
+              validateMetadata(metadataType, payload);
+              metadataCache.set(metadataType, { payload });
+              return payload;
+            }).finally(() => {
+              if (metadataPending.get(metadataType) === pending) metadataPending.delete(metadataType);
+            });
+            metadataPending.set(metadataType, pending);
+          }
+          json(await pending);
           return;
         }
         if (["/api/fonts", "/api/backgrounds"].includes(url.pathname) && request.method === "POST") {
@@ -180,7 +272,7 @@ export async function startReceiptServer({ directory, port = 46137, downloads = 
           `style-src 'self' ${localOrigin} 'unsafe-inline'`,
           `font-src 'self' ${localOrigin} data:`,
           `img-src 'self' ${localOrigin} data: blob:`,
-          `connect-src 'self' ${localOrigin}`,
+          `connect-src 'self' ${localOrigin} https:`,
           "base-uri 'none'",
           "form-action 'none'",
           "object-src 'none'",
@@ -199,7 +291,8 @@ export async function startReceiptServer({ directory, port = 46137, downloads = 
       if (!type || file.endsWith(".html")) throw fail("文件不存在。", 404);
       const contents = await readFile(file);
       if (asset) response.setHeader("Access-Control-Allow-Origin", "*");
-      response.writeHead(200, { "Content-Type": type, "Cache-Control": "public, max-age=3600" });
+      const cacheControl = ["app.js", "style.css"].includes(path.basename(file)) ? "no-store" : "public, max-age=3600";
+      response.writeHead(200, { "Content-Type": type, "Cache-Control": cacheControl });
       response.end(request.method === "HEAD" ? undefined : contents);
     } catch (error) {
       if (!response.headersSent) json({ error: error.code === "ENOENT" ? "文件不存在。" : error.message }, error.status || (error.code === "ENOENT" ? 404 : 500));

@@ -530,9 +530,52 @@ export function normalizeModelCatalog(payload) {
 }
 
 export function findCatalogModel(catalog, modelId) {
-  const key = String(modelId || "").trim().toLowerCase();
+  const source = String(modelId || "").trim();
+  const key = source.toLowerCase();
   if (!key) return null;
-  return records(catalog).find((item) => String(item.id || item.model_name || "").trim().toLowerCase() === key) || null;
+  const models = records(catalog);
+  const exact = models.find((item) => String(item.id || item.model_name || "").trim() === source);
+  if (exact) return exact;
+  const matches = models.filter((item) => String(item.id || item.model_name || "").trim().toLowerCase() === key);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+export function resolvePriceModel(name, modelIds = [], priceConfig = null, modelCatalog = []) {
+  const config = priceConfig?.data || priceConfig || {};
+  const expressions = config.billing_expr && typeof config.billing_expr === "object" ? config.billing_expr : {};
+  const keys = Object.keys(expressions);
+  const candidates = [name, ...(Array.isArray(modelIds) ? modelIds : [])]
+    .map((candidate) => String(candidate || "").trim())
+    .filter(Boolean);
+  const groupName = String(name || "").trim();
+  if (Object.hasOwn(expressions, groupName)) return groupName;
+
+  const normalized = (value) => String(value || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  const foldedKeys = (candidate) => keys.filter((key) => normalized(key) === normalized(candidate));
+  const group = normalized(groupName);
+  const models = records(modelCatalog);
+  const matchingVendors = [...new Set(models
+    .filter((item) => normalized(item.vendor) === group)
+    .map((item) => item.vendor))];
+  if (group && matchingVendors.length === 1) {
+    const vendor = matchingVendors[0];
+    const vendorModels = models.filter((item) => item.vendor === vendor && Object.hasOwn(expressions, item.id));
+    const canonicalFlash = vendorModels.find((item) => normalized(item.id) === `${group}flash`);
+    if (canonicalFlash) return canonicalFlash.id;
+    const unambiguous = vendorModels.filter((item) => !item.tags?.some((tag) => /已弃用|deprecated/i.test(tag)));
+    if (unambiguous.length === 1) return unambiguous[0].id;
+  }
+
+  for (const candidate of candidates.slice(1)) {
+    if (Object.hasOwn(expressions, candidate)) return candidate;
+  }
+  const normalizedNameMatches = foldedKeys(groupName);
+  if (normalizedNameMatches.length === 1) return normalizedNameMatches[0];
+  for (const candidate of candidates.slice(1)) {
+    const matches = foldedKeys(candidate);
+    if (matches.length === 1) return matches[0];
+  }
+  return "";
 }
 
 function resolveModelMapping(modelName, mappings) {
