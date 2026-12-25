@@ -59,7 +59,7 @@ export default function ModelConfig({
         h(TextField, { className: "model-price-url", name: "price-config-url", type: "url" },
           h(Label, null, "价格接口"),
           h(Input, { value: priceUrl, onChange: (event) => onUpdatePriceUrl(event.target.value), placeholder: "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json" }),
-          h(Description, null, priceStatus)),
+          h("p", { className: "model-source-status" }, priceStatus)),
         h(Button, { className: "model-reload", isDisabled: loadingPrice, onPress: onReloadPrice, variant: "secondary" }, loadingPrice ? "正在读取…" : "重新读取价格"))),
     h(Card, { className: "model-config__editor" },
       h(Card.Header, null,

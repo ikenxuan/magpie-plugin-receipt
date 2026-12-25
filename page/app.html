@@ -14,7 +14,7 @@
 <body>
   <script src="_magpie/bridge.js"></script>
   <header class="app-header">
-    <a class="identity" href="#receipt" aria-label="Magpie 费用小票首页">
+    <a class="identity" href="#receipt-preview" aria-label="查看费用小票预览">
       <img src="icon.svg" alt="" width="32" height="32">
       <span class="identity-copy">
         <small>MAGPIE GATEWAY</small>
@@ -63,28 +63,7 @@
       </details>
     </section>
 
-    <section class="receipt-column" aria-label="费用小票预览">
-      <div class="preview-meta">
-        <span>实时票面</span>
-        <span>720 px 基准 · 等比缩放</span>
-      </div>
-      <div id="receipt-frame" class="receipt-frame">
-        <article id="receipt" class="receipt" aria-label="Gateway 用量小票" aria-busy="true">
-          <header class="receipt-heading">
-            <div class="shop-row"><span class="brand-name" id="receipt-brand">MAGPIE GATEWAY</span></div>
-            <div class="receipt-title-row"><h2 id="receipt-title-text">今日账单</h2></div>
-            <div class="receipt-period"><span>账单周期</span><span id="receipt-period-text">读取中</span></div>
-          </header>
-          <div class="receipt-sections" id="receipt-sections"><div class="empty-state"><span class="loading-mark" aria-hidden="true"></span><p>正在读取网关账单</p><small>正在从 Magpie 用量记录更新统计</small></div></div>
-          <footer class="receipt-foot">
-            <div class="unpriced-note" id="unpriced-note" hidden>部分调用缺少价格记录，已从已知费用中单独统计。</div>
-            <div class="status-block" id="load-state" role="status" aria-live="polite" hidden></div>
-          </footer>
-        </article>
-      </div>
-    </section>
-
-    <aside class="controls" aria-label="小票导出和自定义选项">
+    <aside class="controls" id="editor" aria-label="小票导出和自定义选项">
       <div class="settings-shell">
         <div class="settings-tabs" role="tablist" aria-label="设置分类">
           <button class="settings-tab" id="tab-export" type="button" role="tab" aria-selected="true" aria-controls="panel-export" data-settings-tab="export">
@@ -106,6 +85,10 @@
           <button class="settings-tab" id="tab-modules" type="button" role="tab" aria-selected="false" aria-controls="panel-modules" data-settings-tab="modules" tabindex="-1">
             <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><rect x="3.5" y="3.5" width="5.2" height="5.2" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="11.3" y="3.5" width="5.2" height="5.2" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="3.5" y="11.3" width="5.2" height="5.2" rx="1.2" stroke="currentColor" stroke-width="1.4"/><path d="M13.9 11.3v5.2M11.3 13.9h5.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
             <span>模块</span>
+          </button>
+          <button class="settings-tab" id="tab-models" type="button" role="tab" aria-selected="false" aria-controls="panel-models" data-settings-tab="models" tabindex="-1">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="m10 2 7 4v8l-7 4-7-4V6l7-4Zm0 16v-8m-7-4 7 4 7-4M6.5 4l7 4"/></svg>
+            <span>模型</span>
           </button>
         </div>
 
@@ -213,10 +196,9 @@
 
           <section class="settings-panel" id="panel-modules" role="tabpanel" aria-labelledby="tab-modules" hidden>
             <div class="panel-heading">
-              <h2>模块热插拔</h2>
-              <p>从组件库添加模块，拖动图层调整票面顺序，也可以即时改名或移除。</p>
+              <h2>票面模块</h2>
+              <p>拖动调整顺序，点击标题改名。归并模型和设置价格请切换到「模型」。</p>
             </div>
-            <div id="model-config-root" aria-live="polite"></div>
             <div class="panel-subheading">
               <h3>票面图层</h3>
               <span id="enabled-module-count">0 个模块</span>
@@ -234,11 +216,36 @@
             </div>
             <ul class="module-library" id="module-library" aria-label="可添加模块"></ul>
           </section>
+          <section class="settings-panel" id="panel-models" role="tabpanel" aria-labelledby="tab-models" hidden>
+            <div id="model-config-root"></div>
+          </section>
         </div>
       </div>
       <p class="settings-status" id="settings-status" role="status" aria-live="polite"></p>
-      <p class="sidebar-footnote">网关调用变化时通过 SSE 即时刷新，并以 30 秒轮询兜底。</p>
+      <a class="workspace-jump" href="#receipt-preview">查看小票预览 ↓</a>
     </aside>
+
+    <section class="receipt-column" id="receipt-preview" aria-label="费用小票预览">
+      <div class="preview-meta">
+        <h2>实时预览</h2>
+        <span>720 px · 等比缩放</span>
+        <a class="workspace-jump" href="#editor">返回设置 ↑</a>
+      </div>
+      <div id="receipt-frame" class="receipt-frame">
+        <article id="receipt" class="receipt" aria-label="Gateway 用量小票" aria-busy="true">
+          <header class="receipt-heading">
+            <div class="shop-row"><span class="brand-name" id="receipt-brand">MAGPIE GATEWAY</span></div>
+            <div class="receipt-title-row"><h2 id="receipt-title-text">今日账单</h2></div>
+            <div class="receipt-period"><span>账单周期</span><span id="receipt-period-text">读取中</span></div>
+          </header>
+          <div class="receipt-sections" id="receipt-sections"><div class="empty-state"><span class="loading-mark" aria-hidden="true"></span><p>正在读取网关账单</p><small>正在从 Magpie 用量记录更新统计</small></div></div>
+          <footer class="receipt-foot">
+            <div class="unpriced-note" id="unpriced-note" hidden>部分调用缺少价格记录，已从已知费用中单独统计。</div>
+            <div class="status-block" id="load-state" role="status" aria-live="polite" hidden></div>
+          </footer>
+        </article>
+      </div>
+    </section>
   </main>
   <script src="app.js"></script>
 </body>

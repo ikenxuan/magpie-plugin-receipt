@@ -653,7 +653,8 @@ function updateModelMappingList() {
     .sort((first, second) => first.localeCompare(second, "zh-CN"))
     .map((id) => {
       const item = findCatalogModel(state.officialModelCatalog, id);
-      return { id, label: item?.vendor ? `${item.vendor} · ${id}` : id };
+      const details = item?.description ? ` · ${item.description}` : "";
+      return { id, label: `${item?.vendor ? `${item.vendor} · ` : ""}${id}${details}` };
     });
   const summary = state.summary;
   const mappings = state.options.modelMappings.map((mapping) => {
