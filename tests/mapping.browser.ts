@@ -209,14 +209,29 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     assert.ok(bars[index - 1].right <= bars[index].left + 1,
       `rendered trend bars overlap in slots ${index - 1} and ${index}`);
   }
-  const modelRows = await page.locator(".module-models .receipt-line").evaluateAll((nodes) => nodes.map((node) => {
-    const label = node.querySelector(".receipt-line-label")?.getBoundingClientRect();
-    const value = node.querySelector(".receipt-line-value")?.getBoundingClientRect();
-    return label && value ? { labelRight: label.right, valueLeft: value.left } : null;
-  }));
-  assert.ok(modelRows.length > 0, "model table should render rows");
-  for (const row of modelRows) {
-    assert.ok(row && row.labelRight <= row.valueLeft + 1, "model ID and amount columns should not overlap");
+  await page.evaluate(() => {
+    const options = JSON.parse(sessionStorage.getItem("options") || "{}");
+    options.modules = options.modules.map((module: { id: string; enabled: boolean }) => (
+      module.id === "agents" ? { ...module, enabled: true } : module
+    ));
+    sessionStorage.setItem("options", JSON.stringify(options));
+  });
+  await page.reload();
+  await page.locator(".module-agents .receipt-line").first().waitFor();
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    for (const selector of [".module-models .receipt-line", ".module-agents .receipt-line"]) {
+      const rows = await page.locator(selector).evaluateAll((nodes) => nodes.map((node) => {
+        const label = node.querySelector(".receipt-line-label")?.getBoundingClientRect();
+        const value = node.querySelector(".receipt-line-value")?.getBoundingClientRect();
+        return label && value ? { labelRight: label.right, valueLeft: value.left } : null;
+      }));
+      assert.ok(rows.length > 0, `${selector} should render rows at ${width}px`);
+      for (const row of rows) {
+        assert.ok(row && row.labelRight <= row.valueLeft + 1,
+          `${selector} label and amount columns should not overlap at ${width}px`);
+      }
+    }
   }
   const totalTokenLine = await page.locator(".module-tokens .receipt-line.strong .receipt-line-value").evaluate((node) => {
     const styles = getComputedStyle(node);
@@ -234,6 +249,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     }));
     sessionStorage.setItem("options", JSON.stringify(options));
   });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.reload();
   await page.getByRole("tab", { name: "模型" }).click();
   await page.locator(".model-rule-card").nth(23).waitFor();
