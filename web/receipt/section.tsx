@@ -58,26 +58,34 @@ export default function ReceiptSection({
           : "用量统计 · USD";
       return (
         <Section module={module} meta={total.rate ? "CNY" : "USD"}>
-          <TotalCost total={total} />
-          <div
-            className="cost-caption my-5 flex flex-wrap justify-between gap-x-4 gap-y-2 text-[22px] text-(--receipt-muted) [font-family:var(--receipt-font-body)]"
-            style={{ ...moduleLayoutStyle(module, "flex"), ...moduleTextStyle(module) }}
-          >
-            <span>{count(summary.calls)} 次网关调用</span>
-            <span>{rateNote}</span>
-          </div>
-          <div className="receipt-line-list grid gap-3 text-[26px]" style={moduleListStyle(module)}>
-            {summary.calls > 0 && (
-              <Line
-                module={module}
-                label="平均每次调用"
-                value={money(summary.cost / summary.calls)}
-              />
-            )}
-            {summary.unpriced > 0 && (
-              <Line module={module} label="未计价调用" value={count(summary.unpriced)} />
-            )}
-          </div>
+          <TotalCost total={total} module={module} />
+          {module.appearance?.showCostContext !== false && (
+            <div
+              className="cost-caption my-5 flex min-w-0 flex-wrap justify-between gap-x-4 gap-y-2 text-[22px] text-(--receipt-muted) [font-family:var(--receipt-font-body)]"
+              style={{ ...moduleLayoutStyle(module, "flex"), ...moduleTextStyle(module) }}
+            >
+              <span>{count(summary.calls)} 次网关调用</span>
+              <span>{rateNote}</span>
+            </div>
+          )}
+          {((module.appearance?.showAverage !== false && summary.calls > 0) ||
+            (module.appearance?.showUnpriced !== false && summary.unpriced > 0)) && (
+            <div
+              className="receipt-line-list grid gap-3 text-[26px]"
+              style={moduleListStyle(module)}
+            >
+              {summary.calls > 0 && module.appearance?.showAverage !== false && (
+                <Line
+                  module={module}
+                  label="平均每次调用"
+                  value={money(summary.cost / summary.calls)}
+                />
+              )}
+              {summary.unpriced > 0 && module.appearance?.showUnpriced !== false && (
+                <Line module={module} label="未计价调用" value={count(summary.unpriced)} />
+              )}
+            </div>
+          )}
         </Section>
       );
     }
@@ -90,12 +98,15 @@ export default function ReceiptSection({
         {
           label: "输出",
           amount: summary.output,
-          hint: summary.reasoning > 0 ? `推理 ${tokens(summary.reasoning)}` : "",
+          hint:
+            module.appearance?.showReasoning !== false && summary.reasoning > 0
+              ? `推理 ${tokens(summary.reasoning)}`
+              : "",
         },
         {
           label: "缓存读取",
           amount: summary.cacheRead,
-          valueSuffix: hitRate && (
+          valueSuffix: hitRate && module.appearance?.showCacheHitRate !== false && (
             <span className="cache-hit-rate text-[.82em] text-(--receipt-muted)">
               （
               <CheckCircleIcon
@@ -122,18 +133,20 @@ export default function ReceiptSection({
           <CallSummary summary={summary} module={module} />
         </Section>
       );
-    case "cache":
-      return rows("CACHE TOKENS", [
+    case "cache": {
+      const lines = [
         ...(summary.cacheRead > 0
           ? [{ label: "缓存读取", value: tokens(summary.cacheRead), strong: true }]
           : []),
         ...(summary.cacheWrite > 0
           ? [{ label: "缓存写入", value: tokens(summary.cacheWrite) }]
           : []),
-        ...(summary.cacheUnknown > 0
+        ...(module.appearance?.showCacheUnknown !== false && summary.cacheUnknown > 0
           ? [{ label: "缓存状态未知", value: count(summary.cacheUnknown) }]
           : []),
-      ]);
+      ];
+      return lines.length ? rows("CACHE TOKENS", lines) : null;
+    }
     case "models":
       return <ApplicationBreakdown module={module} options={options} summary={summary} />;
     case "providers":
@@ -146,6 +159,7 @@ export default function ReceiptSection({
             points={aggregateTrend(summary.days, summary.from, summary.date)}
             label="费用趋势"
             formatMoney={money}
+            showCaption={module.appearance?.showTrendCaption !== false}
           />
         </Section>
       );
@@ -183,7 +197,7 @@ export default function ReceiptSection({
               {moduleDisplayTitle(module)}
             </span>
           )}
-          {moduleSecondaryText(module) && (
+          {module.appearance?.showFooterSecondary !== false && moduleSecondaryText(module) && (
             <span
               className="footer-secondary min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]"
               style={moduleTextStyle(module)}

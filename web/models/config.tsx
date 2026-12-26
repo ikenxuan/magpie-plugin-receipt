@@ -9,7 +9,6 @@ import {
   Input,
   Label,
   Link,
-  Popover,
   Spinner,
   Tag,
   TagGroup,
@@ -18,7 +17,6 @@ import {
 } from "@heroui/react";
 import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
-import { InfoIcon } from "@phosphor-icons/react/dist/csr/Info";
 import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus";
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash";
 import {
@@ -94,42 +92,27 @@ function PriceSourceCard({
               <Tooltip.Content showArrow placement="bottom end">
                 <Tooltip.Arrow />
                 <div className="grid max-w-xs gap-2.5 px-1 py-1.5">
-                  <p className="text-sm font-semibold">悬浮说明 · 刷新会请求 3 个接口</p>
+                  <p className="m-0 text-sm font-semibold">刷新会读取 3 个数据源</p>
                   {sources.map(({ url, title, detail }) => (
-                    <div key={url} className="grid gap-0.5">
-                      <span className="font-medium">{title}</span>
+                    <div key={url} className="grid gap-1 rounded-lg bg-surface-secondary p-2.5">
+                      <Link
+                        className="flex min-w-0 items-center justify-between gap-2 text-sm font-medium"
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <span className="truncate">{title}</span>
+                        <Link.Icon />
+                      </Link>
                       <span className="break-all font-mono text-[11px] leading-4 text-muted">
                         {url}
                       </span>
-                      <p className="text-xs leading-5 text-muted">{detail}</p>
+                      <p className="m-0 text-xs leading-5 text-muted">{detail}</p>
                     </div>
                   ))}
-                  <p className="m-0 text-xs text-muted">点击旁边的信息按钮可打开原始 JSON。</p>
                 </div>
               </Tooltip.Content>
             </Tooltip>
-            <Popover>
-              <Button isIconOnly aria-label="查看数据源链接" variant="tertiary">
-                <InfoIcon aria-hidden="true" weight="fill" />
-              </Button>
-              <Popover.Content isNonModal placement="bottom end">
-                <Popover.Dialog>
-                  <Popover.Arrow />
-                  <div className="grid max-w-xs gap-2.5 px-1 py-1.5">
-                    <p className="text-sm font-semibold">BaseLLM 数据源</p>
-                    {sources.map(({ url, title, detail }) => (
-                      <div key={url} className="grid gap-0.5">
-                        <Link href={url} target="_blank" rel="noopener noreferrer">
-                          {title} · {url.split("/").at(-1)}
-                          <Link.Icon />
-                        </Link>
-                        <p className="text-xs leading-5 text-muted">{detail}</p>
-                      </div>
-                    ))}
-                  </div>
-                </Popover.Dialog>
-              </Popover.Content>
-            </Popover>
           </div>
         </div>
       </Card.Header>

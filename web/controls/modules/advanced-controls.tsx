@@ -18,17 +18,13 @@ import {
   type ModuleConfiguration,
   type ReceiptModule,
 } from "../../domain/modules.ts";
+import { getModuleDiyStrategy, type ModuleDiyToggle } from "../../domain/module-diy.ts";
 
-const layouts = [
-  { id: "inherit", label: "跟随主题", description: "保留当前主题的模块排版" },
-  { id: "rows", label: "左右分栏", description: "标题、标签与数值并排显示" },
-  { id: "stacked", label: "上下排列", description: "标题与说明、标签与数值分行显示" },
-];
 const alignments = [
-  { id: "inherit", label: "跟随主题", description: "保留主题默认的对齐方式" },
-  { id: "left", label: "左对齐", description: "文字与模块内容靠左排列" },
-  { id: "center", label: "居中", description: "文字与模块内容居中排列" },
-  { id: "right", label: "右对齐", description: "文字与模块内容靠右排列" },
+  { id: "inherit", label: "跟随主题", description: "保留主题默认的对齐方式。" },
+  { id: "left", label: "左对齐", description: "将有效内容靠左排列。" },
+  { id: "center", label: "居中", description: "将有效内容放在模块中央。" },
+  { id: "right", label: "右对齐", description: "将有效内容靠右排列。" },
 ];
 const weights = [
   { id: "inherit", label: "跟随主题" },
@@ -55,6 +51,12 @@ export default function ModuleAdvancedControls({
   const changeAppearance = (patch: ModuleAppearance) =>
     onChange({ appearance: { ...appearance, ...patch } });
   const title = moduleDisplayTitle(module);
+  const strategy = getModuleDiyStrategy(module.id);
+  const layoutItems = [
+    { id: "inherit", label: "跟随主题", description: "保留当前主题的排版方式。" },
+    ...strategy.layouts,
+  ];
+  const toggleValue = (field: ModuleDiyToggle) => appearance[field] !== false;
   const showTitleLabel =
     module.id === "footer"
       ? "显示主文案"
@@ -129,22 +131,44 @@ export default function ModuleAdvancedControls({
                   {showTitleLabel}
                 </Switch.Content>
               </Switch>
+              {strategy.toggles.map(({ field, label, description }) => (
+                <div className="grid min-w-0 gap-1" key={field}>
+                  <Switch
+                    isSelected={toggleValue(field)}
+                    onChange={(show) => changeAppearance({ [field]: show })}
+                  >
+                    <Switch.Content>
+                      <Switch.Control>
+                        <Switch.Thumb />
+                      </Switch.Control>
+                      {label}
+                    </Switch.Content>
+                  </Switch>
+                  <Description>{description}</Description>
+                </div>
+              ))}
               <div className="grid min-w-0 grid-cols-1 gap-3 @sm:grid-cols-2">
                 {[
+                  ...(strategy.layouts.length
+                    ? [
+                        {
+                          label: strategy.layoutLabel,
+                          value: appearance.layout ?? "inherit",
+                          items: layoutItems,
+                          description: "根据模块内容选择并排或分行布局。",
+                          change: (value: string) =>
+                            changeAppearance({
+                              layout: layoutItems.find(({ id }) => id === value)
+                                ?.id as ModuleAppearance["layout"],
+                            }),
+                        },
+                      ]
+                    : []),
                   {
-                    label: "模块布局",
-                    value: appearance.layout ?? "inherit",
-                    items: layouts,
-                    change: (value: string) =>
-                      changeAppearance({
-                        layout: layouts.find(({ id }) => id === value)
-                          ?.id as ModuleAppearance["layout"],
-                      }),
-                  },
-                  {
-                    label: "对齐方式",
+                    label: strategy.alignmentLabel,
                     value: appearance.alignment ?? "inherit",
                     items: alignments,
+                    description: strategy.alignmentDescription,
                     change: (value: string) =>
                       changeAppearance({
                         alignment: alignments.find(({ id }) => id === value)
@@ -178,6 +202,7 @@ export default function ModuleAdvancedControls({
                         ))}
                       </ListBox>
                     </Select.Popover>
+                    <Description>{choice.description}</Description>
                   </Select>
                 ))}
                 {[

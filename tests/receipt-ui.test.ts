@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DEFAULT_OPTIONS, summarizeUsage } from "../web/domain/core.ts";
+import { DEFAULT_OPTIONS, RECEIPT_THEMES, summarizeUsage } from "../web/domain/core.ts";
 import { resolveModules } from "../web/domain/modules.ts";
 import Receipt from "../web/receipt/receipt.tsx";
 
@@ -245,8 +245,105 @@ test("module title visibility and alignment override the inherited receipt layou
   assert.match(markup, /receipt-line-list[^>]*row-gap:12px/);
   assert.match(
     markup,
-    /receipt-line grid[^>]*grid-template-columns:minmax\(0, 1fr\)[^>]*justify-items:end[^>]*text-align:right[^>]*font-size:24px[^>]*font-weight:500/,
+    /receipt-line grid[^>]*grid-template-columns:minmax\(0, 1fr\)[^>]*justify-items:stretch[^>]*text-align:right[^>]*font-size:24px[^>]*font-weight:500/,
   );
+});
+
+test("main amount alignment fills the receipt width in every preset layout", () => {
+  for (const theme of RECEIPT_THEMES) {
+    const modules = DEFAULT_OPTIONS.modules.map((module) => ({
+      ...module,
+      enabled: module.id === "cost",
+      appearance: module.id === "cost" ? { alignment: "center" as const } : module.appearance,
+    }));
+    const markup = renderToStaticMarkup(
+      createElement(Receipt, {
+        options: { ...DEFAULT_OPTIONS, layout: theme.layout, themeId: theme.id, modules },
+        summary: summarizeUsage({ calls: 1234, cost: 12.34 }),
+        selection: { period: "all" },
+      }),
+    );
+    assert.match(
+      markup,
+      /class="total-cost [^"]*" style="width:100%;justify-content:center"/,
+      `${theme.id} should center the main amount across the full receipt width`,
+    );
+  }
+});
+
+test("module-specific DIY switches control only their matching receipt content", () => {
+  const modules = DEFAULT_OPTIONS.modules.map((module) => ({
+    ...module,
+    enabled: [
+      "cost",
+      "tokens",
+      "cache",
+      "models",
+      "providers",
+      "trend",
+      "barcode",
+      "footer",
+    ].includes(module.id),
+    appearance: {
+      ...module.appearance,
+      ...(module.id === "cost" && {
+        showCostContext: false,
+        showAverage: false,
+        showUnpriced: false,
+      }),
+      ...(module.id === "tokens" && { showReasoning: false, showCacheHitRate: false }),
+      ...(module.id === "cache" && { showCacheUnknown: false }),
+      ...(["models", "providers"].includes(module.id) && {
+        showBreakdownUsage: false,
+        showBreakdownAmount: false,
+      }),
+      ...(module.id === "trend" && { showTrendCaption: false }),
+      ...(module.id === "barcode" && { showBarcodeValue: false }),
+      ...(module.id === "footer" && { showFooterSecondary: false }),
+    },
+  }));
+  const markup = renderToStaticMarkup(
+    createElement(Receipt, {
+      options: { ...DEFAULT_OPTIONS, modules },
+      summary: summarizeUsage({
+        calls: 5,
+        errors: 1,
+        cost: 1.25,
+        unpriced: 2,
+        input: 100,
+        output: 50,
+        reasoning: 20,
+        cacheRead: 25,
+        cacheWrite: 5,
+        cacheUnknown: 3,
+        days: [{ date: "2026-12-27", cost: 1.25, calls: 5, tokens: 180 }],
+        agents: [
+          {
+            name: "Agent with usage",
+            cost: 1.25,
+            calls: 5,
+            input: 100,
+            output: 50,
+            models: [{ model: "model-with-usage", cost: 1.25, calls: 5, input: 100 }],
+          },
+        ],
+        providers: [{ name: "Provider with usage", cost: 1.25, calls: 5, input: 100 }],
+      }),
+      selection: { period: "all" },
+    }),
+  );
+  assert.doesNotMatch(markup, /次网关调用|平均每次调用|未计价调用/);
+  assert.doesNotMatch(markup, /推理 20|缓存命中率|状态未知/);
+  assert.match(markup, /model-with-usage|Provider with usage/);
+  assert.doesNotMatch(markup, /5 次 · 100/);
+  const modelSection =
+    markup.match(/<section data-receipt-module="models"[\s\S]*?<\/section>/)?.[0] ?? "";
+  const providerSection =
+    markup.match(/<section data-receipt-module="providers"[\s\S]*?<\/section>/)?.[0] ?? "";
+  assert.doesNotMatch(modelSection, /data-fit-number/);
+  assert.doesNotMatch(providerSection, /data-fit-number/);
+  assert.doesNotMatch(markup, /trend-caption|barcode-caption|THANK YOU/);
+  assert.match(markup, /class="total-cost/);
 });
 
 test("optional insights preserve saved modules and render only reported usage", () => {

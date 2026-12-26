@@ -1,6 +1,7 @@
 import type { UsageSelection } from "./period.ts";
 import { asRecord, records, text, type UnknownRecord } from "./records.ts";
 import type { UsageSummary } from "./usage.ts";
+import { getModuleDiyStrategy } from "./module-diy.ts";
 
 export type ModuleFormat = "text" | "number" | "tokens" | "money";
 export type ModuleLayout = "inherit" | "rows" | "stacked";
@@ -10,6 +11,17 @@ export type ModuleAppearance = {
   layout?: ModuleLayout;
   alignment?: ModuleAlignment;
   showTitle?: boolean;
+  showCostContext?: boolean;
+  showAverage?: boolean;
+  showUnpriced?: boolean;
+  showReasoning?: boolean;
+  showCacheHitRate?: boolean;
+  showCacheUnknown?: boolean;
+  showBreakdownUsage?: boolean;
+  showBreakdownAmount?: boolean;
+  showTrendCaption?: boolean;
+  showBarcodeValue?: boolean;
+  showFooterSecondary?: boolean;
   titleSize?: number;
   titleWeight?: ModuleFontWeight;
   contentSize?: number;
@@ -92,9 +104,12 @@ function boundedNumber(
     : undefined;
 }
 
-export function normalizeModuleAppearance(value: unknown): ModuleAppearance {
+export function normalizeModuleAppearance(value: unknown, moduleId?: string): ModuleAppearance {
   const source = asRecord(value);
   const appearance: ModuleAppearance = {};
+  const moduleToggles = new Set(
+    moduleId ? getModuleDiyStrategy(moduleId).toggles.map(({ field }) => field) : [],
+  );
   if (source.layout === "inherit" || source.layout === "rows" || source.layout === "stacked")
     appearance.layout = source.layout;
   if (
@@ -105,6 +120,21 @@ export function normalizeModuleAppearance(value: unknown): ModuleAppearance {
   )
     appearance.alignment = source.alignment;
   if (typeof source.showTitle === "boolean") appearance.showTitle = source.showTitle;
+  for (const key of [
+    "showCostContext",
+    "showAverage",
+    "showUnpriced",
+    "showReasoning",
+    "showCacheHitRate",
+    "showCacheUnknown",
+    "showBreakdownUsage",
+    "showBreakdownAmount",
+    "showTrendCaption",
+    "showBarcodeValue",
+    "showFooterSecondary",
+  ] as const) {
+    if (moduleToggles.has(key) && typeof source[key] === "boolean") appearance[key] = source[key];
+  }
   for (const key of ["titleSize", "contentSize", "spacing"] as const) {
     const number = boundedNumber(source[key], MODULE_LIMITS[key]);
     if (number !== undefined) appearance[key] = number;
@@ -151,7 +181,7 @@ export function normalizeModuleConfiguration(module: ReceiptModule, saved: unkno
     title = defaultModuleTitle(module);
   if (module.id === "trend" && title === "每日趋势") title = "趋势统计";
   const normalized = { ...resetModuleConfiguration(module), title };
-  const appearance = normalizeModuleAppearance(source.appearance);
+  const appearance = normalizeModuleAppearance(source.appearance, module.id);
   if (Object.keys(appearance).length) normalized.appearance = appearance;
   if (module.id === "note" && typeof source.noteText === "string")
     normalized.noteText = source.noteText.slice(0, MODULE_LIMITS.noteText);

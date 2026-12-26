@@ -1332,6 +1332,112 @@ test("standalone Web app renders examples, imports usage and persists settings",
     );
   }
 
+  await page.locator('[data-settings-tab="modules"]').click();
+  const costModule = page.locator('[data-module-id="cost"]');
+  await costModule.getByRole("button", { name: "高级 DIY" }).click();
+  const costAlignment = costModule
+    .locator('[data-slot="select"]')
+    .filter({ hasText: "金额与摘要对齐" })
+    .locator('[data-slot="select-trigger"]');
+  await costAlignment.click();
+  await page.getByRole("option", { name: /居中/ }).click();
+  await page.waitForFunction(() => {
+    const settings = JSON.parse(localStorage.getItem("receipt-options") || "{}");
+    return (
+      settings.modules?.find((module: { id: string }) => module.id === "cost")?.appearance
+        ?.alignment === "center"
+    );
+  });
+  const stressSettings = await page.evaluate(() => {
+    const settings = JSON.parse(localStorage.getItem("receipt-options") || "{}");
+    return {
+      ...settings,
+      modules: settings.modules.map((module: { id: string; appearance?: object }) => ({
+        ...module,
+        enabled: true,
+        title: "长模块名称主题兼容与布局边界检查",
+        appearance: {
+          ...module.appearance,
+          ...(!["note", "trend"].includes(module.id) && { layout: "stacked" }),
+          alignment: "center",
+          titleSize: 48,
+          titleWeight: 700,
+          contentSize: 40,
+          contentWeight: 700,
+          spacing: 48,
+        },
+      })),
+    };
+  });
+  await page.evaluate((settings) => {
+    localStorage.setItem("receipt-options", JSON.stringify(settings));
+  }, stressSettings);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForFunction(
+    () => document.querySelector("#receipt")?.getAttribute("aria-busy") === "false",
+  );
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const amountLayouts = await page.evaluate(
+    (layouts) => {
+      const receipt = document.querySelector<HTMLElement>("#receipt")!;
+      const amount = receipt.querySelector<HTMLElement>(".module-cost .total-cost")!;
+      const originalLayout = receipt.dataset.receiptLayout;
+      const results = layouts.map((layout) => {
+        receipt.dataset.receiptLayout = layout;
+        const bounds = amount.getBoundingClientRect();
+        const children = [...amount.children].map((child) => child.getBoundingClientRect());
+        const contentLeft = children[0]?.left ?? bounds.left;
+        const contentRight = children.at(-1)?.right ?? bounds.right;
+        return {
+          layout,
+          centered:
+            Math.abs((contentLeft + contentRight) / 2 - (bounds.left + bounds.right) / 2) <= 2,
+          withinReceipt:
+            bounds.left >= receipt.getBoundingClientRect().left - 1 &&
+            bounds.right <= receipt.getBoundingClientRect().right + 1,
+          justifyContent: getComputedStyle(amount).justifyContent,
+        };
+      });
+      receipt.dataset.receiptLayout = originalLayout;
+      return results;
+    },
+    RECEIPT_THEMES.map(({ layout }) => layout),
+  );
+  for (const result of amountLayouts) {
+    assert.ok(
+      result.centered && result.withinReceipt && result.justifyContent === "center",
+      `centered cost should fit ${result.layout}: ${JSON.stringify(result)}`,
+    );
+  }
+  const moduleLayoutBounds = await page.evaluate(
+    (layouts) => {
+      const receipt = document.querySelector<HTMLElement>("#receipt")!;
+      const modules = [...receipt.querySelectorAll<HTMLElement>("[data-receipt-module]")];
+      const originalLayout = receipt.dataset.receiptLayout;
+      const results = layouts.map((layout) => {
+        receipt.dataset.receiptLayout = layout;
+        const overflowing = modules
+          .filter((module) => module.scrollWidth > module.clientWidth + 2)
+          .map((module) => ({
+            id: module.dataset.receiptModule,
+            scrollWidth: module.scrollWidth,
+            clientWidth: module.clientWidth,
+          }));
+        return { layout, overflowing };
+      });
+      receipt.dataset.receiptLayout = originalLayout;
+      return results;
+    },
+    RECEIPT_THEMES.map(({ layout }) => layout),
+  );
+  for (const result of moduleLayoutBounds) {
+    assert.deepEqual(
+      result.overflowing,
+      [],
+      `customized modules should fit ${result.layout}: ${JSON.stringify(result.overflowing)}`,
+    );
+  }
+
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(
     blockedExternal,

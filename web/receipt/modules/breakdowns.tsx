@@ -81,7 +81,9 @@ function ModelRow({
   options: ReceiptOptions;
   summary: UsageSummary;
 }) {
-  const hint = compactHint(model.calls, model.tokens, options);
+  const showUsage = module.appearance?.showBreakdownUsage !== false;
+  const showAmount = module.appearance?.showBreakdownAmount !== false;
+  const hint = showUsage ? compactHint(model.calls, model.tokens, options) : "";
   return (
     <div
       className="receipt-model-row flex min-w-0 items-center gap-2.5 py-1"
@@ -99,12 +101,15 @@ function ModelRow({
           >
             {model.name}
           </span>
-          <span
-            className="shrink-0 whitespace-nowrap text-right text-[24px] [font-family:var(--receipt-font-values)]"
-            style={moduleTextStyle(module)}
-          >
-            {formatMoney(model.cost, options, summary)}
-          </span>
+          {showAmount && (
+            <span
+              className="min-w-0 whitespace-nowrap text-right text-[24px] [font-family:var(--receipt-font-values)]"
+              style={moduleTextStyle(module)}
+              data-fit-number
+            >
+              {formatMoney(model.cost, options, summary)}
+            </span>
+          )}
         </div>
         {hint && (
           <small className="mt-0.5 block text-[18px] text-(--receipt-muted) [font-family:var(--receipt-font-values)]">
@@ -135,6 +140,8 @@ function ApplicationRow({
     agent.cost,
   );
   const parentHint = compactHint(agent.calls, agent.tokens, options);
+  const showUsage = module.appearance?.showBreakdownUsage !== false;
+  const showAmount = module.appearance?.showBreakdownAmount !== false;
   return (
     <div
       className="receipt-application border-b border-(--receipt-rule) pb-5 last:border-b-0"
@@ -159,21 +166,24 @@ function ApplicationRow({
             >
               {formatAgentName(agent.name, agent.id)}
             </span>
-            <span
-              className="shrink-0 whitespace-nowrap text-right text-[.94em] [font-family:var(--receipt-font-values)]"
-              style={moduleTextStyle(module)}
-            >
-              {formatMoney(agent.cost, options, summary)}
-            </span>
+            {showAmount && (
+              <span
+                className="min-w-0 whitespace-nowrap text-right text-[.94em] [font-family:var(--receipt-font-values)]"
+                style={moduleTextStyle(module)}
+                data-fit-number
+              >
+                {formatMoney(agent.cost, options, summary)}
+              </span>
+            )}
           </div>
-          {parentHint && (
+          {showUsage && parentHint && (
             <small className="mt-1 block text-[20px] font-normal text-(--receipt-muted) [font-family:var(--receipt-font-values)]">
               {parentHint}
             </small>
           )}
         </div>
       </div>
-      {(items.length > 0 || amount) && (
+      {(items.length > 0 || (showAmount && amount)) && (
         <div
           className="ml-8 grid gap-2 border-l-2 border-dotted border-(--receipt-rule) pl-4"
           style={moduleListStyle(module)}
@@ -187,7 +197,12 @@ function ApplicationRow({
               summary={summary}
             />
           ))}
-          <Remainder label="其余模型费用" remaining={remaining} amount={amount} />
+          <Remainder
+            module={module}
+            label="其余模型费用"
+            remaining={remaining}
+            amount={showAmount ? amount : ""}
+          />
         </div>
       )}
     </div>
@@ -205,7 +220,9 @@ function ProviderRow({
   options: ReceiptOptions;
   summary: UsageSummary;
 }) {
-  const hint = compactHint(provider.calls, provider.tokens, options);
+  const showUsage = module.appearance?.showBreakdownUsage !== false;
+  const showAmount = module.appearance?.showBreakdownAmount !== false;
+  const hint = showUsage ? compactHint(provider.calls, provider.tokens, options) : "";
   return (
     <div
       className="receipt-provider-row flex min-w-0 items-center gap-3 border-b border-dotted border-(--receipt-rule) py-2 last:border-b-0"
@@ -229,12 +246,15 @@ function ProviderRow({
           >
             {provider.name}
           </span>
-          <span
-            className="shrink-0 whitespace-nowrap text-right text-[24px] [font-family:var(--receipt-font-values)]"
-            style={moduleTextStyle(module)}
-          >
-            {formatMoney(provider.cost, options, summary)}
-          </span>
+          {showAmount && (
+            <span
+              className="min-w-0 whitespace-nowrap text-right text-[24px] [font-family:var(--receipt-font-values)]"
+              style={moduleTextStyle(module)}
+              data-fit-number
+            >
+              {formatMoney(provider.cost, options, summary)}
+            </span>
+          )}
         </div>
         {hint && (
           <small className="mt-0.5 block text-[18px] text-(--receipt-muted) [font-family:var(--receipt-font-values)]">
@@ -262,6 +282,7 @@ export function ApplicationBreakdown({
     summary.moreAgents,
     summary.cost,
   );
+  const showAmount = module.appearance?.showBreakdownAmount !== false;
   if (!items.length && !amount) return null;
   return (
     <Section
@@ -278,7 +299,12 @@ export function ApplicationBreakdown({
             summary={summary}
           />
         ))}
-        <Remainder label="其余应用费用" remaining={remaining} amount={amount} />
+        <Remainder
+          module={module}
+          label="其余应用费用"
+          remaining={remaining}
+          amount={showAmount ? amount : ""}
+        />
       </div>
     </Section>
   );
@@ -294,6 +320,7 @@ export function ProviderBreakdown({
   summary: UsageSummary;
 }) {
   const { items, remaining, amount } = paidRows(summary.providers, options, summary);
+  const showAmount = module.appearance?.showBreakdownAmount !== false;
   if (!items.length) return null;
   return (
     <Section module={module} meta={`${count(items.length + remaining)} 个供应商`}>
@@ -307,7 +334,12 @@ export function ProviderBreakdown({
             summary={summary}
           />
         ))}
-        <Remainder label="其余供应商费用" remaining={remaining} amount={amount} />
+        <Remainder
+          module={module}
+          label="其余供应商费用"
+          remaining={remaining}
+          amount={showAmount ? amount : ""}
+        />
       </div>
     </Section>
   );

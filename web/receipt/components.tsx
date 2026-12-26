@@ -14,6 +14,7 @@ import {
   moduleLayoutStyle,
   moduleListStyle,
   moduleRootStyle,
+  moduleTotalCostStyle,
   moduleTextStyle,
   moduleTitleStyle,
   moduleTitleVisible,
@@ -83,18 +84,26 @@ export function Remainder({
   label,
   remaining,
   amount,
+  module,
 }: {
   label: string;
   remaining: number;
   amount: string;
+  module: ReceiptModule;
 }) {
   if (!amount) return null;
   return (
-    <div className="flex items-baseline justify-between gap-4 pt-1 text-[22px] text-(--receipt-muted)">
+    <div
+      className="flex min-w-0 items-baseline justify-between gap-4 pt-1 text-[22px] text-(--receipt-muted)"
+      style={{ ...moduleLayoutStyle(module, "flex"), ...moduleTextStyle(module) }}
+    >
       <span>
         {label}（剩余 {count(remaining)} 个）
       </span>
-      <span className="shrink-0 whitespace-nowrap [font-family:var(--receipt-font-values)]">
+      <span
+        className="min-w-0 whitespace-nowrap [font-family:var(--receipt-font-values)]"
+        data-fit-number
+      >
         {amount}
       </span>
     </div>
@@ -179,11 +188,18 @@ export function CallSummary({ summary, module }: { summary: UsageSummary; module
   );
 }
 
-export function TotalCost({ total }: { total: ReturnType<typeof moneyParts> }) {
+export function TotalCost({
+  total,
+  module,
+}: {
+  total: ReturnType<typeof moneyParts>;
+  module: ReceiptModule;
+}) {
   return (
     <div
       data-fit-number
-      className="total-cost flex items-baseline gap-[.06em] text-[120px] leading-[1.1] whitespace-nowrap [font-family:var(--receipt-font-total)] [&>span]:shrink-0"
+      className="total-cost flex min-w-0 items-baseline gap-[.06em] text-[120px] leading-[1.1] whitespace-nowrap [font-family:var(--receipt-font-total)] [&>span]:shrink-0"
+      style={moduleTotalCostStyle(module)}
     >
       <span className="currency-mark text-[.5em] font-medium text-(--receipt-accent)">
         {total.symbol}
@@ -255,13 +271,15 @@ export function Barcode({
             {moduleDisplayTitle(module)}
           </p>
         )}
-        <p
-          id="barcode-caption"
-          className="m-0 min-w-0 text-[22px] tracking-[.12em] [font-family:var(--receipt-font-barcode)] [overflow-wrap:anywhere]"
-          style={moduleTextStyle(module)}
-        >
-          {barcode.encoded}
-        </p>
+        {module.appearance?.showBarcodeValue !== false && (
+          <p
+            id="barcode-caption"
+            className="m-0 min-w-0 text-[22px] tracking-[.12em] [font-family:var(--receipt-font-barcode)] [overflow-wrap:anywhere]"
+            style={moduleTextStyle(module)}
+          >
+            {barcode.encoded}
+          </p>
+        )}
       </div>
     </div>
   );

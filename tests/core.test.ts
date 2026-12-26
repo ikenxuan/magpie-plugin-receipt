@@ -675,6 +675,15 @@ test("module DIY configuration normalizes bounded fields and leaves appearance u
       titleWeight: 700,
     },
   );
+  assert.deepEqual(
+    resolveModules([
+      {
+        id: "cost",
+        appearance: { showCostContext: false, showAverage: false, showCacheHitRate: false },
+      },
+    ]).modules.find(({ id }) => id === "cost")?.appearance,
+    { showCostContext: false, showAverage: false },
+  );
 });
 
 test("module DIY fields are module scoped, resettable, and survive module reorder", () => {

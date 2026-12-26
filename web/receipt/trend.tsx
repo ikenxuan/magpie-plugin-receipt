@@ -14,6 +14,7 @@ export type TrendChartProps = {
   points: TrendBucket[];
   label: string;
   formatMoney: (amount: number) => string;
+  showCaption?: boolean;
 };
 
 const DAY_MS = 86_400_000;
@@ -152,7 +153,13 @@ function trendTicks(points: TrendBucket[], fontSize: number) {
   return ticks;
 }
 
-export default function TrendChart({ points, label, formatMoney, module }: TrendChartProps) {
+export default function TrendChart({
+  points,
+  label,
+  formatMoney,
+  module,
+  showCaption = true,
+}: TrendChartProps) {
   const textStyle = module && moduleTextStyle(module);
   if (!points.length) {
     return (
@@ -251,18 +258,20 @@ export default function TrendChart({ points, label, formatMoney, module }: Trend
           );
         })}
       </svg>
-      <figcaption
-        className="trend-caption mt-1 flex flex-wrap justify-center gap-x-3.5 gap-y-1 text-center text-[16px] text-(--receipt-muted) [font-family:var(--receipt-font-body)] [overflow-wrap:anywhere]"
-        style={{ ...moduleLayoutStyle(module, "flex"), ...textStyle }}
-      >
-        <span
-          className="trend-period font-semibold text-(--receipt-ink) tabular-nums"
-          style={textStyle}
+      {showCaption && (
+        <figcaption
+          className="trend-caption mt-1 flex flex-wrap justify-center gap-x-3.5 gap-y-1 text-center text-[16px] text-(--receipt-muted) [font-family:var(--receipt-font-body)] [overflow-wrap:anywhere]"
+          style={{ ...moduleLayoutStyle(module, "flex"), ...textStyle }}
         >
-          {periodSummary}
-        </span>
-        <span className="trend-caption-hint">悬停柱体查看费用与调用数</span>
-      </figcaption>
+          <span
+            className="trend-period font-semibold text-(--receipt-ink) tabular-nums"
+            style={textStyle}
+          >
+            {periodSummary}
+          </span>
+          <span className="trend-caption-hint">图表数据包含各期费用和调用数</span>
+        </figcaption>
+      )}
     </figure>
   );
 }
