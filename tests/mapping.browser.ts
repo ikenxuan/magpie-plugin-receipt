@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
-import { chromium, type Locator } from "playwright-core";
+import { chromium, type Locator, type Page } from "playwright-core";
 import { startReceiptServer } from "../src/server.ts";
 import { RECEIPT_THEMES } from "../web/domain/core.ts";
 import { magpieBaseStyles } from "./fixtures/magpie-base.ts";
@@ -16,6 +16,12 @@ const upstreamIcon = (shapes: string) => ({
 });
 const opaqueIcon = upstreamIcon(
   '<rect width="32" height="32" fill="red"/><circle cx="16" cy="16" r="10" fill="lime"/>',
+);
+const paleBadgeIcon = upstreamIcon(
+  '<circle cx="16" cy="16" r="15" fill="#faf7ef"/><circle cx="16" cy="16" r="9" fill="none" stroke="#284c95" stroke-width="3"/>',
+);
+const darkBadgeIcon = upstreamIcon(
+  '<rect x="1" y="1" width="30" height="30" rx="7" fill="#202c43"/><path d="M16 7L25 16L16 25L7 16Z" fill="none" stroke="#fff9ee" stroke-width="3"/>',
 );
 const ids = ["deepseek-v4.1-flash", "vendor/deepseek-v4.1-flash-free"];
 const longCatalogId = `deepseek-${"upstream-id-".repeat(16)}flash`;
@@ -186,6 +192,124 @@ async function isolatedPlugin(
   return { browserContext, base, bridge, directory };
 }
 
+async function copiedStampPixels(page: Page) {
+  return page.evaluate(async () => {
+    const blob = (window as typeof window & { copiedPng?: Blob }).copiedPng;
+    const receipt = document.querySelector<HTMLElement>("#receipt");
+    if (!blob || !receipt) return null;
+    const image = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    context.drawImage(image, 0, 0);
+    image.close();
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const bounds = receipt.getBoundingClientRect();
+    const colors = getComputedStyle(receipt);
+    const [ink, paper] = [colors.color, colors.backgroundColor].map((color) =>
+      (color.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number),
+    );
+    const difference = ink.map((channel, index) => channel - paper[index]);
+    const magnitude = difference.reduce((sum, channel) => sum + channel ** 2, 0);
+    const sampler = {
+      pixel(column: number, row: number) {
+        const offset = (row * canvas.width + column) * 4;
+        const color = [pixels[offset], pixels[offset + 1], pixels[offset + 2]];
+        const coverage =
+          color.reduce(
+            (sum, channel, index) => sum + (channel - paper[index]) * difference[index],
+            0,
+          ) / magnitude;
+        const error = Math.max(
+          ...color.map((channel, index) =>
+            Math.abs(
+              channel - paper[index] - Math.max(0, Math.min(1, coverage)) * difference[index],
+            ),
+          ),
+        );
+        return { coverage, error };
+      },
+      point(point: DOMPoint) {
+        return this.pixel(
+          Math.floor(((point.x - bounds.left) * canvas.width) / bounds.width),
+          Math.floor(((point.y - bounds.top) * canvas.height) / bounds.height),
+        ).coverage;
+      },
+    };
+    const stamps = [...receipt.querySelectorAll<HTMLElement>(".receipt-stamp")].map((stamp) => {
+      const box = stamp.getBoundingClientRect();
+      const glyphs = [...stamp.querySelectorAll<SVGGeometryElement>("[data-stamp-glyph] path")].map(
+        (glyph) => ({ glyph, inverse: glyph.getScreenCTM()!.inverse() }),
+      );
+      const left = Math.max(
+        0,
+        Math.floor(((box.left - bounds.left) * canvas.width) / bounds.width),
+      );
+      const top = Math.max(0, Math.floor(((box.top - bounds.top) * canvas.height) / bounds.height));
+      const right = Math.min(
+        canvas.width,
+        Math.ceil(((box.right - bounds.left) * canvas.width) / bounds.width),
+      );
+      const bottom = Math.min(
+        canvas.height,
+        Math.ceil(((box.bottom - bounds.top) * canvas.height) / bounds.height),
+      );
+      let printed = 0;
+      let missingInk = 0;
+      let tonalError = 0;
+      for (let row = top; row < bottom; row += 1) {
+        for (let column = left; column < right; column += 1) {
+          const point = new DOMPoint(
+            bounds.left + ((column + 0.5) * bounds.width) / canvas.width,
+            bounds.top + ((row + 0.5) * bounds.height) / canvas.height,
+          );
+          const pixel = sampler.pixel(column, row);
+          tonalError = Math.max(tonalError, pixel.error);
+          if (
+            !glyphs.some(({ glyph, inverse }) =>
+              glyph.isPointInFill(point.matrixTransform(inverse)),
+            )
+          )
+            continue;
+          if (pixel.coverage > 0.9) printed += 1;
+          if (
+            pixel.coverage < 0.85 &&
+            [
+              new DOMPoint(point.x - bounds.width / canvas.width, point.y),
+              new DOMPoint(point.x + bounds.width / canvas.width, point.y),
+              new DOMPoint(point.x, point.y - bounds.height / canvas.height),
+              new DOMPoint(point.x, point.y + bounds.height / canvas.height),
+            ].every((neighbor) =>
+              glyphs.some(({ glyph, inverse }) =>
+                glyph.isPointInFill(neighbor.matrixTransform(inverse)),
+              ),
+            )
+          )
+            missingInk += 1;
+        }
+      }
+      const root = stamp.querySelector<SVGSVGElement>(":scope > svg")!;
+      const center = sampler.point(new DOMPoint(16, 16).matrixTransform(root.getScreenCTM()!));
+      const terminalCutout =
+        stamp.dataset.brand === "Codex"
+          ? sampler.point(new DOMPoint(14, 15.4).matrixTransform(glyphs[0].glyph.getScreenCTM()!))
+          : undefined;
+      return {
+        name: stamp.title,
+        brand: stamp.dataset.brand,
+        printed,
+        missingInk,
+        tonalError,
+        center,
+        terminalCutout,
+      };
+    });
+    return { width: canvas.width, height: canvas.height, bytes: blob.size, stamps };
+  });
+}
+
 test("retains Magpie wall and panel transparency while removing base control defaults", async (context) => {
   const { browserContext, base, bridge } = await isolatedPlugin(context);
   const page = await browserContext.newPage();
@@ -236,34 +360,81 @@ test("retains Magpie wall and panel transparency while removing base control def
   await page.close();
 });
 
-test("receipt stamps follow the text color in every light and dark theme", async (context) => {
+test("receipt stamps preserve outlines and thermal texture in every light and dark theme", async (context) => {
   const { browserContext, base, bridge } = await isolatedPlugin(context, {
     icons: {
       ...usageDetails.icons,
       transparent: upstreamIcon('<rect x="8" y="8" width="16" height="16" fill="blue"/>'),
+      "pale-badge": paleBadgeIcon,
+      "dark-badge": darkBadgeIcon,
     },
     agents: [
       ...usageDetails.agents,
       {
         name: "Local Tool",
         icon: "transparent",
-        models: [{ model: "gpt-4o", provider: "Local Cloud", cost: 1, icon: "upstream-brand" }],
+        models: [
+          { model: "gpt-4o", provider: "Local Cloud", cost: 1, icon: "upstream-brand" },
+          { model: "gpt-4o", provider: "Pale Badge", cost: 1, icon: "pale-badge" },
+          { model: "gpt-4o", provider: "Dark Badge", cost: 1, icon: "dark-badge" },
+        ],
       },
     ],
   });
   const page = await browserContext.newPage();
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(`
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write: async ([item]) => {
+        window.copiedPng = await item.getType("image/png");
+      } },
+    });
+  `);
   await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
   await page.locator('#receipt .receipt-stamp[data-brand="Codex"]').waitFor();
-  for (const kind of ["agent", "provider"]) {
-    const path = page.locator(`#receipt .receipt-stamp[data-brand="${kind}"] path`);
+  for (const name of ["Local Tool", "Local Cloud"]) {
+    const path = page.locator(`#receipt .receipt-stamp[title="${name}"] [data-stamp-glyph] > path`);
     const shape = await path.evaluate((element: SVGPathElement) => ({
-      center: element.isPointInFill(new DOMPoint(16, 16)),
-      margin: element.isPointInFill(new DOMPoint(1, 1)),
-      edge: element.isPointInFill(new DOMPoint(7, 16)),
+      center: element.isPointInFill(new DOMPoint(16.5, 16.5)),
+      margin: element.isPointInFill(new DOMPoint(1.5, 1.5)),
+      edge: element.isPointInFill(new DOMPoint(7.5, 16.5)),
     }));
-    assert.deepEqual(shape, { center: true, margin: false, edge: kind === "provider" });
+    assert.deepEqual(
+      shape,
+      { center: true, margin: false, edge: name === "Local Cloud" },
+      `${name} must retain its original silhouette`,
+    );
   }
+  for (const name of ["Pale Badge", "Dark Badge"]) {
+    const shape = await page
+      .locator(`#receipt .receipt-stamp[title="${name}"] [data-stamp-glyph] > path`)
+      .evaluate((element: SVGPathElement) => ({
+        center: element.isPointInFill(new DOMPoint(16.5, 16.5)),
+        corner: element.isPointInFill(new DOMPoint(0.5, 0.5)),
+        background: element.isPointInFill(new DOMPoint(3.5, 16.5)),
+        outline: element.isPointInFill(new DOMPoint(24.5, 16.5)),
+      }));
+    assert.deepEqual(
+      shape,
+      { center: false, corner: false, background: false, outline: true },
+      `${name} must preserve its linework instead of printing the badge background`,
+    );
+  }
+  const codexShape = await page
+    .locator('#receipt .receipt-stamp[data-brand="Codex"] [data-stamp-glyph] path')
+    .evaluate((element: SVGPathElement) => ({
+      fillRule: getComputedStyle(element).fillRule,
+      clipRule: element.getAttribute("clip-rule"),
+      body: element.isPointInFill(new DOMPoint(12, 12)),
+      terminalCutout: element.isPointInFill(new DOMPoint(14, 15.4)),
+    }));
+  assert.deepEqual(codexShape, {
+    fillRule: "evenodd",
+    clipRule: "evenodd",
+    body: true,
+    terminalCutout: false,
+  });
   await page.locator('[data-settings-tab="appearance"]').click();
   const panel = page.getByRole("region", { name: "票面主题" });
   for (const theme of RECEIPT_THEMES) {
@@ -277,12 +448,28 @@ test("receipt stamps follow the text color in every light and dark theme", async
         return {
           ink: getComputedStyle(receipt).getPropertyValue("--receipt-ink"),
           brands: stamps.map((stamp) => stamp.dataset.brand ?? ""),
+          patternIds: stamps.map((stamp) => stamp.querySelector("pattern")?.id),
           mismatches: stamps
             .filter((stamp) => {
-              const path = stamp.querySelector("svg path");
+              const svg = stamp.querySelector<SVGSVGElement>(":scope > svg");
+              const pattern = svg?.querySelector<SVGPatternElement>(":scope > defs > pattern");
+              const texture = pattern?.querySelector("path");
+              const glyph = svg?.querySelector<SVGGElement>(":scope > g[data-stamp-glyph]");
+              const path = glyph?.querySelector("path");
+              const vector = glyph?.querySelector(":scope > svg");
               return (
+                !svg ||
+                svg.dataset.printTexture !== "thermal" ||
+                !pattern ||
+                pattern.getAttribute("patternUnits") !== "objectBoundingBox" ||
+                !texture ||
+                getComputedStyle(texture).fill !== ink ||
+                !glyph ||
+                glyph.getAttribute("fill") !== `url(#${pattern.id})` ||
                 !path ||
-                getComputedStyle(path).fill !== ink ||
+                !getComputedStyle(path).fill.includes(pattern.id) ||
+                (vector && vector.getAttribute("fill") !== `url(#${pattern.id})`) ||
+                stamp.querySelector("mask, filter, image, img, [opacity], [fill-opacity]") ||
                 stamp.childElementCount !== 1 ||
                 getComputedStyle(stamp).filter !== "none" ||
                 getComputedStyle(stamp).opacity !== "1"
@@ -301,7 +488,10 @@ test("receipt stamps follow the text color in every light and dark theme", async
         "OpenAI",
         "agent",
         "provider",
+        "provider",
+        "provider",
       ]);
+      assert.equal(new Set(result.patternIds).size, result.brands.length);
       assert.deepEqual(result.mismatches, [], `${theme.name} ${mode} must print in receipt ink`);
       if (process.env.RECEIPT_SCREENSHOTS && theme.id === "classic") {
         await mkdir(process.env.RECEIPT_SCREENSHOTS, { recursive: true });
@@ -309,6 +499,47 @@ test("receipt stamps follow the text color in every light and dark theme", async
           path: path.join(process.env.RECEIPT_SCREENSHOTS, `receipt-stamps-${mode}.png`),
           animations: "disabled",
         });
+        await page.locator("#receipt .module-providers").screenshot({
+          path: path.join(process.env.RECEIPT_SCREENSHOTS, `receipt-supplier-stamps-${mode}.png`),
+          animations: "disabled",
+        });
+      }
+      if (theme.id === "classic") {
+        await page.locator('[data-settings-tab="export"]').click();
+        await page.evaluate(() => {
+          delete (window as typeof window & { copiedPng?: Blob }).copiedPng;
+        });
+        await page.getByRole("button", { name: "复制渲染图片" }).click();
+        await page.waitForFunction(
+          () => (window as typeof window & { copiedPng?: Blob }).copiedPng instanceof Blob,
+          undefined,
+          { timeout: 15_000 },
+        );
+        const png = await copiedStampPixels(page);
+        assert.ok(png && png.width === 1440 && png.height > 0 && png.bytes > 0);
+        assert.equal(png.stamps.length, result.brands.length);
+        for (const stamp of png.stamps) {
+          assert.ok(stamp.printed > 4, `${mode} ${stamp.name} must survive PNG rendering`);
+          assert.ok(
+            stamp.missingInk > 1,
+            `${mode} ${stamp.name} must retain thermal gaps inside its silhouette in PNG`,
+          );
+          assert.ok(
+            stamp.tonalError < 8,
+            `${mode} ${stamp.name} must only blend receipt ink with paper, not a colored overlay (${stamp.tonalError})`,
+          );
+          if (["Pale Badge", "Dark Badge"].includes(stamp.name))
+            assert.ok(
+              stamp.center < 0.1,
+              `${mode} ${stamp.name} must retain its open center in PNG`,
+            );
+          if (stamp.brand === "Codex")
+            assert.ok(
+              stamp.terminalCutout !== undefined && stamp.terminalCutout < 0.1,
+              `${mode} Codex must retain its original terminal cutout in PNG`,
+            );
+        }
+        await page.locator('[data-settings-tab="appearance"]').click();
       }
     }
   }
@@ -1363,53 +1594,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await page.evaluate(() => (window as typeof window & { copiedTypes?: string[] }).copiedTypes),
     ["image/png"],
   );
-  const copiedImage = await page.evaluate(async () => {
-    const blob = (window as typeof window & { copiedPng?: Blob }).copiedPng;
-    if (!blob) return null;
-    const image = await createImageBitmap(blob);
-    const canvas = document.createElement("canvas");
-    canvas.width = image.width;
-    canvas.height = image.height;
-    const context = canvas.getContext("2d");
-    if (!context) return null;
-    context.drawImage(image, 0, 0);
-    const stamp = document
-      .querySelector('.receipt-stamp[data-brand="Codex"]')
-      ?.getBoundingClientRect();
-    const receipt = document.querySelector("#receipt")?.getBoundingClientRect();
-    if (!stamp || !receipt) return null;
-    const ink = getComputedStyle(document.querySelector("#receipt")!).color;
-    const left = Math.max(
-      0,
-      Math.floor(((stamp.left - receipt.left) * image.width) / receipt.width),
-    );
-    const top = Math.max(
-      0,
-      Math.floor(((stamp.top - receipt.top) * image.height) / receipt.height),
-    );
-    const width = Math.min(
-      image.width - left,
-      Math.ceil((stamp.width * image.width) / receipt.width),
-    );
-    const height = Math.min(
-      image.height - top,
-      Math.ceil((stamp.height * image.height) / receipt.height),
-    );
-    const pixels = context.getImageData(left, top, width, height).data;
-    let chroma = 0;
-    let sampled = 0;
-    let solid = 0;
-    for (let offset = 0; offset < pixels.length; offset += 4) {
-      const red = pixels[offset];
-      const green = pixels[offset + 1];
-      const blue = pixels[offset + 2];
-      if (Math.min(red, green, blue) >= 190) continue;
-      sampled += 1;
-      if (`rgb(${red}, ${green}, ${blue})` === ink) solid++;
-      chroma = Math.max(chroma, Math.max(red, green, blue) - Math.min(red, green, blue));
-    }
-    return { width: image.width, height: image.height, bytes: blob.size, sampled, solid, chroma };
-  });
+  const copiedImage = await copiedStampPixels(page);
   assert.ok(
     copiedImage && copiedImage.width > 0 && copiedImage.height > 0,
     "clipboard should contain a rendered PNG",
@@ -1429,13 +1614,15 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     `${copiedImage.width} × ${copiedImage.height} px`,
     expectedSize,
   ]);
+  const codex = copiedImage.stamps.find((stamp) => stamp.brand === "Codex");
   assert.ok(
-    copiedImage.sampled > 0 && copiedImage.solid > copiedImage.sampled * 0.8,
-    "the copied Codex logo should use solid receipt ink without a paper overlay",
+    codex && codex.printed > 4 && codex.missingInk > 1,
+    "copied Codex must retain thermal texture",
   );
+  assert.ok(codex.tonalError < 8, "copied Codex must only use receipt ink and paper");
   assert.ok(
-    copiedImage.chroma <= 16,
-    `printed icons in the copied PNG should remain effectively monochrome (chroma ${copiedImage.chroma})`,
+    codex.terminalCutout !== undefined && codex.terminalCutout < 0.1,
+    "copied Codex must retain negative space",
   );
   await page.getByRole("button", { name: "PNG 导出小票" }).click();
   const exportStatus = page

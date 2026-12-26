@@ -5,6 +5,29 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_OPTIONS, RECEIPT_THEMES, summarizeUsage } from "../web/domain/core.ts";
 import { resolveModules } from "../web/domain/modules.ts";
 import Receipt from "../web/receipt/receipt.tsx";
+import { StampIcon } from "../web/receipt/stamp-icon.tsx";
+
+function thermalStamps(markup: string) {
+  const stamps = markup.match(/<span\b[^>]*class="receipt-stamp\b[^>]*>[\s\S]*?<\/span>/g) ?? [];
+  const patternIds: string[] = [];
+  for (const stamp of stamps) {
+    assert.match(stamp, /<svg\b[^>]*fill="currentColor"[^>]*data-print-texture="thermal"/);
+    const pattern = /<pattern\b[^>]*\bid="([^"]+)"[^>]*>/.exec(stamp);
+    assert.ok(pattern, "each printed symbol must own a local texture pattern");
+    assert.match(pattern[0], /patternUnits="objectBoundingBox"/);
+    assert.match(stamp, /<pattern\b[^>]*>[\s\S]*?<path\b[^>]*fill="currentColor"/);
+    const glyph = stamp.slice(stamp.indexOf("<g "));
+    assert.match(glyph, /<g\b[^>]*data-stamp-glyph/);
+    assert.ok(glyph.includes(`fill="url(#${pattern[1]})"`));
+    assert.doesNotMatch(
+      stamp,
+      /<(?:mask|filter|image|img)\b|(?:[\s;])(?:fill-)?opacity(?:=|:)|mix-blend-mode|invert\(|--receipt-paper/,
+    );
+    patternIds.push(pattern[1]);
+  }
+  assert.equal(new Set(patternIds).size, stamps.length, "stamp textures must not share SVG IDs");
+  return stamps;
+}
 
 function renderBill(usage: unknown, currency = "USD") {
   return renderToStaticMarkup(
@@ -121,13 +144,16 @@ test("token detail appends an input cache hit rate without counting output or du
   assert.doesNotMatch(renderTokens({ input: 12, cacheRead: 0 }), /缓存读取|缓存命中率|NaN/);
 });
 
-test("recognized receipt brands use local monochrome vectors instead of upstream images without texture overlays", () => {
+test("recognized receipt brands share monochrome thermal printing without changing their vector geometry", () => {
   const summary = summarizeUsage({
     agents: [
       {
         name: "Codex",
         icon: "agent",
-        models: [{ model: "deepseek", provider: "DeepSeek", cost: 1, icon: "provider" }],
+        models: [
+          { model: "deepseek", provider: "DeepSeek", cost: 1, icon: "provider" },
+          { model: "gpt-4o", provider: "OpenAI", cost: 1, icon: "provider" },
+        ],
       },
     ],
     icons: {
@@ -158,19 +184,39 @@ test("recognized receipt brands use local monochrome vectors instead of upstream
   ]) {
     const markup = renderPaper(paper, ink);
     assert.match(markup, new RegExp(`--receipt-ink:${ink}`));
-    assert.doesNotMatch(markup, /receipt-stamp-texture|<img|data:image/);
-    assert.equal(
-      markup.match(/receipt-stamp[^>]*text-\(--receipt-ink\)[^>]*><svg[^>]*fill="currentColor"/g)
-        ?.length,
-      3,
-      "application, model and provider vectors should all inherit the receipt ink",
-    );
+    const stamps = thermalStamps(markup);
+    assert.equal(stamps.length, 5, "application, model and provider vectors must all be printed");
+    assert.doesNotMatch(markup, /<img|data:image/);
     assert.match(markup, /data-brand="Codex"[^>]*><svg[^>]*fill="currentColor"/);
     assert.equal(
       markup.match(/data-brand="DeepSeek"[^>]*><svg[^>]*fill="currentColor"/g)?.length,
       2,
     );
+    assert.equal(stamps.filter((stamp) => stamp.includes('data-brand="OpenAI"')).length, 2);
+    const codex = stamps.find((stamp) => stamp.includes('data-brand="Codex"'))!;
+    const codexGlyph = codex.slice(codex.indexOf("<g "));
+    assert.match(codexGlyph, /<svg\b[^>]*fill-rule="evenodd"/);
+    assert.match(codexGlyph, /<path\b[^>]*clip-rule="evenodd"[^>]*d="M8\.086\.457/);
   }
+});
+
+test("traced supplier outlines use the same thermal ink without filling their holes", () => {
+  const outline = "M4 4H28V28H4ZM9 9V23H23V9Z";
+  const markup = renderToStaticMarkup(
+    createElement(StampIcon, {
+      kind: "provider",
+      name: "Custom outlined supplier",
+      path: outline,
+    }),
+  );
+  const stamps = thermalStamps(markup);
+  assert.equal(stamps.length, 1);
+  assert.match(stamps[0], /data-brand="provider"/);
+  assert.ok(stamps[0].includes(`d="${outline}"`));
+  assert.match(
+    stamps[0],
+    /<g\b[^>]*data-stamp-glyph[^>]*><path\b[^>]*shape-rendering="crispEdges"/,
+  );
 });
 
 test("invalid upstream stamps fall back to a monochrome symbol without embedding the original image", () => {
@@ -189,8 +235,8 @@ test("invalid upstream stamps fall back to a monochrome symbol without embedding
       "custom-cloud": { src: "data:image/svg+xml;base64,PHN2Zy8+" },
     },
   });
-  assert.equal(markup.match(/receipt-stamp[^>]*><svg[^>]*fill="currentColor"/g)?.length, 3);
-  assert.doesNotMatch(markup, /receipt-stamp-texture|stamp-image-filter|<img|data:image/);
+  assert.equal(thermalStamps(markup).length, 3);
+  assert.doesNotMatch(markup, /stamp-image-filter|<img|data:image/);
 });
 
 test("module DIY controls affect titles, note copy, barcode height, footer copy and export markup", () => {
@@ -512,7 +558,8 @@ test("receipt groups app and model rows, shows provider stamps, seconds and omit
 
   assert.match(markup, /class="receipt-section module-models/);
   assert.match(markup, /class="receipt-application/);
-  assert.doesNotMatch(markup, /receipt-stamp-texture|radial-gradient\(var\(--receipt-paper\)/);
+  assert.equal(thermalStamps(markup).length, 3);
+  assert.doesNotMatch(markup, /radial-gradient\(var\(--receipt-paper\)/);
   assert.match(markup, /data-brand="ClaudeCode"[^>]*><svg[^>]*fill="currentColor"/);
   assert.match(markup, /Claude Code/);
   assert.match(markup, /class="receipt-model-row/);

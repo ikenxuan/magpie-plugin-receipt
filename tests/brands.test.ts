@@ -235,6 +235,17 @@ test("uses catalog color marks in the control panel and monochrome marks on rece
   assert.match(catalogBrandTint(resolveCatalogBrand("model", "gpt-4o")), /emerald/);
 });
 
+test("fallback symbols preserve current color unless receipt printing supplies a fill", () => {
+  for (const kind of ["model", "agent", "provider"] as const) {
+    const { Icon } = resolveBrand(kind, "unknown-unbranded-item");
+    assert.match(renderToStaticMarkup(createElement(Icon)), /<svg[^>]*fill="currentColor"/);
+    assert.match(
+      renderToStaticMarkup(createElement(Icon, { fill: "url(#receipt-print-test)" })),
+      /<svg[^>]*fill="url\(#receipt-print-test\)"/,
+    );
+  }
+});
+
 test("formats common agent names", () => {
   assert.equal(formatAgentName("claude-code"), "Claude Code");
   assert.equal(formatAgentName("gemini-cli"), "Gemini CLI");

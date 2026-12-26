@@ -123,7 +123,7 @@ import CodeGeeXColor from "@lobehub/icons/es/CodeGeeX/components/Color.js";
 import CopilotColor from "@lobehub/icons/es/Copilot/components/Color.js";
 
 export type BrandKind = "model" | "agent" | "provider";
-export type BrandIcon = ComponentType<{ size?: number }>;
+export type BrandIcon = ComponentType<{ size?: number; fill?: string }>;
 export type BrandResolution = { key: string; Icon: BrandIcon; ColorIcon?: BrandIcon };
 
 const icons = {
@@ -185,9 +185,12 @@ const icons = {
 } satisfies Record<string, BrandIcon>;
 
 const fallbackIcons: Record<BrandKind, BrandIcon> = {
-  model: ({ size }) => createElement(CubeIcon, { size, weight: "fill" }),
-  agent: ({ size }) => createElement(RobotIcon, { size, weight: "fill" }),
-  provider: ({ size }) => createElement(CubeIcon, { size, weight: "fill" }),
+  model: ({ size, fill = "currentColor" }) =>
+    createElement(CubeIcon, { size, fill, weight: "fill" }),
+  agent: ({ size, fill = "currentColor" }) =>
+    createElement(RobotIcon, { size, fill, weight: "fill" }),
+  provider: ({ size, fill = "currentColor" }) =>
+    createElement(CubeIcon, { size, fill, weight: "fill" }),
 };
 
 const colorIcons: Partial<Record<keyof typeof icons, BrandIcon>> = {

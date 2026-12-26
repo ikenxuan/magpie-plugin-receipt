@@ -1,46 +1,9 @@
 import type { UsageSummary } from "../domain/core.ts";
 import { resolveBrand } from "../models/brands.ts";
+import { STAMP_GRID, traceStamp } from "./stamp-trace.ts";
 
-export const STAMP_GRID = 32;
+export { STAMP_GRID } from "./stamp-trace.ts";
 const DECODE_BATCH_SIZE = 4;
-
-function traceStamp({ width, height, data }: ImageData): string {
-  const lastRow = (height - 1) * width;
-  const corners = [0, width - 1, lastRow, lastRow + width - 1];
-  const distance = (pixel: number, reference: number) =>
-    Math.max(
-      Math.abs(data[pixel * 4] - data[reference * 4]),
-      Math.abs(data[pixel * 4 + 1] - data[reference * 4 + 1]),
-      Math.abs(data[pixel * 4 + 2] - data[reference * 4 + 2]),
-    );
-  const transparent = corners.some((pixel) => data[pixel * 4 + 3] < 128);
-  const background = transparent
-    ? undefined
-    : corners.find((pixel) => corners.filter((other) => distance(pixel, other) < 24).length >= 3);
-  if (!transparent && background === undefined) return "";
-
-  const left = Math.floor((STAMP_GRID - width) / 2);
-  const top = Math.floor((STAMP_GRID - height) / 2);
-  let path = "";
-  let area = 0;
-  for (let row = 0; row < height; row++) {
-    let start = -1;
-    for (let column = 0; column <= width; column++) {
-      const pixel = row * width + column;
-      const ink =
-        column < width &&
-        data[pixel * 4 + 3] >= 128 &&
-        (background === undefined || distance(pixel, background) >= 48);
-      if (ink && start < 0) start = column;
-      if (!ink && start >= 0) {
-        path += `M${start + left} ${row + top}H${column + left}v1H${start + left}Z`;
-        area += column - start;
-        start = -1;
-      }
-    }
-  }
-  return area >= 4 && area < width * height * 0.95 ? path : "";
-}
 
 async function imageStamp(source: string): Promise<string> {
   try {

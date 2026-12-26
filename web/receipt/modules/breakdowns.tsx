@@ -1,4 +1,4 @@
-import { formatAgentName, resolveBrand } from "../../models/brands.ts";
+import { formatAgentName } from "../../models/brands.ts";
 import type {
   AgentSummary,
   ProviderSummary,
@@ -9,47 +9,7 @@ import type {
 import { count, formatMoney, formatTokens, paidRows } from "../format.ts";
 import { Remainder, Section } from "../components.tsx";
 import { moduleLayoutStyle, moduleListStyle, moduleTextStyle } from "../module-style.ts";
-import { STAMP_GRID } from "../stamps.ts";
-
-function StampIcon({
-  kind,
-  name,
-  hint,
-  path,
-  size = 36,
-}: {
-  kind: "model" | "agent" | "provider";
-  name: string;
-  hint?: string;
-  path?: string;
-  size?: number;
-}) {
-  const brand = resolveBrand(kind, name, hint);
-  const Icon = brand.Icon;
-  return (
-    <span
-      aria-hidden="true"
-      className="receipt-stamp grid shrink-0 place-items-center overflow-hidden text-(--receipt-ink)"
-      style={{ width: size, height: size }}
-      data-brand={brand.key}
-      title={name}
-    >
-      {brand.key === kind && path ? (
-        <svg
-          width={size}
-          height={size}
-          viewBox={`0 0 ${STAMP_GRID} ${STAMP_GRID}`}
-          fill="currentColor"
-          shapeRendering="crispEdges"
-        >
-          <path d={path} />
-        </svg>
-      ) : (
-        <Icon size={size} />
-      )}
-    </span>
-  );
-}
+import { StampIcon } from "../stamp-icon.tsx";
 
 function compactHint(calls: number, tokens: number, options: ReceiptOptions): string {
   return [calls > 0 ? `${count(calls)} 次` : "", tokens > 0 ? formatTokens(tokens, options) : ""]
