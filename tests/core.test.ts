@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { access } from "node:fs/promises";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   BUILTIN_FONT_IDS,
+  DEFAULT_OPTIONS,
   DEFAULT_FONT_REGIONS,
   FONTS,
   FONT_REGIONS,
@@ -29,8 +32,29 @@ import {
   shiftDate,
   summarizeUsage,
   type ReceiptModule,
-} from "../page/core.ts";
-import { aggregateTrend, renderTrendChart } from "../page/trend.ts";
+} from "../web/core.ts";
+import Receipt, { formatMoney, formatTokens } from "../web/receipt.tsx";
+import TrendChart, { aggregateTrend } from "../web/trend.tsx";
+
+function renderTrend(points: ReturnType<typeof aggregateTrend>): string {
+  return renderToStaticMarkup(createElement(TrendChart, {
+    points,
+    label: "费用趋势",
+    formatMoney: (amount) => `$${amount.toFixed(2)}`,
+  }));
+}
+
+function verifyTicks(html: string, count: number) {
+  const ticks = [...html.matchAll(/<text class="trend-label" x="([\d.]+)"[^>]*text-anchor="middle" textLength="([\d.]+)" lengthAdjust="spacingAndGlyphs"[^>]*>([^<]+)<\/text>/g)];
+  assert.equal(ticks.length, count);
+  let previousRight = 0;
+  for (const [, center, width, label] of ticks) {
+    const left = Number(center) - Number(width) / 2;
+    const right = Number(center) + Number(width) / 2;
+    assert.ok(left >= previousRight + 2 && right <= 622, `trend date ${label} should fit within chart without overlap`);
+    previousRight = right;
+  }
+}
 
 test("new-api billing expressions calculate token prices without executing JavaScript", () => {
   const expression = 'tier("standard", p * 0.15 + cr * 0.003 + c * 0.6)';
@@ -124,7 +148,7 @@ test("saved mappings share draft matching, manual overrides, and missing-price f
   assert.equal(single.models[0].cost, 0.9);
 });
 
-test("grouped upstream model IDs apply the linked new-api formula to merged usage", () => {
+test("grouped upstream model IDs preserve logged costs for time-dependent formulas", () => {
   const priceConfig = { data: { billing_expr: {
     "deepseek-flash": 'weekday("UTC") >= 1 && weekday("UTC") <= 5 && ((hour("UTC") >= 1 && hour("UTC") < 4) || (hour("UTC") >= 6 && hour("UTC") < 10)) ? tier("peak", p * 0.3 + cr * 0.006 + c * 1.2) : tier("off_peak", p * 0.15 + cr * 0.003 + c * 0.6)',
   } } };
@@ -141,10 +165,10 @@ test("grouped upstream model IDs apply the linked new-api formula to merged usag
 
   assert.equal(offPeak.models.length, 1);
   assert.equal(offPeak.models[0].name, "deepseek");
-  assert.equal(offPeak.models[0].cost, 0.2709);
-  assert.equal(offPeak.cost, 0.2709);
-  assert.equal(peak.models[0].cost, 0.5418);
-  assert.equal(peak.cost, 0.5418);
+  assert.equal(offPeak.models[0].cost, 4);
+  assert.equal(offPeak.cost, 4);
+  assert.equal(peak.models[0].cost, 4);
+  assert.equal(peak.cost, 4);
 });
 
 test("quick periods and explicit dates use inclusive calendar days", () => {
@@ -170,9 +194,9 @@ test("all history aggregates every month and keeps empty periods in the chart", 
   assert.equal(buckets[1].cost, 0);
   assert.equal(buckets[2].cost, 6);
   assert.equal(buckets.at(-1)?.cost, 10);
-  const html = renderTrendChart(buckets, "费用趋势", (amount) => `$${amount.toFixed(2)}`);
+  const html = renderTrend(buckets);
   assert.equal((html.match(/class="trend-mark"/g) || []).length, 48);
-  assert.equal((html.match(/class="trend-label"/g) || []).length, 7);
+  verifyTicks(html, 7);
   assert.match(html, /2023\/01/);
   assert.match(html, /2026\/12/);
   assert.match(html, /2023\/01 至 2026\/12 · 共 48 个月/);
@@ -189,15 +213,54 @@ test("monthly trend retains daily rows and chart bars never overlap", () => {
   const buckets = aggregateTrend(days, "2026-11-26", "2026-12-25");
   assert.equal(buckets.length, 30);
   assert.ok(buckets.every((bucket) => bucket.unit === "day"));
-  assert.match(renderTrendChart(buckets, "费用趋势", String), /11\/26 至 12\/25 · 共 30 日/);
+  const html = renderTrend(buckets);
+  assert.match(html, /11\/26 至 12\/25 · 共 30 日/);
+  verifyTicks(html, 7);
 
-  const marks = [...renderTrendChart(buckets, "费用趋势", String).matchAll(/<rect class="trend-bar" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/g)];
+  const marks = [...html.matchAll(/<rect class="trend-bar" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/g)];
   assert.equal(marks.length, 30);
   for (let index = 1; index < marks.length; index += 1) {
     const previousRight = Number(marks[index - 1][1]) + Number(marks[index - 1][2]);
     const nextLeft = Number(marks[index][1]);
     assert.ok(previousRight <= nextLeft + 0.01, `chart bars overlap at ${index}`);
   }
+});
+
+test("the date of a single trend bar stays centered; an empty series has no marks", () => {
+  const html = renderTrend(aggregateTrend([{ date: "2026-12-25", cost: 0, calls: 1, tokens: 10 }]));
+  verifyTicks(html, 1);
+  assert.match(html, /class="trend-label" x="312\.00"/);
+  assert.doesNotMatch(renderTrend([]), /trend-mark/);
+});
+
+test("receipt keeps the 720px export canvas and long values intact with custom fonts", () => {
+  const summary = summarizeUsage({
+    from: "2026-12-01", date: "2026-12-25", today: "2026-12-25", calls: 1,
+    cost: 9_876_543.2109, input: 1_500_000, output: 350_000, cacheRead: 0, cacheWrite: 0,
+    agents: [{
+      name: "Desktop / 编辑器长名称",
+      calls: 1,
+      cost: 9_876_543.2109,
+      input: 1_500_000,
+      output: 350_000,
+      models: [{ model: "very-long-provider/model-with-a-long-name-and-many-segments", calls: 1, cost: 9_876_543.2109, input: 1_500_000, output: 350_000 }],
+    }],
+  });
+  const markup = renderToStaticMarkup(createElement(Receipt, {
+    options: { ...DEFAULT_OPTIONS, fontRegions: { ...DEFAULT_FONT_REGIONS, values: "press-start-2p" } },
+    summary,
+    selection: { period: "all" },
+    extensionData: {},
+    extensionErrors: {},
+    backgroundImage: "",
+  }));
+  assert.match(markup, /<article id="receipt"[^>]*width:720px/);
+  assert.match(markup, /--receipt-font-values:&quot;Press Start 2P&quot;/);
+  assert.match(markup, /class="receipt-line-value[^>]*><span[^>]*>1,850,000</);
+  assert.match(markup, /\$9,876,543\.2109/);
+  assert.match(markup, /very-long-provider\/model-with-a-long-name-and-many-segments/);
+  assert.equal(formatMoney(summary.cost, DEFAULT_OPTIONS, summary), "$9,876,543.2109");
+  assert.equal(formatTokens(summary.totalTokens, { ...DEFAULT_OPTIONS, tokenFormat: "full", tokenUnit: "auto" }), "1.85 M tokens");
 });
 
 test("calendar stepping stays correct across month and year boundaries", () => {
@@ -328,7 +391,7 @@ test("built-in fonts include print and pixel families with unique IDs and existi
   for (const font of FONTS) {
     assert.ok(font.files.length > 0);
     for (const file of font.files) {
-      await access(new URL(`../page/fonts/${file.path}`, import.meta.url));
+      await access(new URL(`../web/fonts/${file.path}`, import.meta.url));
     }
   }
 });

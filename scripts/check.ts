@@ -2,22 +2,71 @@ import assert from "node:assert/strict";
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { FONTS } from "../web/core.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const outputDirectory = path.join(root, "dist");
-const outputPageDirectory = path.join(outputDirectory, "page");
 
 async function requireFile(file: string): Promise<void> {
-  assert.ok((await stat(path.join(outputDirectory, file))).size > 0, `Missing or empty plugin artifact: ${file}`);
+  const info = await stat(file);
+  assert.ok(info.isFile() && info.size > 0, `Missing or empty artifact: ${file}`);
 }
 
-async function listFiles(directory: string): Promise<string[]> {
-  const entries = await readdir(directory, { withFileTypes: true });
-  const nested = await Promise.all(entries.map(async (entry) => {
-    const target = path.join(directory, entry.name);
-    return entry.isDirectory() ? listFiles(target) : [target];
-  }));
-  return nested.flat();
+async function checkPage(directory: string, entry: "app.html" | "index.html"): Promise<void> {
+  const source = path.join(directory, entry);
+  const html = await readFile(source, "utf8");
+  assert.match(html, /id="root"/);
+  if (entry === "app.html") {
+    assert.match(html, /src="_magpie\/bridge\.js"/);
+    assert.match(html, /name="receipt-session" content="__RECEIPT_SESSION__"/);
+  } else {
+    assert.doesNotMatch(html, /_magpie\/bridge\.js|__RECEIPT_SESSION__|bootstrap\.js/);
+  }
+
+  const checkAsset = async (referrer: string, reference: string) => {
+    assert.doesNotMatch(reference, /^(?:[a-z]+:|[/\\])/i, `Expected a relative asset in ${referrer}: ${reference}`);
+    const file = fileURLToPath(new URL(reference, pathToFileURL(referrer)));
+    assert.ok(file.startsWith(`${directory}${path.sep}`), `Asset outside ${directory}: ${reference}`);
+    await requireFile(file);
+    return file;
+  };
+
+  const moduleSource = /<script\b[^>]*type="module"[^>]*src="([^"]+)"/.exec(html)?.[1];
+  assert.ok(moduleSource, `${source} has no compiled entry module`);
+  assert.match(moduleSource, /-[\w-]+\.js$/);
+  const script = await checkAsset(source, moduleSource);
+  const code = await readFile(script, "utf8");
+  const chunks = new Set([...code.matchAll(/\b(?:from|import)\s*\(?\s*["']([^"']+\.js)["']/g)].map((match) => match[1]));
+  assert.ok(chunks.size > 0, `${script} must import split JavaScript chunks`);
+  for (const reference of chunks) await checkAsset(script, reference);
+
+  let styles = "";
+  for (const [, reference] of html.matchAll(/<link\b[^>]*href="([^"]+)"/g)) {
+    if (reference.startsWith("data:")) continue;
+    const file = await checkAsset(source, reference);
+    if (!file.endsWith(".css")) continue;
+    const css = await readFile(file, "utf8");
+    for (const [, resource] of css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) {
+      if (!resource.startsWith("data:") && !resource.startsWith("#")) await checkAsset(file, resource);
+    }
+    styles += css;
+  }
+  for (const component of ["button", "card", "chip", "tabs", "grid"]) {
+    assert.match(styles, new RegExp(`\\.${component}\\s*[,\\{]`), `Missing HeroUI or Tailwind style .${component} in ${source}`);
+  }
+
+  await requireFile(path.join(directory, "icon.svg"));
+  for (const font of FONTS) {
+    for (const file of font.files) {
+      const location = path.join(directory, "fonts", file.path);
+      await requireFile(location);
+      await requireFile(path.join(path.dirname(location), "OFL.txt"));
+    }
+  }
+  for (const file of await readdir(directory, { recursive: true })) {
+    assert.doesNotMatch(file, /\.(?:mjs|ts|tsx)$/, `Uncompiled page source in ${directory}: ${file}`);
+  }
+  console.log(`Verified ${source} and ${chunks.size} imported chunks.`);
 }
 
 const packageText = await readFile(path.join(outputDirectory, "package.json"), "utf8");
@@ -45,59 +94,9 @@ assert.equal(page.file, "page/index.html");
 assert.equal(page.icon, "page/icon.svg");
 assert.deepEqual(page.service, { port: 46137, option: "servicePort" });
 
-const requiredFiles = [
-  "index.mjs",
-  "server.mjs",
-  "page/index.html",
-  "page/icon.svg",
-  "page/bootstrap.js",
-  "page/app.html",
-  "page/app.js",
-  "page/style.css",
-  "page/heroui.css",
-  "README.md",
-  "LICENSE",
-  "page/fonts/instrumentserif/InstrumentSerif-Regular.ttf",
-  "page/fonts/instrumentserif/OFL.txt",
-  "page/fonts/instrumentsans/InstrumentSans[wdth,wght].ttf",
-  "page/fonts/instrumentsans/OFL.txt",
-  "page/fonts/ibmplexmono/IBMPlexMono-Regular.ttf",
-  "page/fonts/ibmplexmono/OFL.txt",
-  "page/fonts/courierprime/CourierPrime-Regular.ttf",
-  "page/fonts/courierprime/CourierPrime-Bold.ttf",
-  "page/fonts/courierprime/OFL.txt",
-  "page/fonts/spacemono/SpaceMono-Regular.ttf",
-  "page/fonts/spacemono/OFL.txt",
-  "page/fonts/pressstart2p/PressStart2P-Regular.ttf",
-  "page/fonts/pressstart2p/OFL.txt",
-  "page/fonts/silkscreen/Silkscreen-Regular.ttf",
-  "page/fonts/silkscreen/OFL.txt",
-  "page/fonts/vt323/VT323-Regular.ttf",
-  "page/fonts/vt323/OFL.txt",
-];
-await Promise.all(requiredFiles.map(requireFile));
-
-const files = await listFiles(outputPageDirectory);
-const generatedChunks = files.filter((file) => file.includes(`${path.sep}chunks${path.sep}`) && file.endsWith(".js"));
-assert.ok(generatedChunks.length > 0, "The page must be split into shared JavaScript chunks.");
-for (const sourceFile of files) {
-  assert.ok(!/\.(?:mjs|ts|tsx)$/.test(sourceFile), `TypeScript source leaked into plugin output: ${sourceFile}`);
-}
-
-const html = await readFile(path.join(outputPageDirectory, "app.html"), "utf8");
-assert.ok(html.includes('<script type="module" src="app.js"></script>'));
-assert.ok(html.includes('href="heroui.css"'));
-const appBundle = await readFile(path.join(outputPageDirectory, "app.js"), "utf8");
-assert.match(appBundle, /Generated with npm run build/);
-assert.match(appBundle, /from\s*["']\.\/chunks\//, "App entry must import split chunks.");
-for (const chunk of generatedChunks) {
-  const code = await readFile(chunk, "utf8");
-  assert.ok(code.length > 0, `Generated chunk is empty: ${chunk}`);
-}
-const heroUICSS = await readFile(path.join(outputPageDirectory, "heroui.css"), "utf8");
-for (const selector of [".button{", ".card{", ".chip{", ".tabs{"]) {
-  assert.ok(heroUICSS.includes(selector), `HeroUI component styles are missing ${selector}`);
-}
+const requiredFiles = ["index.mjs", "server.mjs", "page/index.html", "page/bootstrap.js", "README.md", "LICENSE"];
+await Promise.all(requiredFiles.map((file) => requireFile(path.join(outputDirectory, file))));
+await checkPage(path.join(outputDirectory, "page"), "app.html");
+await checkPage(path.join(root, "dist-web"), "index.html");
 const entry = await import(pathToFileURL(path.join(outputDirectory, "index.mjs")).href) as Record<string, unknown>;
 assert.equal(typeof entry.PageService, "function");
-console.log(`Valid Magpie plugin bundle: ${files.length} page files, ${generatedChunks.length} shared chunks.`);

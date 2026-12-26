@@ -1,4 +1,4 @@
-name: Build and publish plugin
+name: 🚀 构建网页应用并发布插件
 
 on:
   push:
@@ -6,75 +6,82 @@ on:
       - dev
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: publish-plugin-main
-  cancel-in-progress: false
+  group: 发布插件到 main
+  cancel-in-progress: true
 
 jobs:
-  build-and-publish:
+  build:
+    name: 🧱 构建并验证插件和网页应用
     runs-on: ubuntu-latest
     steps:
-      - name: Check out development source
-        uses: actions/checkout@v4
+      - name: 📥 检出开发源码
+        uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.sha }}
+          persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - name: 🧰 安装 Node.js 26、pnpm 和锁定依赖
+        uses: pnpm/setup@v3.2.0
         with:
-          node-version: 22.18.0
-          cache: npm
+          runtime: node@26
+          require-lockfile: true
+          cache: true
 
-      - name: Set up Chrome for isolated page tests
+      - name: 🌐 配置隔离测试用 Chrome
         id: setup-chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@v2.2.0
+        with:
+          install-dependencies: true
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Verify source and plugin bundle
+      - name: ✅ 检查类型、构建双端产物并运行隔离测试
         env:
           RECEIPT_BROWSER: ${{ steps.setup-chrome.outputs.chrome-path }}
-        run: npm run verify
+        run: pnpm verify
 
-      - name: Skip superseded development builds
+      - name: 📦 上传插件安装包
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: 📦 费用小票插件
+          path: dist/
+          if-no-files-found: error
+
+      - name: 🌐 上传独立网页应用
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: 🌐 独立网页应用
+          path: dist-web/
+          if-no-files-found: error
+
+  publish:
+    name: 🚀 发布已验证的插件
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 🔎 检出并核对开发分支最新提交
         id: latest-dev
-        shell: bash
-        run: |
-          latest_dev="$(git ls-remote origin refs/heads/dev | cut -f1)"
-          if [[ "$latest_dev" != "$GITHUB_SHA" ]]; then
-            echo "A newer dev commit supersedes this build."
-            echo "current=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          fi
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: dev
+          persist-credentials: false
 
-      - name: Check out the current artifact branch
-        if: steps.latest-dev.outputs.current == 'true'
-        env:
-          DEPLOY_DIRECTORY: ${{ runner.temp }}/receipt-plugin-main
-        run: |
-          git fetch origin main
-          git worktree add --detach "$DEPLOY_DIRECTORY" origin/main
-          echo "DEPLOY_DIRECTORY=$DEPLOY_DIRECTORY" >> "$GITHUB_ENV"
+      - name: 📥 下载本次验证通过的插件
+        if: steps.latest-dev.outputs.commit == github.sha
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: 📦 费用小票插件
+          path: dist/
 
-      - name: Replace artifact branch contents with dist
-        if: steps.latest-dev.outputs.current == 'true'
-        run: |
-          git -C "$DEPLOY_DIRECTORY" rm -r --ignore-unmatch -- .
-          cp -a dist/. "$DEPLOY_DIRECTORY/"
-          git -C "$DEPLOY_DIRECTORY" add --all
-
-      - name: Publish generated plugin artifacts
-        if: steps.latest-dev.outputs.current == 'true'
-        run: |
-          if git -C "$DEPLOY_DIRECTORY" diff --cached --quiet; then
-            echo "The generated plugin artifacts are already current."
-            exit 0
-          fi
-          git -C "$DEPLOY_DIRECTORY" config user.name "github-actions[bot]"
-          git -C "$DEPLOY_DIRECTORY" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C "$DEPLOY_DIRECTORY" commit -m "build: publish plugin artifacts from dev"
-          git -C "$DEPLOY_DIRECTORY" push origin HEAD:refs/heads/main
+      - name: 🚀 保留历史并同步插件到 main 根目录
+        if: steps.latest-dev.outputs.commit == github.sha
+        uses: JamesIves/github-pages-deploy-action@v4.9.0
+        with:
+          branch: main
+          folder: dist
+          clean: true
+          force: false
+          single-commit: false
+          commit-message: 📦 发布插件构建产物（${{ github.sha }}）

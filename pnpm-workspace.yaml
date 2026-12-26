@@ -1,0 +1,9 @@
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  - tailwind-variants@4.2.1
+packageExtensions:
+  '@lobehub/icons':
+    peerDependenciesMeta:
+      '@lobehub/ui':
+        optional: true

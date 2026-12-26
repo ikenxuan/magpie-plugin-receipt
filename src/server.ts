@@ -30,7 +30,8 @@ export type ReceiptServer = {
   close: () => Promise<void>;
 };
 
-const sourcePageDirectory = fileURLToPath(new URL("./page/", import.meta.url));
+const sourceDirectoryName = path.basename(path.dirname(fileURLToPath(import.meta.url)));
+const sourcePageDirectory = fileURLToPath(new URL(sourceDirectoryName === "src" ? "../web/" : "./page/", import.meta.url));
 const ASSET_LIMIT = 24 * 1024 * 1024;
 const METADATA_ENDPOINTS = {
   prices: "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json",

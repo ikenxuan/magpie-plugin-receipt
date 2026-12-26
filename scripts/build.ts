@@ -1,152 +1,105 @@
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { compile, optimize } from "@tailwindcss/node";
-import { build } from "tsdown";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build as viteBuild } from "vite";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const outputDirectory = path.join(root, "dist");
-const pageSourceDirectory = path.join(root, "page");
+const pageSourceDirectory = path.join(root, "web");
 const pageOutputDirectory = path.join(outputDirectory, "page");
-
-const heroUIStylesSource = `@import "tailwindcss" source(none);
-@source "./page/app.html";
-@source "./page/app.tsx";
-@source "./page/workspace.tsx";
-@source "./page/model-config.tsx";
-@import "@heroui/styles/base/base.css" layer(base);
-@import "@heroui/styles/themes/shared/theme.css" layer(theme);
-@import "@heroui/styles/themes/default/variables.css" layer(theme);
-@import "@heroui/styles/utilities";
-@import "@heroui/styles/variants";
-@import "@heroui/styles/components/button.css" layer(components);
-@import "@heroui/styles/components/card.css" layer(components);
-@import "@heroui/styles/components/chip.css" layer(components);
-@import "@heroui/styles/components/textfield.css" layer(components);
-@import "@heroui/styles/components/input.css" layer(components);
-@import "@heroui/styles/components/label.css" layer(components);
-@import "@heroui/styles/components/description.css" layer(components);
-@import "@heroui/styles/components/tabs.css" layer(components);
-`;
-
-async function copyPageAssets(sourceDirectory: string, destinationDirectory: string): Promise<void> {
-  await mkdir(destinationDirectory, { recursive: true });
-  const entries = await readdir(sourceDirectory, { withFileTypes: true });
-  for (const entry of entries) {
-    const source = path.join(sourceDirectory, entry.name);
-    const destination = path.join(destinationDirectory, entry.name);
-    if (entry.isDirectory()) {
-      await copyPageAssets(source, destination);
-      continue;
-    }
-    if (!entry.isFile() || /\.(?:mjs|ts|tsx)$/.test(entry.name) || ["app.js", "bootstrap.js", "heroui.css"].includes(entry.name)) continue;
-    await cp(source, destination);
-  }
-}
-
-async function generateHeroUICSS(): Promise<string> {
-  const compiled = await compile(heroUIStylesSource, {
-    base: root,
-    from: path.join(pageSourceDirectory, "heroui.css"),
-    onDependency: () => {},
-  });
-  const result = optimize(compiled.build([]), { minify: true });
-  for (const selector of [".button{", ".card{", ".chip{", ".tabs{"]) {
-    if (!result.code.includes(selector)) throw new Error(`HeroUI component CSS is missing ${selector}`);
-  }
-  return result.code;
-}
-
-const browserBase = {
-  format: "esm" as const,
-  platform: "browser" as const,
-  target: ["chrome105", "safari16"],
-  root,
-  outDir: pageOutputDirectory,
-  clean: false,
-  hash: false,
-  minify: true,
-  sourcemap: false,
-  dts: false,
-  banner: { js: "// Generated with npm run build. Edit page/*.tsx, then rebuild." },
-};
-
-async function writePackageManifest(): Promise<void> {
-  const source = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")) as Record<string, unknown>;
-  const manifest = Object.fromEntries(Object.entries(source).filter(([key]) => (
-    !["scripts", "dependencies", "devDependencies", "optionalDependencies"].includes(key)
-  )));
-  await writeFile(path.join(outputDirectory, "package.json"), `${JSON.stringify({
-    ...manifest,
-    type: "module",
-    main: "index.mjs",
-    engines: { node: ">=20" },
-    files: ["index.mjs", "server.mjs", "page", "README.md", "LICENSE"],
-  }, null, 2)}\n`);
-}
 
 await rm(outputDirectory, { recursive: true, force: true });
 await mkdir(pageOutputDirectory, { recursive: true });
-await copyPageAssets(pageSourceDirectory, pageOutputDirectory);
+
+await viteBuild({
+  configFile: path.join(root, "vite.config.ts"),
+  mode: "production",
+  clearScreen: false,
+  build: {
+    outDir: pageOutputDirectory,
+    emptyOutDir: false,
+    rolldownOptions: {
+      input: path.join(pageSourceDirectory, "app.html"),
+    },
+  },
+});
+
+await viteBuild({
+  configFile: path.join(root, "vite.config.ts"),
+  mode: "production",
+  clearScreen: false,
+  build: {
+    outDir: path.join(root, "dist-web"),
+    emptyOutDir: true,
+  },
+});
+
+await viteBuild({
+  configFile: false,
+  logLevel: "warn",
+  build: {
+    outDir: outputDirectory,
+    emptyOutDir: false,
+    target: "node20",
+    minify: false,
+    sourcemap: false,
+    lib: {
+      entry: {
+        index: path.join(root, "src/index.ts"),
+        server: path.join(root, "src/server.ts"),
+      },
+      formats: ["es"],
+      fileName: (_format, entryName) => `${entryName}.mjs`,
+    },
+    rolldownOptions: {
+      external: [/^node:/],
+      output: { chunkFileNames: "[name]-[hash].mjs" },
+    },
+  },
+});
+
+await viteBuild({
+  configFile: false,
+  logLevel: "warn",
+  build: {
+    outDir: pageOutputDirectory,
+    emptyOutDir: false,
+    lib: {
+      entry: path.join(pageSourceDirectory, "bootstrap.ts"),
+      name: "receiptBootstrap",
+      formats: ["iife"],
+      fileName: () => "bootstrap.js",
+    },
+  },
+});
+
+await cp(path.join(pageSourceDirectory, "plugin.html"), path.join(pageOutputDirectory, "index.html"));
+await cp(path.join(pageSourceDirectory, "icon.svg"), path.join(pageOutputDirectory, "icon.svg"));
+await cp(path.join(pageSourceDirectory, "fonts"), path.join(pageOutputDirectory, "fonts"), { recursive: true });
+await cp(path.join(pageSourceDirectory, "icon.svg"), path.join(root, "dist-web", "icon.svg"));
+await cp(path.join(pageSourceDirectory, "fonts"), path.join(root, "dist-web", "fonts"), { recursive: true });
+
+const manifest = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")) as Record<string, unknown>;
+const pluginManifest = Object.fromEntries(Object.entries(manifest).filter(([key]) => (
+  !["scripts", "dependencies", "devDependencies", "optionalDependencies", "packageManager"].includes(key)
+)));
+await writeFile(path.join(outputDirectory, "package.json"), `${JSON.stringify({
+  ...pluginManifest,
+  type: "module",
+  main: "index.mjs",
+  engines: { node: "^20.19.0 || >=22.12.0" },
+  files: ["*.mjs", "page", "README.md", "LICENSE"],
+}, null, 2)}\n`);
 await Promise.all([
   cp(path.join(root, "README.md"), path.join(outputDirectory, "README.md")),
   cp(path.join(root, "LICENSE"), path.join(outputDirectory, "LICENSE")),
 ]);
-await writePackageManifest();
 
-await build({
-  ...browserBase,
-  entry: { app: path.join(pageSourceDirectory, "app.tsx") },
-  name: "receipt-page",
-  outputOptions: {
-    entryFileNames: "app.js",
-    chunkFileNames: "chunks/[name].js",
-    assetFileNames: "assets/[name][extname]",
-    codeSplitting: {
-      groups: [
-        {
-          name: "react-vendor",
-          test: /node_modules[\\/](?:react|react-dom|scheduler|use-sync-external-store)[\\/]/,
-          priority: 2,
-        },
-        {
-          name: "heroui-vendor",
-          test: /node_modules[\\/](?:@heroui|react-aria|react-stately|@internationalized|tailwind-variants|clsx)[\\/]/,
-          priority: 1,
-        },
-      ],
-    },
-  },
-});
-await build({
-  ...browserBase,
-  entry: { bootstrap: path.join(pageSourceDirectory, "bootstrap.ts") },
-  format: "iife",
-  name: "receipt-bootstrap",
-  outputOptions: { entryFileNames: "bootstrap.js" },
-});
-await build({
-  entry: {
-    index: path.join(root, "index.ts"),
-    server: path.join(root, "server.ts"),
-  },
-  format: "esm",
-  platform: "node",
-  target: "node20",
-  root,
-  outDir: outputDirectory,
-  clean: false,
-  fixedExtension: true,
-  hash: false,
-  minify: false,
-  sourcemap: false,
-  dts: false,
-  outputOptions: {
-    entryFileNames: "[name].mjs",
-    chunkFileNames: "chunks/[name].mjs",
-  },
-});
+const html = await readFile(path.join(pageOutputDirectory, "app.html"), "utf8");
+const standalone = await readFile(path.join(root, "dist-web", "index.html"), "utf8");
+if (!html.includes('type="module"') || !/\.js(?:\?|"|')/.test(html)) throw new Error("Vite did not emit the complete Magpie Web application entry.");
+if (!standalone.includes('type="module"') || !/\.js(?:\?|"|')/.test(standalone)) throw new Error("Vite did not emit the standalone Web application entry.");
+const plugin = await import(pathToFileURL(path.join(outputDirectory, "index.mjs")).href) as { PageService?: unknown };
+if (typeof plugin.PageService !== "function") throw new Error("Vite did not emit the Magpie PageService entry.");
 
-const heroUICSS = await generateHeroUICSS();
-await writeFile(path.join(pageOutputDirectory, "heroui.css"), `${heroUICSS}\n`);
-console.log("Built isolated Magpie plugin artifacts in dist/.");
+console.log("Vite 已生成 Magpie 插件 dist/ 和独立应用 dist-web/。");

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright-core";
-import { startReceiptServer } from "../server.ts";
+import { startReceiptServer } from "../src/server.ts";
 
 const ids = ["deepseek-v4.1-flash", "vendor/deepseek-v4.1-flash-free"];
 const metadata = {
@@ -38,9 +38,22 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     : { channel: "chrome" });
   context.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, serviceWorkers: "block" });
+  await page.addInitScript(`
+    class TestClipboardItem {
+      constructor(items) { this.types = Object.keys(items); this.items = items; }
+    }
+    Object.defineProperty(window, "ClipboardItem", { configurable: true, value: TestClipboardItem });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write: async (items) => {
+        window.copiedTypes = items[0]?.types || [];
+        window.copiedPng = items[0]?.items?.["image/png"];
+      } },
+    });
+  `);
   page.setDefaultTimeout(5000);
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.stack || error.message));
+  page.on("pageerror", (error) => errors.push(`${error.message}\n${error.stack || ""}`));
   await page.route("**/*", (route) => {
     const url = route.request().url();
     if (new URL(url).origin !== base) return route.abort();
@@ -58,39 +71,58 @@ test("add and restore a priced rule in an isolated receipt page", async (context
           days.push({ date: cursor.toISOString().slice(0, 10), calls: 2, tokens: 1500000, cost: 4 });
         }
         return { from: range.from, date, today: '2026-12-25', calls: 2, cost: 4, input: 1000000, output: 200000, cacheRead: 300000, days,
-          agents: [{ models: ${JSON.stringify(ids)}.map(model => ({model, calls: 1, cost: 2, input: 500000, output: 100000, cacheRead: 150000})) }] };
+          agents: [{ models: ${JSON.stringify(ids)}.map(model => ({model, providerId: 'deepseek', providerName: 'DeepSeek', calls: 1, cost: 2, input: 500000, output: 100000, cacheRead: 150000})) }] };
       }
     };` });
   });
   await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
-  await page.getByRole("tab", { name: "模型" }).click();
-  await page.locator("#model-config-root select").first().selectOption(ids[0]);
-  assert.equal(await page.locator(".model-name-field input").first().inputValue(), "deepseek");
-  for (const id of ids.slice(1)) await page.locator("#model-config-root select").first().selectOption(id);
-  assert.equal(await page.inputValue('select[aria-label="自动匹配的价格模型"]'), "deepseek-flash");
-  assert.match(await page.innerText(".model-price-preview"), /DeepSeek V4\.1 Flash/);
-  assert.equal(await page.locator(".model-tag-list .chip").count(), 2);
-  await page.getByRole("button", { name: `移除 ${ids[1]}` }).click();
-  assert.equal(await page.locator(".model-tag-list .chip").count(), 1);
-  await page.locator("#model-config-root select").first().selectOption(ids[1]);
-  assert.equal(await page.locator(".model-tag-list .chip").count(), 2);
-  await page.getByRole("button", { name: "添加归并规则" }).click();
+  const modelTab = page.locator('[role="tab"][data-settings-tab="models"]');
+  await modelTab.click();
+  await page.waitForFunction(() => document.querySelector('[data-settings-tab="models"]')?.getAttribute("aria-selected") === "true");
+  await page.locator("#model-config-root").waitFor({ state: "visible" });
+  const searchModels = page.getByRole("combobox", { name: "搜索模型目录" });
+  await page.waitForFunction(() => {
+    const input = document.querySelector<HTMLInputElement>('[aria-label="搜索模型目录"]');
+    return Boolean(input && !input.disabled);
+  });
+  const addModel = async (id: string) => {
+    await searchModels.fill(id);
+    await page.waitForFunction((modelId) => document.querySelector(`[role="option"][data-key="${CSS.escape(modelId)}"]`) !== null, id);
+    await searchModels.press("ArrowDown");
+    await searchModels.press("Enter");
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[aria-label="搜索模型目录"]')?.value === "");
+  };
+  await addModel(ids[0]);
+  assert.equal(await page.locator('[aria-label="归并显示名称"]').inputValue(), "deepseek");
+  await addModel(ids[1]);
+  const draft = page.locator("#model-config-root");
+  assert.match(await draft.locator('[aria-label="官方计价模型"]').inputValue(), /DeepSeek.*deepseek-flash.*DeepSeek V4\.1 Flash/);
+  const draftIds = page.locator('[aria-label="待归并模型 ID"]');
+  assert.equal(await draftIds.locator('button[aria-label^="移除模型 ID "]').count(), 2);
+  await draftIds.locator(`[aria-label="移除模型 ID ${ids[1]}"]`).click();
+  assert.equal(await draftIds.locator('button[aria-label^="移除模型 ID "]').count(), 1);
+  await addModel(ids[1]);
+  assert.equal(await draftIds.locator('button[aria-label^="移除模型 ID "]').count(), 2);
+  await page.locator('#model-config-root button').filter({ hasText: "添加归并规则" }).click();
   assert.deepEqual(errors, []);
-  await page.waitForFunction(() => sessionStorage.getItem("options"));
+  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings?.some((mapping: { ids: string[] }) => mapping.ids.length === 2));
   await page.reload();
-  await page.getByRole("tab", { name: "模型" }).click();
+  await modelTab.click();
   assert.match(await page.innerText("#model-config-root"), /\$0\.2709/);
-  await page.getByRole("button", { name: "重新读取价格" }).click();
-  await page.locator(".model-source-status").filter({ hasText: /3 个官方价格/ }).waitFor();
-  assert.match(await page.innerText(".model-source-status"), /3 个官方价格/);
-  assert.match(await page.innerText(".model-rule-card"), /DeepSeek V4\.1 Flash/);
+  const pricesReloaded = page.waitForResponse((response) => response.url().includes("/api/metadata/prices?refresh=1") && response.ok());
+  await page.getByRole("button", { name: "重新读取价格和模型目录" }).click();
+  await pricesReloaded;
+  await page.locator("#model-price-source-status").filter({ hasText: /3 个官方价格/ }).waitFor();
+  assert.match(await page.innerText("#model-price-source-status"), /3 个官方价格/);
+  const savedRules = page.locator('[aria-label="已保存的模型归并规则"]');
+  const deepseekRule = savedRules.locator("li").filter({ hasText: "deepseek" }).first();
+  assert.match(await deepseekRule.locator('[aria-label="官方计价模型 deepseek"]').inputValue(), /DeepSeek.*deepseek-flash/);
   assert.match(await page.innerText("#model-config-root"), /当前区间估算 \$0\.2709/);
-  const savedPriceSelector = page.locator('select[aria-label="计价模型 deepseek"]');
-  await savedPriceSelector.selectOption("@original");
-  assert.match(await page.innerText(".model-rule-card"), /按归并后的上游记录计价/);
-  await savedPriceSelector.selectOption("");
-  assert.match(await page.innerText(".model-rule-card"), /自动匹配官方价格/);
-  assert.match(await page.innerText(".model-rule-card"), /当前区间估算 \$0\.2709/);
+  await deepseekRule.locator('[aria-label="官方计价模型 deepseek"]').fill("deepseek-flash");
+  await page.locator('[role="option"][data-key="deepseek-flash"]').focus();
+  await deepseekRule.locator('[aria-label="官方计价模型 deepseek"]').press("ArrowDown");
+  await deepseekRule.locator('[aria-label="官方计价模型 deepseek"]').press("Enter");
+  assert.match(await deepseekRule.innerText(), /当前区间估算 \$0\.2709/);
 
   const screenshotDirectory = process.env.RECEIPT_SCREENSHOTS;
   if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
@@ -100,8 +132,8 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   const assertLayout = async (width: number, { dark = false, screenshotName }: { dark?: boolean; screenshotName?: string } = {}) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
-    await page.getByRole("tab", { name: "模型" }).click();
-    await page.locator(".model-tag-list .chip").first().waitFor();
+    await modelTab.click();
+    await page.locator('[aria-label="deepseek 上游模型 ID"]').waitFor();
     assert.equal(await page.locator(".settings-panel:visible").count(), 1,
       `${width}px should render only the selected settings panel`);
     const layout = await page.evaluate(() => {
@@ -126,7 +158,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       assert.ok(layout.controls.top <= layout.frame.top + 1,
         `${width}px settings should precede preview (${layout.controls.top} vs ${layout.frame.top})`);
     }
-    const modelSelect = await page.locator('#model-config-root select[aria-label="选择上游模型 ID"]:visible').boundingBox();
+    const modelSelect = await page.getByRole("combobox", { name: "搜索模型目录" }).boundingBox();
     const periodLabels = await page.locator('[data-period="month"]').evaluate((node) => ({
       label: getComputedStyle(node.querySelector(".period-label")!).display,
       compact: getComputedStyle(node.querySelector(".period-compact")!).display,
@@ -135,13 +167,14 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     assert.equal(periodLabels.compact !== "none", width <= 520);
     assert.ok(modelSelect && modelSelect.width >= 150,
       `model selector is too narrow at ${width}px (${modelSelect?.width ?? "missing"})`);
-    const priceUrl = await page.locator('#model-config-root input[placeholder^="https://"]:visible').boundingBox();
+    const priceUrl = await page.getByRole("textbox", { name: "价格接口" }).boundingBox();
     assert.ok(priceUrl && priceUrl.width >= 150,
       `price URL input is too narrow at ${width}px (${priceUrl?.width ?? "missing"})`);
     const tabIds = await page.locator('[role="tab"][data-settings-tab]').evaluateAll((tabs) => (
       tabs.map((tab) => (tab as HTMLElement).dataset.settingsTab || "")
     ));
     const tabLabels = new Map([
+      ["overview", "概览"],
       ["export", "导出"],
       ["content", "内容"],
       ["fonts", "字体"],
@@ -160,7 +193,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       const tabScrollWidth = await page.evaluate(() => document.scrollingElement?.scrollWidth || document.documentElement.scrollWidth);
       assert.ok(tabScrollWidth <= width + 1, `${tabId} overflows horizontally at ${width}px`);
     }
-    await page.getByRole("tab", { name: "模型" }).click();
+    await modelTab.click();
     if (screenshotName) await screenshot(screenshotName);
   };
 
@@ -170,10 +203,68 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   }
   await assertLayout(1440, { dark: true });
   await page.emulateMedia({ colorScheme: "light" });
-  await page.getByRole("tab", { name: "模块" }).click();
+  await page.locator('[role="tab"][data-settings-tab="modules"]').click();
   await screenshot("receipt-modules-1440.png");
-  await page.getByRole("tab", { name: "导出" }).click();
+  await page.locator('[role="tab"][data-settings-tab="export"]').click();
   await screenshot("receipt-export-1440.png");
+
+  const selectByLabel = async (label: string, option: RegExp) => {
+    await page.getByRole("button", { name: new RegExp(label) }).click();
+    await page.getByRole("option", { name: option }).click();
+  };
+  await page.locator('[role="tab"][data-settings-tab="content"]').click();
+  await selectByLabel("Token 显示格式", /紧凑单位/);
+  await selectByLabel("Token 单位换算", /自动/);
+  await page.waitForFunction(() => document.querySelector(".module-tokens .receipt-line.strong .receipt-line-value")?.textContent?.includes("1.5M"));
+  await selectByLabel("Token 显示格式", /完整单位/);
+  await selectByLabel("Token 单位换算", /百万 Token/);
+  await page.waitForFunction(() => document.querySelector(".module-tokens .receipt-line.strong .receipt-line-value")?.textContent?.includes("1.5 M tokens"));
+  await selectByLabel("Token 显示格式", /分组数字/);
+  await selectByLabel("Token 单位换算", /^Token$/);
+
+  await page.locator('[role="tab"][data-settings-tab="export"]').click();
+  await selectByLabel("图片格式", /PNG/);
+  await selectByLabel("清晰度", /2×/);
+  await page.getByRole("button", { name: "复制渲染图片" }).click();
+  await page.locator(".settings-panel:visible [role='status']").filter({ hasText: /图片已复制/ }).waitFor();
+  assert.deepEqual(await page.evaluate(() => (window as typeof window & { copiedTypes?: string[] }).copiedTypes), ["image/png"]);
+  const copiedImage = await page.evaluate(async () => {
+    const blob = (window as typeof window & { copiedPng?: Blob }).copiedPng;
+    if (!blob) return null;
+    const image = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    context.drawImage(image, 0, 0);
+    const stamp = document.querySelector(".receipt-stamp")?.getBoundingClientRect();
+    const receipt = document.querySelector("#receipt")?.getBoundingClientRect();
+    if (!stamp || !receipt) return null;
+    const left = Math.max(0, Math.floor((stamp.left - receipt.left) * image.width / receipt.width));
+    const top = Math.max(0, Math.floor((stamp.top - receipt.top) * image.height / receipt.height));
+    const width = Math.min(image.width - left, Math.ceil(stamp.width * image.width / receipt.width));
+    const height = Math.min(image.height - top, Math.ceil(stamp.height * image.height / receipt.height));
+    const pixels = context.getImageData(left, top, width, height).data;
+    let chroma = 0;
+    let sampled = 0;
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      const red = pixels[offset];
+      const green = pixels[offset + 1];
+      const blue = pixels[offset + 2];
+      if (Math.min(red, green, blue) >= 190) continue;
+      sampled += 1;
+      chroma = Math.max(chroma, Math.max(red, green, blue) - Math.min(red, green, blue));
+    }
+    return { width: image.width, height: image.height, sampled, chroma };
+  });
+  assert.ok(copiedImage && copiedImage.width > 0 && copiedImage.height > 0, "clipboard should contain a rendered PNG");
+  assert.ok(copiedImage.sampled > 0, "clipboard should render an icon in the receipt");
+  assert.ok(copiedImage.chroma <= 16, `printed icons in the copied PNG should remain effectively monochrome (chroma ${copiedImage.chroma})`);
+  await page.getByRole("button", { name: "PNG 导出小票" }).click();
+  await page.locator(".settings-panel:visible [role='status']").filter({ hasText: /PNG 已生成/ }).waitFor();
+  const exportedFiles = await readdir(directory);
+  assert.ok(exportedFiles.some((name) => /^magpie-receipt-.*\.png$/.test(name)), "PNG export should stay inside the isolated test directory");
 
   for (const period of ["month", "all"]) {
     await page.locator(`[data-period="${period}"]`).click();
@@ -195,10 +286,13 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await screenshot(`receipt-trend-${period}-1440.png`);
   }
   const allPeriods = await page.locator(".trend-mark").count();
-  assert.equal(allPeriods, 48, "all history should include every month from 2023 through December 2026");
-  assert.match(await page.innerText("#receipt-period-text"), /全部历史 · 2023-01-01 — 2026-12-25/);
-  assert.match(await page.locator(".trend-caption").innerText(), /共 48 个月/);
-  assert.match(await page.locator(".trend-caption").innerText(), /2023\/01 至 2026\/12 · 共 48 个月/);
+  const today = await page.evaluate(() => new Intl.DateTimeFormat("sv-SE").format(new Date()));
+  const currentMonth = today.slice(0, 7).replace("-", "/");
+  const monthCount = (Number(today.slice(0, 4)) - 2023) * 12 + Number(today.slice(5, 7));
+  assert.equal(allPeriods, monthCount, "all history should include every month since January 2023");
+  assert.match(await page.innerText("#receipt-period-text"), new RegExp(`全部历史 · 2023-01-01 00:00:00 — ${today} \\d{2}:\\d{2}:\\d{2}`));
+  assert.match(await page.locator(".trend-caption").innerText(), new RegExp(`共 ${monthCount} 个月`));
+  assert.match(await page.locator(".trend-caption").innerText(), new RegExp(`2023/01 至 ${currentMonth} · 共 ${monthCount} 个月`));
   assert.doesNotMatch(await page.locator(".trend-caption").innerText(), /最近\s*14\s*天/);
   const bars = await page.locator(".trend-bar").evaluateAll((nodes) => nodes.map((node) => {
     const parent = node.parentElement;
@@ -209,25 +303,18 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     assert.ok(bars[index - 1].right <= bars[index].left + 1,
       `rendered trend bars overlap in slots ${index - 1} and ${index}`);
   }
-  await page.evaluate(() => {
-    const options = JSON.parse(sessionStorage.getItem("options") || "{}");
-    options.modules = options.modules.map((module: { id: string; enabled: boolean }) => (
-      module.id === "agents" ? { ...module, enabled: true } : module
-    ));
-    sessionStorage.setItem("options", JSON.stringify(options));
-  });
-  await page.reload();
-  await page.locator(".module-agents .receipt-line").first().waitFor();
+  await page.locator(".module-models .receipt-model-row").first().waitFor();
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
-    for (const selector of [".module-models .receipt-line", ".module-agents .receipt-line"]) {
+    for (const selector of [".module-models .receipt-model-row", ".module-providers .receipt-provider-row"]) {
       const rows = await page.locator(selector).evaluateAll((nodes) => nodes.map((node) => {
-        const label = node.querySelector(".receipt-line-label")?.getBoundingClientRect();
-        const value = node.querySelector(".receipt-line-value")?.getBoundingClientRect();
+        const content = node.querySelector(":scope > div > div");
+        const label = content?.children[0]?.getBoundingClientRect();
+        const value = content?.children[1]?.getBoundingClientRect();
         return label && value ? { labelRight: label.right, valueLeft: value.left } : null;
       }));
       assert.ok(rows.length > 0, `${selector} should render rows at ${width}px`);
-      for (const row of rows) {
+      for (const row of rows.filter(Boolean)) {
         assert.ok(row && row.labelRight <= row.valueLeft + 1,
           `${selector} label and amount columns should not overlap at ${width}px`);
       }
@@ -251,8 +338,8 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.reload();
-  await page.getByRole("tab", { name: "模型" }).click();
-  await page.locator(".model-rule-card").nth(23).waitFor();
+  await page.locator('[role="tab"][data-settings-tab="models"]').click();
+  await page.locator('[aria-label="已保存的模型归并规则"]').locator("li").nth(23).waitFor();
   const stickyState = await page.locator(".sidebar").evaluate((node) => ({
     position: getComputedStyle(node).position,
     scrollHeight: node.scrollHeight,

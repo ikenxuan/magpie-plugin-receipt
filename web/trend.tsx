@@ -1,5 +1,6 @@
 import type { DaySummary } from "./core.ts";
 
+export type TrendUnit = "day" | "week" | "month" | "quarter" | "year";
 export type TrendBucket = {
   start: string;
   end: string;
@@ -7,15 +8,18 @@ export type TrendBucket = {
   calls: number;
   unit: TrendUnit;
 };
-
-type TrendUnit = "day" | "week" | "month" | "quarter" | "year";
+export type TrendChartProps = {
+  points: TrendBucket[];
+  label: string;
+  formatMoney: (amount: number) => string;
+};
 
 const DAY_MS = 86_400_000;
 const CHART_WIDTH = 624;
 const PLOT_TOP = 12;
 const PLOT_BOTTOM = 136;
 
-function parseDate(value: string): Date | null {
+export function parseDate(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? parsed : null;
@@ -66,7 +70,7 @@ function nextBucket(value: string, unit: TrendUnit): string {
   return parsed.toISOString().slice(0, 10);
 }
 
-function chooseUnit(spanDays: number): "day" | "week" | "month" | "quarter" | "year" {
+function chooseUnit(spanDays: number): TrendUnit {
   if (spanDays <= 45) return "day";
   if (spanDays <= 370) return "week";
   if (spanDays <= 5_480) return "month";
@@ -86,12 +90,13 @@ export function aggregateTrend(days: DaySummary[], rangeStart = "", rangeEnd = "
       tokens: (current?.tokens ?? 0) + Math.max(0, Number(point.tokens) || 0),
     });
   }
+
   const ordered = [...normalized.values()].sort((first, second) => first.date.localeCompare(second.date));
   if (!ordered.length) return [];
 
   const validRangeStart = parseDate(rangeStart)?.toISOString().slice(0, 10);
   const validRangeEnd = parseDate(rangeEnd)?.toISOString().slice(0, 10);
-  const start = validRangeStart && validRangeStart !== "all" ? validRangeStart : ordered[0].date;
+  const start = validRangeStart || ordered[0].date;
   const end = validRangeEnd && validRangeEnd >= start ? validRangeEnd : ordered.at(-1)!.date;
   const spanDays = Math.floor((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY_MS) + 1;
   const unit = chooseUnit(spanDays);
@@ -107,8 +112,7 @@ export function aggregateTrend(days: DaySummary[], rangeStart = "", rangeEnd = "
 
   for (const point of ordered) {
     if (point.date < start || point.date > end) continue;
-    const key = bucketStart(point.date, unit);
-    const bucket = buckets.get(key);
+    const bucket = buckets.get(bucketStart(point.date, unit));
     if (bucket) {
       bucket.cost += point.cost;
       bucket.calls += point.calls;
@@ -117,24 +121,32 @@ export function aggregateTrend(days: DaySummary[], rangeStart = "", rangeEnd = "
   return [...buckets.values()];
 }
 
-function selectedTicks(length: number): Set<number> {
-  const count = Math.min(length, 7);
-  return new Set(Array.from({ length: count }, (_, index) => (
-    count <= 1 ? 0 : Math.round(index * (length - 1) / (count - 1))
-  )));
+function trendTicks(points: TrendBucket[]) {
+  const count = Math.min(points.length, 7);
+  const step = (points.length - 1) / Math.max(1, count - 1);
+  const slot = CHART_WIDTH / points.length;
+  const maxWidth = Math.max(1, Math.floor(step)) * slot - 8;
+  return new Map(Array.from({ length: count }, (_, position) => {
+    const index = Math.round(position * step);
+    const point = points[index];
+    const label = formatDate(point.start, point.unit);
+    const width = Math.min(maxWidth, label.length * 9);
+    const inset = width / 2 + 3;
+    const center = Math.max(inset, Math.min(CHART_WIDTH - inset, (index + 0.5) * slot));
+    return [index, { label, width, center }] as const;
+  }));
 }
 
-export function renderTrendChart(points: TrendBucket[], label: string, formatMoney: (amount: number) => string): string {
-  const description = points.length
-    ? `${label}. ${points.length} 个时间段，从 ${points[0].start} 到 ${points.at(-1)!.end}。费用最高的时间段是 ${points.reduce((largest, point) => point.cost > largest.cost ? point : largest).start}，${formatMoney(Math.max(...points.map((point) => point.cost)))}。`
-    : `${label}暂无可用数据。`;
-  if (!points.length) return `<p class="trend-empty">所选区间没有逐日用量记录。</p>`;
+export default function TrendChart({ points, label, formatMoney }: TrendChartProps) {
+  if (!points.length) {
+    return <p className="trend-empty m-0 p-3 text-center text-[22px] text-(--receipt-muted) [font-family:var(--receipt-font-body)]">所选区间没有逐日用量记录。</p>;
+  }
 
   const firstPoint = points[0]!;
   const lastPoint = points.at(-1)!;
-  const interval = points.length === 1
-    ? formatDate(firstPoint.start, firstPoint.unit)
-    : `${formatDate(firstPoint.start, firstPoint.unit)} 至 ${formatDate(lastPoint.start, lastPoint.unit)}`;
+  const firstDate = formatDate(firstPoint.start, firstPoint.unit);
+  const lastDate = formatDate(lastPoint.start, lastPoint.unit);
+  const interval = points.length === 1 ? firstDate : `${firstDate} 至 ${lastDate}`;
   const periodName: Record<TrendUnit, string> = {
     day: "日",
     week: "周",
@@ -143,25 +155,58 @@ export function renderTrendChart(points: TrendBucket[], label: string, formatMon
     year: "年",
   };
   const periodSummary = `${interval} · 共 ${points.length} ${periodName[firstPoint.unit]}`;
-
-  const maxCost = Math.max(...points.map((point) => point.cost), 0);
-  const tickIndexes = selectedTicks(points.length);
+  const largest = points.reduce((current, point) => point.cost > current.cost ? point : current);
+  const description = `${label}。共 ${points.length} 个时间段，从 ${firstPoint.start} 到 ${lastPoint.end}。最高费用 ${formatMoney(largest.cost)}，始于 ${largest.start}。`;
+  const maxCost = largest.cost;
+  const tickByIndex = trendTicks(points);
   const slotWidth = CHART_WIDTH / points.length;
   const barWidth = Math.min(28, slotWidth * 0.64);
-  const scale = PLOT_BOTTOM - PLOT_TOP;
-  const bars = points.map((point, index) => {
-    const height = maxCost > 0 ? Math.max(1, point.cost / maxCost * scale) : 1;
-    const x = index * slotWidth + (slotWidth - barWidth) / 2;
-    const y = PLOT_BOTTOM - height;
-    const interval = point.start === point.end ? point.start : `${point.start} 至 ${point.end}`;
-    const title = `${interval} · ${formatMoney(point.cost)} · ${point.calls} 次调用`;
-    return `<g class="trend-mark"><rect class="trend-bar" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${barWidth.toFixed(2)}" height="${height.toFixed(2)}" rx="2"><title>${title}</title></rect>${tickIndexes.has(index) ? `<text class="trend-label" x="${(index * slotWidth + slotWidth / 2).toFixed(2)}" y="165" text-anchor="middle">${formatDate(point.start, point.unit)}</text>` : ""}</g>`;
-  }).join("");
-  const labelSafe = label.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  const descriptionSafe = description.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  return `<figure class="trend-chart-card"><svg class="trend-chart" viewBox="0 0 ${CHART_WIDTH} 184" role="img" aria-label="${labelSafe}"><title>${labelSafe}</title><desc>${descriptionSafe}</desc><line class="trend-axis" x1="0" y1="${PLOT_BOTTOM}" x2="${CHART_WIDTH}" y2="${PLOT_BOTTOM}"/>${bars}</svg><figcaption class="trend-caption"><span class="trend-period">${periodSummary}</span><span class="trend-caption-hint">悬停柱体查看费用与调用数</span></figcaption></figure>`;
-}
+  const plotHeight = PLOT_BOTTOM - PLOT_TOP;
 
-export function createTrendChart(days: DaySummary[], rangeStart: string, rangeEnd: string, label: string, formatMoney: (amount: number) => string): string {
-  return renderTrendChart(aggregateTrend(days, rangeStart, rangeEnd), label, formatMoney);
+  return (
+    <figure className="trend-chart-figure m-0 min-w-0">
+      <svg className="trend-chart block aspect-[624/184] h-auto w-full overflow-hidden [&_.trend-bar]:transition-colors [&_.trend-bar]:duration-150 [&_.trend-bar:hover]:fill-(--receipt-accent) motion-reduce:[&_.trend-bar]:transition-none" viewBox={`0 0 ${CHART_WIDTH} 184`} role="img" aria-label={`${label}，${periodSummary}，最高费用 ${formatMoney(largest.cost)}`}>
+        <title>{label}</title>
+        <desc>{description}</desc>
+        <line x1="0" y1={PLOT_BOTTOM} x2={CHART_WIDTH} y2={PLOT_BOTTOM} stroke="color-mix(in srgb, var(--receipt-ink) 22%, transparent)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+        {points.map((point, index) => {
+          const height = maxCost > 0 ? Math.max(1, point.cost / maxCost * plotHeight) : 1;
+          const barLeft = index * slotWidth + (slotWidth - barWidth) / 2;
+          const barTop = PLOT_BOTTOM - height;
+          const tick = tickByIndex.get(index);
+          const dateRange = point.start === point.end ? point.start : `${point.start} 至 ${point.end}`;
+          return (
+            <g className="trend-mark" key={point.start}>
+              <rect
+                className="trend-bar"
+                x={barLeft.toFixed(2)}
+                y={barTop.toFixed(2)}
+                width={barWidth.toFixed(2)}
+                height={height.toFixed(2)}
+                rx="2"
+                fill={point === lastPoint ? "var(--receipt-accent)" : "color-mix(in srgb, var(--receipt-accent) 67%, var(--receipt-paper))"}
+              ><title>{`${dateRange} · ${formatMoney(point.cost)} · ${point.calls} 次调用`}</title></rect>
+              {tick && (
+                <text
+                  className="trend-label"
+                  x={tick.center.toFixed(2)}
+                  y="165"
+                  textAnchor="middle"
+                  textLength={tick.width.toFixed(2)}
+                  lengthAdjust="spacingAndGlyphs"
+                  fontFamily="var(--receipt-font-values)"
+                  fontSize="15"
+                  fill="var(--receipt-muted)"
+                >{tick.label}</text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      <figcaption className="trend-caption mt-1 flex flex-wrap justify-center gap-x-3.5 gap-y-1 text-center text-[16px] text-(--receipt-muted) [font-family:var(--receipt-font-body)] [overflow-wrap:anywhere]">
+        <span className="trend-period font-semibold text-(--receipt-ink) tabular-nums">{periodSummary}</span>
+        <span className="trend-caption-hint">悬停柱体查看费用与调用数</span>
+      </figcaption>
+    </figure>
+  );
 }

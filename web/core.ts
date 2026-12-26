@@ -32,6 +32,9 @@ export type ReceiptModule = {
 export type ModelSummary = {
   name: string;
   model: string;
+  sourceIds?: string[];
+  iconHint?: string;
+  providerIcon?: string;
   calls: number;
   cost: number;
   tokens: number;
@@ -39,10 +42,22 @@ export type ModelSummary = {
   output?: number;
   cacheRead?: number;
   cacheWrite?: number;
+  cacheWrite1h?: number;
+  cacheWrite12h?: number;
+  audioInput?: number;
+  audioOutput?: number;
+  imageInput?: number;
+  imageCacheRead?: number;
+  imageOutput?: number;
+  imageCount?: number;
 };
-export type AgentSummary = { name: string; calls: number; cost: number; tokens: number };
+type UsageTotals = { id: string; name: string; calls: number; cost: number; tokens: number; iconSrc?: string };
+export type ProviderSummary = UsageTotals;
+export type AgentSummary = UsageTotals & { models: ModelSummary[]; moreModels: number };
+type ModelUsage = ModelSummary & { agentId: string; providerId: string; providerName: string; providerIcon?: string };
 export type DaySummary = { date: string; calls: number; tokens: number; cost: number };
 export type UsageSummary = {
+  capturedAt: number;
   from: string;
   date: string;
   today: string;
@@ -62,18 +77,28 @@ export type UsageSummary = {
   zone: string;
   moreAgents: number;
   modelDetailsIncomplete: boolean;
+  modelUsage: ModelUsage[];
   models: ModelSummary[];
   agents: AgentSummary[];
+  providers: ProviderSummary[];
   days: DaySummary[];
 };
-type WorkingModelSummary = ModelSummary & Required<Pick<ModelSummary, "input" | "output" | "cacheRead" | "cacheWrite">>;
+const USAGE_FIELDS = [
+  "input", "output", "cacheRead", "cacheWrite", "cacheWrite1h", "cacheWrite12h",
+  "audioInput", "audioOutput", "imageInput", "imageCacheRead", "imageOutput", "imageCount",
+] as const;
 
-function createWorkingModelSummary(name: string): WorkingModelSummary {
-  const model = { name, model: name, calls: 0, cost: 0, tokens: 0 } as WorkingModelSummary;
-  for (const field of ["input", "output", "cacheRead", "cacheWrite"] as const) {
-    Object.defineProperty(model, field, { value: 0, writable: true, enumerable: false, configurable: true });
+function addModelUsage(model: ModelSummary, entry: UnknownRecord): void {
+  for (const field of USAGE_FIELDS) {
+    const raw = entry[field];
+    const count = typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
+    const complete = !Object.hasOwn(model, field) || model[field] !== undefined;
+    Object.defineProperty(model, field, {
+      value: complete && count >= 0 && Number.isFinite(count) ? (model[field] ?? 0) + count : undefined,
+      enumerable: false,
+      configurable: true,
+    });
   }
-  return model;
 }
 export type ModelCatalogEntry = {
   id: string;
@@ -104,9 +129,13 @@ export type BillingUsage = {
   cacheWrite12h?: number;
   audioInput?: number;
   audioOutput?: number;
+  imageInput?: number;
+  imageCacheRead?: number;
+  imageOutput?: number;
   imageCount?: number;
   params?: Record<string, BillingValue>;
   parameters?: Record<string, BillingValue>;
+  headers?: Record<string, string>;
 };
 export type ReceiptOptions = {
   brand: string;
@@ -135,7 +164,7 @@ export type ReceiptOptions = {
   priceConfigUrl?: string;
 };
 type UnknownRecord = Record<string, unknown>;
-type BillingValue = number | string | boolean;
+type BillingValue = number | string | boolean | null;
 type BillingToken =
   | { type: "number"; value: number }
   | { type: "string" | "identifier" | "operator" | "eof"; value: string };
@@ -263,8 +292,8 @@ export const MODULES: ReceiptModule[] = [
   { id: "tokens", label: "Token 明细", description: "输入、输出与缓存 Token 合计", enabled: true },
   { id: "calls", label: "网关调用", description: "总调用、成功与错误响应", enabled: true },
   { id: "cache", label: "缓存用量", description: "缓存读取、写入与未知状态", enabled: false },
-  { id: "models", label: "模型分项", description: "按模型 ID 合并费用与调用量", enabled: true },
-  { id: "agents", label: "应用分项", description: "按调用应用汇总费用与 Token", enabled: false },
+  { id: "models", label: "模型分项", description: "按应用列出模型、费用与用量", enabled: true },
+  { id: "providers", label: "供应商分项", description: "按上游供应商汇总费用与用量", enabled: true },
   { id: "trend", label: "趋势统计", description: "按统计区间查看每日费用变化", enabled: true },
   { id: "note", label: "自定义备注", description: "票面中间的个人留言", enabled: false },
   { id: "barcode", label: "票据条形码", description: "可调高度的 Code 39 装饰条码", enabled: true },
@@ -511,7 +540,7 @@ function billingTokens(source: string): BillingToken[] {
     const operator = ["<=", ">=", "==", "!=", "&&", "||"].find((value) => rest.startsWith(value));
     if (operator) { tokens.push({ type: "operator", value: operator }); index += operator.length; continue; }
     const character = rest[0];
-    if (character && "+-*/%<>()?,:".includes(character)) { tokens.push({ type: "operator", value: character }); index += 1; continue; }
+    if (character && "+-*/%<>()?,:!".includes(character)) { tokens.push({ type: "operator", value: character }); index += 1; continue; }
     throw new Error(`Unsupported billing expression token near ${rest.slice(0, 16)}`);
   }
   tokens.push({ type: "eof", value: "" });
@@ -519,45 +548,120 @@ function billingTokens(source: string): BillingToken[] {
 }
 
 function billingValue(value: BillingValue): number {
-  if (typeof value === "boolean") return value ? 1 : 0;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : 0;
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("Invalid numeric billing value");
+  return value;
 }
+
+function zonedTimeParts(date: Date, zone: string): Record<string, string> {
+  const format = (timeZone: string): Record<string, string> => Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      weekday: "short",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      hourCycle: "h23",
+    }).formatToParts(date).map((part) => [part.type, part.value]),
+  );
+  try {
+    return format(zone.trim() || "UTC");
+  } catch {
+    return format("UTC");
+  }
+}
+
+const WEEKDAY_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
 
 /** Evaluate a new-api billing expression and return its USD amount. */
 export function evaluateBillingExpression(expression: string, usage: BillingUsage = {}, at: Date = new Date()): number {
   if (typeof expression !== "string" || !expression.trim()) throw new Error("Billing expression is empty");
-  const tokens = billingTokens(expression);
+  const tokens = billingTokens(expression.trim().replace(/^v1:/, ""));
+  const identifiers = new Set(tokens.filter((token) => token.type === "identifier").map((token) => token.value));
+  if (identifiers.has("image_count") && usage.imageCount !== undefined
+      && (!Number.isInteger(usage.imageCount) || usage.imageCount < 1 || usage.imageCount > 128)) {
+    throw new Error("Invalid image count");
+  }
   let cursor = 0;
   const peek = (): BillingToken => tokens[cursor] ?? { type: "eof", value: "" };
   const take = (value?: string): BillingToken => {
     if (value && peek().value !== value) throw new Error(`Expected ${value} in billing expression`);
     return tokens[cursor++] ?? { type: "eof", value: "" };
   };
+  const cacheRead = positive(usage.cacheRead);
+  const write1h = positive(usage.cacheWrite1h);
+  const write12h = positive(usage.cacheWrite12h);
+  const shortWrite = Math.max(0, positive(usage.cacheWrite) - write1h - write12h);
+  const imageInput = positive(usage.imageInput);
+  const imageCache = positive(usage.imageCacheRead);
+  const imageSplit = identifiers.has("img_cr") && imageCache <= cacheRead && imageCache <= imageInput
+    ? imageCache : 0;
+  const billableWrite = shortWrite + (identifiers.has("cc1h") ? 0 : write1h * 1.6)
+    + (identifiers.has("cc12h") ? 0 : write12h * 2);
+  const separateCache = usage.input !== undefined || usage.promptTokens === undefined;
+  const input = positive(usage.input ?? usage.promptTokens);
+  const len = separateCache ? input + cacheRead + shortWrite + write1h + write12h : input;
   const vars = {
-    p: positive(usage.input ?? usage.promptTokens),
-    c: positive(usage.output ?? usage.completionTokens),
-    cr: positive(usage.cacheRead),
-    cc: positive(usage.cacheWrite),
-    cc1h: positive(usage.cacheWrite1h),
-    cc12h: positive(usage.cacheWrite12h),
+    p: Math.max(0, len - cacheRead - shortWrite - write1h - write12h
+      + (identifiers.has("cr") ? 0 : cacheRead - imageSplit) + (identifiers.has("cc") ? 0 : billableWrite)
+      - (identifiers.has("ai") ? positive(usage.audioInput) : 0)
+      - (identifiers.has("img") ? imageInput - imageSplit : 0)),
+    c: Math.max(0, positive(usage.output ?? usage.completionTokens)
+      - (identifiers.has("ao") ? positive(usage.audioOutput) : 0)
+      - (identifiers.has("img_o") ? positive(usage.imageOutput) : 0)),
+    cr: cacheRead - imageSplit,
+    cc: billableWrite,
+    cc1h: write1h,
+    cc12h: write12h,
     ai: positive(usage.audioInput),
     ao: positive(usage.audioOutput),
-    len: positive(usage.input ?? usage.promptTokens),
-    image_count: positive(usage.imageCount),
-    n: positive(usage.imageCount),
+    len,
+    img: imageInput - imageSplit,
+    img_cr: imageSplit,
+    img_o: positive(usage.imageOutput),
+    image_count: usage.imageCount === undefined ? 1 : positive(usage.imageCount),
   };
   const parameters = usage.params && typeof usage.params === "object"
     ? usage.params
     : (usage.parameters && typeof usage.parameters === "object" ? usage.parameters : {});
   const date = at instanceof Date && Number.isFinite(at.getTime()) ? at : new Date();
+  const zones = new Map<string, Record<string, string>>();
   const call = (name: string, args: BillingValue[]): BillingValue => {
+    const arity = ["tier", "has", "max", "min"].includes(name) ? 2 : 1;
+    if (args.length !== arity) throw new Error(`Invalid billing arguments: ${name}`);
     switch (name) {
       case "tier": return billingValue(args[1]);
       case "fixed": return billingValue(args[0]) * 1_000_000;
-      case "weekday": return date.getUTCDay();
-      case "hour": return date.getUTCHours();
-      case "param": return parameters[String(args[0] ?? "")] ?? 0;
+      case "param": {
+        const key = String(args[0] ?? "").trim();
+        return Object.hasOwn(parameters, key) ? parameters[key] : null;
+      }
+      case "header": {
+        const key = String(args[0] ?? "").trim().toLocaleLowerCase();
+        const value = Object.entries(usage.headers || {}).find(([name]) => name.trim().toLocaleLowerCase() === key)?.[1];
+        return value ?? "";
+      }
+      case "has": return args[0] !== null && args[1] !== null && String(args[1]) !== ""
+        && String(args[0]).includes(String(args[1]));
+      case "hour": case "minute": case "weekday": case "month": case "day": {
+        const zone = String(args[0] ?? "UTC");
+        const parts = zones.get(zone) ?? zonedTimeParts(date, zone);
+        zones.set(zone, parts);
+        return name === "weekday" ? WEEKDAY_INDEX[parts.weekday] : Number(parts[name]);
+      }
+      case "max": return Math.max(billingValue(args[0]), billingValue(args[1]));
+      case "min": return Math.min(billingValue(args[0]), billingValue(args[1]));
+      case "abs": return Math.abs(billingValue(args[0]));
+      case "ceil": return Math.ceil(billingValue(args[0]));
+      case "floor": return Math.floor(billingValue(args[0]));
       default: throw new Error(`Unsupported billing function: ${name}`);
     }
   };
@@ -568,8 +672,8 @@ export function evaluateBillingExpression(expression: string, usage: BillingUsag
     if (token.type === "identifier") {
       take();
       if (peek().value !== "(") {
-        const variable = vars[token.value as keyof typeof vars];
-        if (variable !== undefined) return variable;
+        if (token.value === "nil" || token.value === "null") return null;
+        if (Object.hasOwn(vars, token.value)) return vars[token.value as keyof typeof vars];
         if (token.value === "true") return true;
         if (token.value === "false") return false;
         throw new Error(`Unknown billing variable: ${token.value}`);
@@ -581,7 +685,12 @@ export function evaluateBillingExpression(expression: string, usage: BillingUsag
       return call(token.value, args);
     }
     if (token.value === "(") { take(); const value = expressionPart(0); take(")"); return value; }
-    if (token.value === "+" || token.value === "-") { take(); const value = primary(); return token.value === "-" ? -billingValue(value) : billingValue(value); }
+    if (token.value === "+" || token.value === "-" || token.value === "!") {
+      take();
+      const value = primary();
+      if (token.value === "!") return !Boolean(value);
+      return token.value === "-" ? -billingValue(value) : billingValue(value);
+    }
     throw new Error("Expected billing expression value");
   };
   const precedence: Record<string, number> = { "||": 1, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6 };
@@ -598,8 +707,8 @@ export function evaluateBillingExpression(expression: string, usage: BillingUsag
       case "+": return billingValue(left) + billingValue(right);
       case "-": return billingValue(left) - billingValue(right);
       case "*": return billingValue(left) * billingValue(right);
-      case "/": return billingValue(right) === 0 ? 0 : billingValue(left) / billingValue(right);
-      case "%": return billingValue(right) === 0 ? 0 : billingValue(left) % billingValue(right);
+      case "/": return billingValue(left) / billingValue(right);
+      case "%": return billingValue(left) % billingValue(right);
       default: throw new Error(`Unsupported billing operator: ${operator}`);
     }
   };
@@ -620,60 +729,141 @@ export function evaluateBillingExpression(expression: string, usage: BillingUsag
   }
   const value = expressionPart(0);
   if (peek().type !== "eof") throw new Error("Unexpected trailing billing expression input");
-  return Math.max(0, billingValue(value)) / 1_000_000;
+  const amount = billingValue(value);
+  if (amount < 0) throw new Error("Negative billing result");
+  return amount / 1_000_000;
 }
 
-export function summarizeUsage(day: unknown = {}): UsageSummary {
+function byCost(left: Pick<UsageTotals, "cost" | "name">, right: Pick<UsageTotals, "cost" | "name">): number {
+  return right.cost - left.cost || left.name.localeCompare(right.name);
+}
+
+function accumulateModel(models: Map<string, ModelSummary>, entry: ModelUsage, name: string, cost: number, iconHint?: string) {
+  const model = models.get(name) ?? { name, model: name, calls: 0, cost: 0, tokens: 0 };
+  const sourceIds = [...new Set([...(model.sourceIds ?? []), ...(entry.sourceIds ?? []), entry.model])];
+  if (sourceIds.length > 1 || sourceIds[0] !== name) model.sourceIds = sourceIds;
+  else delete model.sourceIds;
+  model.calls += entry.calls;
+  model.cost += cost;
+  model.tokens += entry.tokens;
+  if (iconHint) model.iconHint ??= iconHint;
+  if (entry.providerIcon) model.providerIcon ??= entry.providerIcon;
+  addModelUsage(model, entry);
+  models.set(name, model);
+}
+
+type ModelAdjustment = { name: string; cost?: number; iconHint: string };
+
+function groupUsage(agents: AgentSummary[], modelUsage: ModelUsage[], adjustments?: Map<ModelUsage, ModelAdjustment>) {
+  const models = new Map<string, ModelSummary>();
+  const providers = new Map<string, ProviderSummary>();
+  const agentModels = new Map<string, Map<string, ModelSummary>>();
+  const pricedAgents = new Set<string>();
+  for (const entry of modelUsage) {
+    const adjustment = adjustments?.get(entry);
+    const { name, iconHint } = adjustment ?? entry;
+    const cost = adjustment?.cost ?? entry.cost;
+    if (adjustment?.cost !== undefined) pricedAgents.add(entry.agentId);
+    accumulateModel(models, entry, name, cost, iconHint);
+    const children = agentModels.get(entry.agentId) ?? new Map<string, ModelSummary>();
+    accumulateModel(children, entry, name, cost, iconHint);
+    agentModels.set(entry.agentId, children);
+
+    if (!entry.providerId && !entry.providerName) continue;
+    const id = entry.providerId || entry.providerName;
+    const key = entry.providerId ? `id:${id}` : `name:${id}`;
+    const provider = providers.get(key) ?? { id, name: id, calls: 0, cost: 0, tokens: 0 };
+    if (entry.providerName) provider.name = entry.providerName;
+    if (entry.providerIcon) provider.iconSrc ??= entry.providerIcon;
+    provider.calls += entry.calls;
+    provider.cost += cost;
+    provider.tokens += entry.tokens;
+    providers.set(key, provider);
+  }
+  return {
+    models: [...models.values()].sort(byCost),
+    providers: [...providers.values()].sort(byCost),
+    agents: agents.map((agent) => {
+      const children = [...(agentModels.get(agent.id)?.values() ?? [])].sort(byCost);
+      const cost = pricedAgents.has(agent.id) ? replaceModelCost(agent.cost, agent.models, children) : agent.cost;
+      return { ...agent, cost, models: children };
+    }).sort(byCost),
+  };
+}
+
+function replaceModelCost(original: number, before: ModelSummary[], after: ModelSummary[]): number {
+  const sumCost = (models: ModelSummary[]) => models.reduce((sum, model) => sum + model.cost, 0);
+  return Math.max(0, original - sumCost(before)) + sumCost(after);
+}
+
+function usageTotal(value: unknown, fallback: number): number {
+  return (typeof value === "number" || (typeof value === "string" && value.trim())) && Number.isFinite(Number(value))
+    ? positive(value) : fallback;
+}
+
+function identifier(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : text(value).trim();
+}
+
+export function summarizeUsage(day: unknown = {}, capturedAt = Date.now()): UsageSummary {
   const source = asRecord(day);
-  const models = new Map<string, WorkingModelSummary>();
+  const icons = asRecord(source.icons);
+  const iconSource = (key: unknown) => {
+    if (typeof key !== "string" || !Object.hasOwn(icons, key)) return undefined;
+    const icon = text(asRecord(icons[key]).src);
+    return /^data:image\/(?:png|jpe?g|webp|svg\+xml);base64,[a-z\d+/]+={0,2}$/i.test(icon) && icon.length <= 1_000_000
+      ? icon
+      : undefined;
+  };
+  const modelUsage: ModelUsage[] = [];
   const agents = new Map<string, AgentSummary>();
+  const totals = { calls: 0, cost: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const fields = Object.keys(totals) as Array<keyof typeof totals>;
   let modelDetailsIncomplete = positive(source.moreAgents) > 0;
-
   for (const agent of records(source.agents)) {
-    const agentName = text(agent.name) || "其他应用";
-    const agentKey = text(agent.id) || agentName;
-    const agentSummary = agents.get(agentKey) || { name: agentName, calls: 0, cost: 0, tokens: 0 };
-    agentSummary.calls += positive(agent.calls);
-    agentSummary.cost += positive(agent.cost);
-    agentSummary.tokens += positive(agent.input) + positive(agent.output) + positive(agent.cacheRead) + positive(agent.cacheWrite);
-    agents.set(agentKey, agentSummary);
-    modelDetailsIncomplete ||= positive(agent.moreModels) > 0;
+    const id = identifier(agent.id) || text(agent.name).trim() || "其他应用";
+    const name = text(agent.name).trim() || id;
+    const parent: AgentSummary = agents.get(id) ?? { id, name, calls: 0, cost: 0, tokens: 0, models: [], moreModels: 0 };
+    parent.iconSrc ??= iconSource(agent.icon);
+    parent.moreModels += positive(agent.moreModels);
+    const entries = records(agent.models);
+    modelDetailsIncomplete ||= parent.moreModels > 0 || (!entries.length && (positive(agent.calls) > 0 || positive(agent.cost) > 0));
+    const aggregate = (field: keyof typeof totals) => {
+      const amount = usageTotal(agent[field], entries.reduce((sum, entry) => sum + positive(entry[field]), 0));
+      totals[field] += amount;
+      return amount;
+    };
+    parent.calls += aggregate("calls");
+    parent.cost += aggregate("cost");
+    parent.tokens += aggregate("input") + aggregate("output") + aggregate("cacheRead") + aggregate("cacheWrite");
+    agents.set(id, parent);
 
-    for (const entry of records(agent.models)) {
-      const modelName = text(entry.model) || "未知模型";
-      const key = modelName;
-      const model = models.get(key) || createWorkingModelSummary(modelName);
-      model.calls += positive(entry.calls);
-      model.cost += positive(entry.cost);
-      model.tokens += positive(entry.input) + positive(entry.output) + positive(entry.cacheRead) + positive(entry.cacheWrite);
-      for (const field of ["input", "output", "cacheRead", "cacheWrite"] as const) {
-        Object.defineProperty(model, field, {
-          value: positive(model[field]) + positive(entry[field]),
-          writable: true,
-          enumerable: false,
-          configurable: true,
-        });
-      }
-      models.set(key, model);
+    for (const entry of entries) {
+      const model = text(entry.model).trim() || "未知模型";
+      const provider = asRecord(entry.provider);
+      const usage: ModelUsage = {
+        agentId: id, name: model, model,
+        sourceIds: [model],
+        providerId: identifier(entry.provider) || identifier(entry.providerId) || identifier(provider.id),
+        providerName: text(entry.providerName).trim() || text(provider.name).trim(),
+        providerIcon: iconSource(entry.icon),
+        calls: positive(entry.calls), cost: positive(entry.cost),
+        tokens: positive(entry.input) + positive(entry.output) + positive(entry.cacheRead) + positive(entry.cacheWrite),
+      };
+      addModelUsage(usage, entry);
+      modelUsage.push(usage);
     }
   }
-
-  const input = positive(source.input);
-  const output = positive(source.output);
-  const cacheRead = positive(source.cacheRead);
-  const cacheWrite = positive(source.cacheWrite);
+  for (const field of fields) totals[field] = usageTotal(source[field], totals[field]);
+  const { input, output, cacheRead, cacheWrite } = totals;
 
   return {
+    capturedAt,
     from: text(source.from) || text(source.date),
     date: text(source.date),
     today: text(source.today) || text(source.date),
-    calls: positive(source.calls),
+    ...totals,
     errors: positive(source.errors),
-    cost: positive(source.cost),
-    input,
-    output,
-    cacheRead,
-    cacheWrite,
     reasoning: positive(source.reasoning),
     unpriced: positive(source.unpriced),
     cacheUnknown: positive(source.cacheUnknown),
@@ -683,8 +873,8 @@ export function summarizeUsage(day: unknown = {}): UsageSummary {
     zone: text(source.zone),
     moreAgents: positive(source.moreAgents),
     modelDetailsIncomplete,
-    models: [...models.values()].sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name)),
-    agents: [...agents.values()].sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name)),
+    modelUsage,
+    ...groupUsage([...agents.values()], modelUsage),
     days: records(source.days).map((point) => ({
       date: text(point.date),
       calls: positive(point.calls),
@@ -793,6 +983,38 @@ function indexModelMappings(
   return index;
 }
 
+export function estimateModelCost(expression: string, models: ModelSummary[], now = new Date()): number | null {
+  if (!expression || !models.length) return null;
+  try {
+    const identifiers = new Set(billingTokens(expression).filter((token) => token.type === "identifier").map((token) => token.value));
+    if (["param", "header", "hour", "minute", "weekday", "day", "month"].some((name) => identifiers.has(name))) return null;
+    const fixed = identifiers.has("fixed");
+    const images = identifiers.has("image_count");
+    let total = 0;
+    for (const model of models) {
+      if (images && model.imageCount === undefined) return null;
+      if (fixed && !images && !model.calls) return null;
+      if (identifiers.has("len") && model.calls !== 1) return null;
+      if (((identifiers.has("p") || identifiers.has("len")) && model.input === undefined)
+        || (identifiers.has("c") && model.output === undefined)
+        || (identifiers.has("cr") && model.cacheRead === undefined)
+        || (identifiers.has("cc") && model.cacheWrite === undefined)
+        || (identifiers.has("cc1h") && model.cacheWrite1h === undefined)
+        || (identifiers.has("cc12h") && model.cacheWrite12h === undefined)
+        || (identifiers.has("ai") && model.audioInput === undefined)
+        || (identifiers.has("ao") && model.audioOutput === undefined)
+        || (identifiers.has("img") && model.imageInput === undefined)
+        || (identifiers.has("img_cr") && model.imageCacheRead === undefined)
+        || (identifiers.has("img_o") && model.imageOutput === undefined)) return null;
+      const cost = evaluateBillingExpression(expression, model, now);
+      total += fixed && !images ? cost * model.calls : cost;
+    }
+    return Number.isFinite(total) ? total : null;
+  } catch {
+    return null;
+  }
+}
+
 export function applyModelPricing(
   summary: UsageSummary,
   options: Partial<ReceiptOptions> = {},
@@ -803,53 +1025,47 @@ export function applyModelPricing(
   const config = priceConfig?.data || priceConfig || {};
   const expressions = config.billing_expr && typeof config.billing_expr === "object" ? config.billing_expr : {};
   const mappings = indexModelMappings(options.modelMappings, priceConfig, modelCatalog);
-  const models = new Map<string, WorkingModelSummary>();
-  let pricedEntries = 0;
-  const originalModelCost = summary.models.reduce((sum, entry) => sum + positive(entry.cost), 0);
-  for (const entry of summary.models) {
-    const source = String(entry.model || entry.name || "未知模型");
-    const resolved = mappings.get(source) || { name: source, priceModel: source };
-    const model = models.get(resolved.name) || createWorkingModelSummary(resolved.name);
-    const input = positive(entry.input);
-    const output = positive(entry.output);
-    const cacheRead = positive(entry.cacheRead);
-    const cacheWrite = positive(entry.cacheWrite);
-    model.calls += positive(entry.calls);
-    model.tokens += positive(entry.tokens);
-    model.input = positive(model.input) + input;
-    model.output = positive(model.output) + output;
-    model.cacheRead = positive(model.cacheRead) + cacheRead;
-    model.cacheWrite = positive(model.cacheWrite) + cacheWrite;
-    const expression = resolved.priceModel && Object.hasOwn(expressions, resolved.priceModel) ? expressions[resolved.priceModel] : null;
-    let calculated = null;
-    if (expression) {
-      try {
-        calculated = evaluateBillingExpression(expression, {
-          input, output, cacheRead, cacheWrite,
-        }, now);
-      } catch {
-        calculated = null;
-      }
-    }
-    const cost = calculated === null ? positive(entry.cost) : calculated;
-    model.cost += cost;
-    if (calculated !== null) pricedEntries += 1;
-    models.set(resolved.name, model);
+  const catalogIcons = new Map(modelCatalog.map((item) => [item.id, item.icon || item.vendor]));
+  const groups = new Map<string, { entries: ModelUsage[]; priceModel: string }>();
+  const adjustments = new Map<ModelUsage, ModelAdjustment>();
+  for (const entry of summary.modelUsage) {
+    const source = entry.model;
+    const resolved = mappings.get(source) ?? { name: source, priceModel: source };
+    const group = groups.get(resolved.name) ?? { entries: [], priceModel: resolved.priceModel };
+    group.entries.push(entry);
+    if (group.priceModel !== resolved.priceModel) group.priceModel = "";
+    groups.set(resolved.name, group);
   }
-  const next = {
+  let priced = false;
+  for (const [name, { entries, priceModel }] of groups) {
+    const expression = !summary.modelDetailsIncomplete && priceModel && Object.hasOwn(expressions, priceModel)
+      ? expressions[priceModel] : "";
+    const costs = expression ? entries.map((entry) => estimateModelCost(expression, [entry], now)) : [];
+    const canPrice = costs.length > 0 && costs.every((amount) => amount !== null);
+    priced ||= canPrice;
+    entries.forEach((entry, index) => {
+      const iconHint = catalogIcons.get(priceModel) || catalogIcons.get(entry.model) || priceModel || entry.model;
+      adjustments.set(entry, { name, iconHint, cost: canPrice ? costs[index] : undefined });
+    });
+  }
+  const grouped = groupUsage(summary.agents, summary.modelUsage, adjustments);
+  return {
     ...summary,
-    models: [...models.values()].sort((a, b) => b.cost - a.cost || a.name.localeCompare(b.name)),
+    ...grouped,
+    cost: priced ? replaceModelCost(summary.cost, summary.models, grouped.models) : summary.cost,
   };
-  if (pricedEntries > 0) {
-    const remainder = Math.max(0, positive(summary.cost) - originalModelCost);
-    next.cost = remainder + [...models.values()].reduce((sum, model) => sum + model.cost, 0);
-  }
-  return next;
 }
 
 export function resolveModules(saved: unknown, extensions: ReceiptModule[] = []): { modules: ReceiptModule[]; unknownIds: string[] } {
   const available = [...MODULES, ...extensions];
-  const choices = records<UnknownRecord>(saved).filter((item): item is UnknownRecord & { id: string } => typeof item.id === "string");
+  const savedModules = records<UnknownRecord>(saved).filter((item): item is UnknownRecord & { id: string } => typeof item.id === "string");
+  const legacyAgents = savedModules.find((item) => item.id === "agents");
+  const savedModels = savedModules.find((item) => item.id === "models");
+  const useAgents = legacyAgents && (!savedModels || (legacyAgents.enabled === true && savedModels.enabled === false));
+  const choices = savedModules.filter((item) => item.id !== (useAgents ? "models" : "agents"))
+    .map((item) => item.id === "agents"
+      ? { ...item, id: "models", title: item.title === "应用分项" ? "模型分项" : item.title }
+      : item);
   const userOptions = new Map(choices.map((item) => [item.id, item] as const));
   const registered = new Set(available.map((module) => module.id));
   const ordered = [...new Set(choices.map((item) => text(item.id)))]
@@ -858,7 +1074,10 @@ export function resolveModules(saved: unknown, extensions: ReceiptModule[] = [])
   const used = new Set(ordered.map((module) => module.id));
 
   for (const module of available) {
-    if (!used.has(module.id)) ordered.push(module);
+    if (used.has(module.id)) continue;
+    if (module.id === "providers" && used.has("models")) {
+      ordered.splice(ordered.findIndex((item) => item.id === "models") + 1, 0, module);
+    } else ordered.push(module);
   }
 
   return {

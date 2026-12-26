@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { chromium } from "playwright-core";
+import { preview } from "vite";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const endpoints = new Map([
+  ["/llm-metadata/api/i18n/zh/newapi/vendors.json", {
+    success: true,
+    data: [{ name: "DeepSeek", description: "深度求索", status: 1 }],
+  }],
+  ["/llm-metadata/api/i18n/zh/newapi/models.json", {
+    success: true,
+    data: [{ model_name: "deepseek-flash", vendor_name: "DeepSeek", description: "DeepSeek Flash", tags: "推理,工具", status: 1 }],
+  }],
+  ["/llm-metadata/api/newapi/ratio_config-v1-base.json", {
+    success: true,
+    data: { billing_expr: { "deepseek-flash": "p * 0.15 + cr * 0.003 + c * 0.6" } },
+  }],
+]);
+
+test("standalone Web app renders examples, imports usage and persists settings", async (context) => {
+  const server = await preview({
+    configFile: path.join(root, "vite.config.ts"),
+    preview: { host: "127.0.0.1", port: 0, strictPort: true },
+  });
+  context.after(() => server.close());
+  const address = server.httpServer.address() as AddressInfo | null;
+  assert.ok(address && address.address === "127.0.0.1", "preview must bind to loopback on an ephemeral port");
+  const origin = `http://127.0.0.1:${address.port}`;
+
+  const browser = await chromium.launch(process.env.RECEIPT_BROWSER
+    ? { executablePath: process.env.RECEIPT_BROWSER }
+    : { channel: "chrome" });
+  context.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, serviceWorkers: "block" });
+  page.setDefaultTimeout(8_000);
+  const pageErrors: string[] = [];
+  const blockedExternal: string[] = [];
+  const requestedMetadata = new Set<string>();
+  page.on("pageerror", (error) => pageErrors.push(error.stack || error.message));
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin) return route.continue();
+    const metadata = endpoints.get(url.pathname);
+    if (url.origin === "https://basellm.github.io" && metadata) {
+      requestedMetadata.add(url.pathname);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(metadata) });
+    }
+    blockedExternal.push(url.href);
+    return route.abort();
+  });
+
+  await page.goto(origin, { waitUntil: "domcontentloaded" });
+  const receipt = page.locator("#receipt");
+  await receipt.waitFor({ state: "visible" });
+  await page.waitForFunction(() => {
+    const node = document.querySelector("#receipt");
+    return node?.getAttribute("aria-busy") === "false" && Boolean(node.querySelector(".total-cost"));
+  });
+  assert.match(await page.locator(".total-cost").innerText(), /[1-9]/, "example usage should show a nonzero total");
+  assert.match(await page.locator("#receipt-period-text").innerText(), /\d{4}-\d{2}-\d{2}/);
+  assert.match(await page.locator(".module-models").innerText(), /deepseek|claude/i, "example model usage should be visible");
+  assert.match(await page.locator("body").innerText(), /示例/);
+  await page.waitForFunction(() => document.querySelector("#connection-indicator")?.getAttribute("data-state") === "live");
+  await page.locator('[role="tab"][data-settings-tab="models"]').click();
+  await page.waitForFunction(() => [...document.querySelectorAll("#model-price-source-status")].some((node) => node.textContent?.includes("1 个官方价格模型")));
+  for (const endpoint of endpoints.keys()) assert.ok(requestedMetadata.has(endpoint), `missing metadata request ${endpoint}`);
+
+  await page.locator('[role="tab"][data-settings-tab="content"]').click();
+  const brand = page.locator("#brand-name");
+  await brand.fill("隔离测试品牌");
+  await page.waitForFunction(() => {
+    const value = JSON.parse(localStorage.getItem("receipt-options") || "{}");
+    return value.brand === "隔离测试品牌";
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await receipt.waitFor({ state: "visible" });
+  await page.waitForFunction(() => document.querySelector("#receipt-brand")?.textContent === "隔离测试品牌");
+
+  const today = new Date().toISOString().slice(0, 10);
+  const importedStart = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+  const imported = {
+    from: importedStart,
+    date: today,
+    today,
+    zone: "UTC",
+    calls: 7,
+    errors: 1,
+    cost: 12.34,
+    input: 10_000,
+    output: 2_000,
+    cacheRead: 1_000,
+    cacheWrite: 400,
+    days: [{ date: today, calls: 7, tokens: 13_400, cost: 12.34 }],
+    agents: [{
+      name: "导入的应用",
+      calls: 7,
+      cost: 12.34,
+      input: 10_000,
+      output: 2_000,
+      cacheRead: 1_000,
+      cacheWrite: 400,
+      models: [{
+        model: "imported-usage-model",
+        calls: 7,
+        cost: 12.34,
+        input: 10_000,
+        output: 2_000,
+        cacheRead: 1_000,
+        cacheWrite: 400,
+      }],
+    }],
+  };
+  await page.locator("#usage-file").setInputFiles({
+    name: "gateway-usage.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(imported)),
+  });
+  await page.waitForFunction((expected) => document.querySelector("#receipt-period-text")?.textContent?.includes(expected), importedStart);
+  assert.match(await page.locator("#receipt-period-text").innerText(), new RegExp(today));
+  assert.match(await page.locator(".module-models").innerText(), /imported-usage-model/);
+  assert.match(await page.locator(".total-cost").innerText(), /12/);
+
+  await page.getByRole("button", { name: "恢复示例" }).click();
+  await page.waitForFunction(() => !document.querySelector(".module-models")?.textContent?.includes("imported-usage-model"));
+  assert.match(await page.locator(".module-models").innerText(), /deepseek|claude/i);
+
+  await page.getByRole("button", { name: "切换深色模式" }).click();
+  await page.waitForFunction(() => document.documentElement.classList.contains("dark"));
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const layout = await page.evaluate(() => ({
+      viewport: window.innerWidth,
+      document: document.documentElement.scrollWidth,
+      receipt: document.querySelector("#receipt-frame")?.getBoundingClientRect(),
+    }));
+    assert.ok(layout.document <= layout.viewport + 1, `${width}px page should not scroll horizontally`);
+    assert.ok(layout.receipt, `receipt should remain visible at ${width}px`);
+    assert.ok(layout.receipt.left >= -1 && layout.receipt.right <= width + 1, `receipt should fit ${width}px viewport`);
+  }
+
+  assert.deepEqual(pageErrors, []);
+  assert.deepEqual(blockedExternal, [], "standalone app must not contact unmocked external services");
+});

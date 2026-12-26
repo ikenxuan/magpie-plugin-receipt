@@ -1,0 +1,149 @@
+import type { DaySummary, ReceiptOptions } from "./core.ts";
+
+export type UsageRange = { from: string; date: string; tz: string };
+export type UsageData = { today?: string; zone?: string; date?: string; from?: string; [key: string]: unknown };
+type Bridge = {
+  ready: Promise<unknown>;
+  visible?: boolean;
+  options: { get(): Promise<unknown>; set(options: ReceiptOptions): Promise<void> };
+  read(capability: "usage:day", range: UsageRange): Promise<UsageData>;
+  onVisibility(listener: (visible: boolean) => void): void;
+  image?: { save(blob: Blob, name: string): Promise<{ path?: string }> };
+};
+
+const session = document.querySelector<HTMLMetaElement>('meta[name="receipt-session"]')?.content;
+export const standalone = session === undefined;
+const base = new URL(".", location.href);
+export const endpoints = {
+  vendors: "https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/vendors.json",
+  models: "https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/models.json",
+  prices: "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json",
+};
+export const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+export const asDataURL = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result));
+  reader.onerror = () => reject(new Error("无法读取资源"));
+  reader.readAsDataURL(blob);
+});
+
+export function dateInZone(zone: string): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+export function sampleUsage(range: UsageRange): UsageData {
+  const today = dateInZone(range.tz);
+  const date = range.date || today;
+  const from = range.from === "all" ? "2023-01-01" : range.from || date;
+  const days: DaySummary[] = [];
+  for (let timestamp = Date.parse(from); timestamp <= Date.parse(date); timestamp += 86_400_000) {
+    const day = timestamp / 86_400_000;
+    const calls = 8 + Math.floor(Math.abs(Math.sin(day * .17)) * 52);
+    days.push({ date: new Date(timestamp).toISOString().slice(0, 10), calls, tokens: calls * 3080,
+      cost: calls * (.007 + Math.abs(Math.sin(day * .07)) * .021) });
+  }
+  const calls = days.reduce((total, point) => total + point.calls, 0);
+  const cost = days.reduce((total, point) => total + point.cost, 0);
+  const usage = (count: number) => ({ calls: count, cost: calls ? cost * count / calls : 0,
+    input: count * 1800, output: count * 620, cacheRead: count * 470, cacheWrite: count * 190 });
+  const first = Math.round(calls * .58);
+  const second = Math.round(calls * .29);
+  const models = [
+    { model: "deepseek-v4.1-flash", ...usage(first) },
+    { model: "vendor/deepseek-v4.1-flash-free", ...usage(second) },
+    { model: "claude-sonnet-4-5", ...usage(calls - first - second) },
+  ];
+  return { today, date, from, zone: range.tz, days, ...usage(calls), errors: Math.floor(calls * .018),
+    agents: [{ name: "Web 示例", ...usage(calls), models }] };
+}
+
+const webBridge: Bridge = {
+  ready: Promise.resolve(),
+  options: {
+    get: async () => JSON.parse(localStorage.getItem("receipt-options") || "{}"),
+    set: async (options) => localStorage.setItem("receipt-options", JSON.stringify(options)),
+  },
+  read: async (_capability, range) => sampleUsage(range),
+  onVisibility: (listener) => document.addEventListener("visibilitychange", () => listener(!document.hidden)),
+};
+
+export async function connect(): Promise<Bridge> {
+  const bridge = standalone ? webBridge : (window as Window & { magpie?: Bridge }).magpie;
+  if (!bridge) throw new Error("未连接到 Magpie，请从插件侧边栏重新打开费用小票。");
+  await bridge.ready;
+  return bridge;
+}
+
+export function watchUsage(refresh: () => void) {
+  if (standalone) return;
+  const url = new URL("api/events", base);
+  url.searchParams.set("session", session!);
+  const events = new EventSource(url);
+  events.addEventListener("usage", refresh);
+  return () => events.close();
+}
+
+async function request(path: string, body?: Blob) {
+  if (standalone) throw new Error("独立页面不能调用插件服务。");
+  const response = await fetch(new URL(path, base), {
+    method: body ? "POST" : "GET", body, headers: { "X-Receipt-Session": session! }, cache: "no-store",
+  });
+  if (!response.ok) {
+    const info = await response.json().catch(() => ({}));
+    throw new Error(info.error || `本地服务请求失败（${response.status}）`);
+  }
+  return response.json();
+}
+
+export async function getMetadata(type: keyof typeof endpoints, force: boolean, source = endpoints[type]): Promise<unknown> {
+  if (!standalone && source === endpoints[type]) return request(`api/metadata/${type}${force ? "?refresh=1" : ""}`);
+  const url = new URL(source);
+  if (url.protocol !== "https:") throw new Error("请输入有效的 HTTPS 地址");
+  const response = await fetch(url, { signal: AbortSignal.timeout(10_000), cache: force ? "reload" : "default", credentials: "omit", referrerPolicy: "no-referrer" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const payload = await response.json();
+  if (payload?.success === false) throw new Error("接口未返回有效数据");
+  return payload;
+}
+
+type Folder = "fonts" | "backgrounds";
+function assetUrl(folder: Folder, id: string) {
+  return new URL(`assets/${folder}/${encodeURIComponent(id)}`, base).href;
+}
+
+export async function storeAsset(folder: Folder, file: File): Promise<string> {
+  const extension = file.name.split(".").at(-1)?.toLowerCase().replace(/^jpg$/, "jpeg") || "";
+  const font = folder === "fonts";
+  if (!(font ? ["woff2", "woff", "ttf", "otf"] : ["png", "jpeg", "webp"]).includes(extension)) throw new Error("不支持此文件格式");
+  const limit = font ? 16 : 24;
+  if (!file.size || file.size > limit * 1024 * 1024) throw new Error(`文件为空或超过 ${limit} MiB`);
+  if (!standalone) return (await request(`api/${folder}?name=${encodeURIComponent(file.name)}`, file)).id;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
+  const id = `${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}.${extension}`;
+  const cache = await caches.open("receipt-assets");
+  await cache.put(assetUrl(folder, id), new Response(file));
+  return id;
+}
+
+export async function readAsset(folder: Folder, id: string): Promise<Blob> {
+  const url = assetUrl(folder, id);
+  const response = standalone ? await (await caches.open("receipt-assets")).match(url) : await fetch(url);
+  if (!response?.ok) throw new Error("无法读取已保存的资源，请重新上传");
+  return response.blob();
+}
+
+export async function saveImage(blob: Blob, name: string, format: string): Promise<string> {
+  if (standalone) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `${name}.${format}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    return link.download;
+  }
+  const bridge = await connect();
+  const saved = format === "png" && blob.size <= 16 * 1024 * 1024 && bridge.image?.save
+    ? await bridge.image.save(blob, name)
+    : await request(`api/exports?format=${format}&name=${encodeURIComponent(name)}`, blob);
+  return saved?.path || "";
+}

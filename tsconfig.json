@@ -10,7 +10,7 @@
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "types": ["node", "react", "react-dom"]
+    "types": ["node", "react", "react-dom", "vite/client"]
   },
-  "include": ["*.ts", "scripts/**/*.ts", "page/**/*.ts", "page/**/*.tsx", "tests/**/*.ts"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "web/**/*.ts", "web/**/*.tsx", "tests/**/*.ts", "vite.config.ts"]
 }

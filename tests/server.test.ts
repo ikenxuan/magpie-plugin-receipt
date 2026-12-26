@@ -4,11 +4,11 @@ import { appendFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/p
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { MetadataPayload, MetadataType, ReceiptServerOptions } from "../server.ts";
+import type { MetadataPayload, MetadataType, ReceiptServerOptions } from "../src/server.ts";
 
 const artifactDirectory = fileURLToPath(new URL("../dist/", import.meta.url));
-const builtServer = await import(pathToFileURL(path.join(artifactDirectory, "server.mjs")).href) as typeof import("../server.ts");
-const builtPlugin = await import(pathToFileURL(path.join(artifactDirectory, "index.mjs")).href) as typeof import("../index.ts");
+const builtServer = await import(pathToFileURL(path.join(artifactDirectory, "server.mjs")).href) as typeof import("../src/server.ts");
+const builtPlugin = await import(pathToFileURL(path.join(artifactDirectory, "index.mjs")).href) as typeof import("../src/index.ts");
 
 const bridge = "wails://localhost/_magpie/plugin/0123456789abcdef0123456789abcdef/_magpie/bridge.js";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
@@ -20,7 +20,6 @@ async function service(t: TestContext, options: Partial<ReceiptServerOptions> = 
     directory,
     downloads,
     port: 0,
-    pageDirectory: fileURLToPath(new URL("../dist/page/", import.meta.url)),
     ...options,
   });
   const base = `http://127.0.0.1:${server.port}`;
@@ -33,6 +32,7 @@ async function service(t: TestContext, options: Partial<ReceiptServerOptions> = 
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-security-policy") || "", /connect-src[^;]*https:/);
   const html = await response.text();
+  assert.ok(html.includes(`src="${bridge}"`));
   const session = /name="receipt-session" content="([a-f0-9]{64})"/.exec(html)?.[1];
   if (!session) throw new Error("Page response does not contain a receipt session.");
   return { base, directory, downloads, session, headers: { "X-Receipt-Session": session } };
@@ -53,33 +53,27 @@ test("page service serves bundled assets and accepts the Magpie web bridge", asy
   const webBridge = "https://magpie.example/_magpie/plugin/0123456789abcdef0123456789abcdef/_magpie/bridge.js";
   const web = await fetch(`${base}/?bridge=${encodeURIComponent(webBridge)}`);
   assert.equal(web.status, 200);
-  assert.ok((await web.text()).includes(webBridge));
-  const script = await fetch(`${base}/app.js`);
-  assert.equal(script.status, 200);
-  assert.match(script.headers.get("content-type") || "", /javascript/);
-  const appCode = await script.text();
-  assert.match(appCode, /Generated with npm run build/);
-  assert.equal(script.headers.get("cache-control"), "no-store");
-  const chunkPaths = [...appCode.matchAll(/from\s*["'](\.\/chunks\/[^"']+)["']/g)].map((match) => match[1]);
-  assert.ok(chunkPaths.length > 0, "built app must reference split JavaScript chunks");
-  for (const chunkPath of new Set(chunkPaths)) {
-    const chunk = await fetch(new URL(chunkPath, `${base}/app.js`));
-    assert.equal(chunk.status, 200, `missing built page chunk ${chunkPath}`);
-    assert.match(chunk.headers.get("content-type") || "", /javascript/);
-    assert.ok((await chunk.text()).length > 0, `built page chunk ${chunkPath} is empty`);
+  const html = await web.text();
+  assert.ok(html.includes(`src="${webBridge}"`));
+  const resources = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)]
+    .map((match) => match[1])
+    .filter((resource) => resource !== webBridge);
+  const stylesheet = resources.find((resource) => resource.endsWith(".css"));
+  assert.ok(stylesheet, "missing compiled stylesheet");
+  assert.ok(resources.some((resource) => resource.endsWith(".js")), "missing compiled page script");
+  for (const resource of new Set(resources)) {
+    const url = new URL(resource, web.url);
+    assert.equal(url.origin, base);
+    const response = await fetch(url, { redirect: "error" });
+    assert.equal(response.status, 200, `missing page asset ${resource}`);
+    assert.match(response.headers.get("content-type") || "", resource.endsWith(".css") ? /text\/css/ : /javascript/);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.ok((await response.text()).length > 0, `empty page asset ${resource}`);
   }
 
-  const styles = await fetch(`${base}/style.css`);
-  assert.equal(styles.status, 200);
-  assert.equal(styles.headers.get("cache-control"), "no-store");
-  assert.match(await styles.text(), /@import\s*["']\.\/trend\.css["']/);
-  const trend = await fetch(`${base}/trend.css`);
-  assert.equal(trend.status, 200);
-  assert.match(trend.headers.get("content-type") || "", /text\/css/);
-  assert.match(await trend.text(), /\.trend-chart/);
   assert.equal((await fetch(base)).status, 400);
   assert.equal((await fetch(`${base}/api/events`)).status, 403);
-  assert.equal((await fetch(`${base}/style.css`, { headers: { Origin: "https://unrelated.example" } })).status, 403);
+  assert.equal((await fetch(new URL(stylesheet, web.url), { headers: { Origin: "https://unrelated.example" } })).status, 403);
 });
 
 test("metadata API validates sessions, caches catalogs and refreshes on demand", async (t: TestContext) => {
@@ -136,7 +130,7 @@ test("metadata API rejects invalid upstream JSON shape", async (t: TestContext) 
 
 test("uploads validate signatures and retain fonts and backgrounds across service restarts", async (t: TestContext) => {
   const { base, directory, headers } = await service(t);
-  const font = await readFile(new URL("../page/fonts/ibmplexmono/IBMPlexMono-Regular.ttf", import.meta.url));
+  const font = await readFile(new URL("../web/fonts/ibmplexmono/IBMPlexMono-Regular.ttf", import.meta.url));
   const assets: Array<[string, string, Uint8Array]> = [
     ["fonts", "custom.ttf", new Uint8Array(font)],
     ["backgrounds", "paper.png", png],
