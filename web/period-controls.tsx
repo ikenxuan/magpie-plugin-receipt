@@ -5,6 +5,7 @@ import {
   DatePicker,
   DateRangePicker,
   Disclosure,
+  FieldError,
   Label,
   RangeCalendar,
   ToggleButton,
@@ -13,7 +14,7 @@ import {
 import { useEffect, useState } from "react";
 import { parseDate, type CalendarDate } from "@internationalized/date";
 import type { JSX } from "react";
-import type { QuickPeriod, UsageSelection } from "./core.ts";
+import { normalizeDateRange, type QuickPeriod, type UsageSelection } from "./core.ts";
 
 const PERIODS: Array<{ id: QuickPeriod; label: string }> = [
   { id: "day", label: "今日" },
@@ -55,10 +56,7 @@ export default function PeriodControls({
   onRange,
 }: PeriodControlsProps): JSX.Element {
   const maxDate = toCalendarDate(today, today);
-  const selectedDate = toCalendarDate(
-    selection.period === "day" ? selection.date : today,
-    today,
-  );
+  const selectedDate = toCalendarDate(selection.date, today);
   const selectedRange =
     selection.period === "range" && selection.from && selection.to
       ? {
@@ -85,15 +83,13 @@ export default function PeriodControls({
       return;
     }
 
-    if (draftRange.end.compare(maxDate) > 0) {
-      setRangeError("结束日期不能晚于今天。");
+    const range = normalizeDateRange(draftRange.start.toString(), draftRange.end.toString(), today);
+    if (!range) {
+      setRangeError("日期区间不能晚于今天。");
       return;
     }
 
-    const [from, to] = draftRange.start.compare(draftRange.end) <= 0
-      ? [draftRange.start, draftRange.end]
-      : [draftRange.end, draftRange.start];
-    onRange(from.toString(), to.toString());
+    onRange(range.from, range.to);
     setRangeError("");
   };
 
@@ -101,9 +97,12 @@ export default function PeriodControls({
     <div className="grid min-w-0 gap-3">
       <ToggleButtonGroup
         aria-label="快捷统计区间"
-        disallowEmptySelection
         fullWidth
-        selectedKeys={new Set([selection.period === "range" ? "custom" : selection.period])}
+        selectedKeys={new Set(
+          selection.period !== "range" && (selection.period !== "day" || selection.date === today)
+            ? [selection.period]
+            : [],
+        )}
         selectionMode="single"
         size="sm"
         onSelectionChange={(keys) => {
@@ -119,9 +118,6 @@ export default function PeriodControls({
             </span>
           </ToggleButton>
         ))}
-        <ToggleButton data-period="custom" id="custom">
-          自选
-        </ToggleButton>
       </ToggleButtonGroup>
 
       <Disclosure>
@@ -171,6 +167,7 @@ export default function PeriodControls({
 
               <DateRangePicker
                 aria-label="指定统计日期区间"
+                isInvalid={Boolean(rangeError)}
                 maxValue={maxDate}
                 value={draftRange}
                 onChange={changeRange}
@@ -190,6 +187,7 @@ export default function PeriodControls({
                     </DateRangePicker.Trigger>
                   </DateField.Suffix>
                 </DateField.Group>
+                <FieldError>{rangeError}</FieldError>
                 <DateRangePicker.Popover>
                   <RangeCalendar aria-label="选择统计日期区间" maxValue={maxDate}>
                     <RangeCalendar.Header>
@@ -209,9 +207,6 @@ export default function PeriodControls({
               <Button variant="secondary" onPress={applyRange}>
                 应用日期区间
               </Button>
-              <p role="status" aria-live="polite" className="m-0 text-sm text-danger">
-                {rangeError}
-              </p>
             </div>
           </Disclosure.Body>
         </Disclosure.Content>

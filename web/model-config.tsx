@@ -8,22 +8,22 @@ import {
 } from "lucide-react";
 import {
   Alert,
+  Autocomplete,
   Button,
   Card,
   Chip,
-  ComboBox,
   Description,
   EmptyState,
+  Header,
   Input,
   Label,
   ListBox,
-  ListLayout,
-  Separator,
+  SearchField,
   Spinner,
   Tag,
   TagGroup,
   TextField,
-  Virtualizer,
+  useFilter,
 } from "@heroui/react";
 import {
   ORIGINAL_PRICE_MODEL,
@@ -53,8 +53,8 @@ export type ModelConfigProps = {
   money: (usd: number) => string;
 };
 
-type ModelChoice = ModelCatalogEntry & {
-  vendorLabel: string;
+type ModelChoice = Pick<ModelCatalogEntry, "id" | "name" | "vendor"> & {
+  detail: string;
   searchText: string;
 };
 
@@ -117,7 +117,7 @@ function normalizeFamily(value: string): string {
   return aliases.find(([alias]) => normalized.includes(alias))?.[1] ?? "";
 }
 
-function inferGroupName(model: ModelCatalogEntry): string {
+function inferGroupName(model: ModelChoice): string {
   return normalizeFamily(model.id)
     || normalizeFamily(model.name)
     || normalizeFamily(model.vendor)
@@ -126,40 +126,39 @@ function inferGroupName(model: ModelCatalogEntry): string {
     || model.name.trim();
 }
 
-function createModelChoices(catalog: ModelCatalogEntry[]): ModelChoice[] {
-  const entries = new Map<string, ModelChoice>();
-
-  for (const model of catalog) {
-    if (!model.id?.trim()) continue;
-    const existing = entries.get(model.id);
-    const merged = existing
-      ? {
-          ...existing,
-          ...model,
-          observed: existing.observed || model.observed,
-          description: model.description || existing.description,
-          vendor: model.vendor || existing.vendor,
-          vendorInfo: model.vendorInfo || existing.vendorInfo,
-          tags: [...new Set([...(existing.tags || []), ...(model.tags || [])])],
-        }
-      : { ...model };
-    const vendorLabel = [merged.vendor, merged.vendorInfo?.description]
-      .map((value) => value?.trim())
-      .filter(Boolean)
-      .join(" · ") || "其他供应商";
-    entries.set(model.id, {
-      ...merged,
-      vendorLabel,
-      searchText: [merged.id, merged.name, merged.vendor, merged.description, ...merged.tags]
-        .join(" ")
-        .toLocaleLowerCase(),
+function createModelChoices(
+  catalog: ModelCatalogEntry[],
+  modelUsage: UsageSummary["modelUsage"],
+) {
+  const providers = new Map<string, Set<string>>();
+  for (const usage of modelUsage) {
+    const id = usage.model || usage.name;
+    if (!id.trim()) continue;
+    const vendor = usage.providerName || usage.providerId || "其他供应商";
+    const names = providers.get(id) ?? new Set<string>();
+    names.add(vendor);
+    providers.set(id, names);
+  }
+  const upstream: ModelChoice[] = [];
+  const interfaces: ModelChoice[] = [];
+  const official = new Map(catalog.map((model) => [model.id, model]));
+  for (const [id, names] of providers) {
+    const model = official.get(id);
+    const detail = [...names].join("、") + (model ? " · 官方模型接口已收录" : "");
+    upstream.push({
+      id, name: id, vendor: model?.vendor || "", detail,
+      searchText: [id, detail, model?.description, ...(model?.tags ?? [])].filter(Boolean).join(" "),
     });
   }
-
-  return [...entries.values()].sort((first, second) => {
-    const observed = Number(Boolean(second.observed)) - Number(Boolean(first.observed));
-    return observed || first.vendor.localeCompare(second.vendor, "zh-CN") || first.id.localeCompare(second.id, "zh-CN");
-  });
+  for (const [id, model] of official) {
+    if (providers.has(id)) continue;
+    const detail = [model.vendor, model.description || model.vendorInfo?.description].filter(Boolean).join(" · ");
+    interfaces.push({
+      id, name: model.name, vendor: model.vendor, detail,
+      searchText: [id, detail, model.name, ...model.tags].filter(Boolean).join(" "),
+    });
+  }
+  return { upstream, interfaces, byId: new Map([...upstream, ...interfaces].map((model) => [model.id, model])) };
 }
 
 function selectionValue(mode: PriceMode, priceModel: string): string {
@@ -175,216 +174,6 @@ function mappingPriceMode(mapping?: ModelMapping): PriceMode {
 
 function priceLabel(model: ModelCatalogEntry | null, id: string): string {
   return [model?.vendor, id, model?.description].filter(Boolean).join(" · ") || id;
-}
-
-function ModelIdTags({
-  ids,
-  label,
-  onRemove,
-}: {
-  ids: string[];
-  label: string;
-  onRemove: (id: string) => void;
-}): JSX.Element {
-  const tags = ids.map((id) => ({ id }));
-
-  return (
-    <TagGroup
-      aria-label={label}
-      onRemove={(keys) => {
-        for (const key of keys) onRemove(String(key));
-      }}
-      selectionMode="none"
-      size="sm"
-      variant="surface"
-    >
-      <TagGroup.List items={tags}>
-        {(item) => (
-          <Tag key={item.id} id={item.id} textValue={item.id}>
-            <span className="max-w-[min(64vw,18rem)] wrap-anywhere" title={item.id}>{item.id}</span>
-            <Tag.RemoveButton aria-label={`移除模型 ID ${item.id}`} />
-          </Tag>
-        )}
-      </TagGroup.List>
-    </TagGroup>
-  );
-}
-
-function ModelDirectoryPicker({
-  choices,
-  selectedIds,
-  catalogError,
-  onAdd,
-}: {
-  choices: ModelChoice[];
-  selectedIds: string[];
-  catalogError: string;
-  onAdd: (model: ModelCatalogEntry) => void;
-}): JSX.Element {
-  const [query, setQuery] = useState("");
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const results = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
-    return choices.filter((model) => !selectedIds.includes(model.id) && (!needle || model.searchText.includes(needle)));
-  }, [choices, query, selectedIds]);
-
-  return (
-    <ComboBox
-      allowsEmptyCollection
-      aria-label="搜索模型目录"
-      fullWidth
-      inputValue={query}
-      isDisabled={choices.length === 0}
-      menuTrigger="focus"
-      onInputChange={setQuery}
-      onSelectionChange={(key) => {
-        const model = choices.find((item) => item.id === String(key));
-        if (model) onAdd(model);
-        setSelectedKey(null);
-        setQuery("");
-      }}
-      selectedKey={selectedKey}
-    >
-      <Label>选择模型 ID</Label>
-      <ComboBox.InputGroup>
-        <Input
-          aria-label="搜索模型目录"
-          fullWidth
-          placeholder={choices.length ? "搜索模型 ID、厂商或说明…" : catalogError || "正在载入模型目录…"}
-        />
-        <ComboBox.Trigger aria-label="显示模型目录" />
-      </ComboBox.InputGroup>
-      <ComboBox.Popover>
-        {results.length ? (
-          <Virtualizer layout={ListLayout} layoutOptions={{ rowHeight: 68 }}>
-            <ListBox
-              aria-label="模型目录结果"
-              items={results}
-              renderEmptyState={() => <EmptyState>没有匹配的模型。</EmptyState>}
-            >
-              {(model) => (
-                <ListBox.Item
-                  id={model.id}
-                  textValue={`${model.vendorLabel} ${model.id} ${model.description}`}
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="line-clamp-2 min-w-0 wrap-anywhere font-mono text-xs font-medium text-foreground" title={model.id}>
-                      {model.id}
-                    </span>
-                    <span className="line-clamp-1 min-w-0 wrap-anywhere text-xs text-muted">
-                      {model.observed ? "当前使用 · " : "模型目录 · "}{model.vendorLabel}
-                      {model.description ? ` · ${model.description}` : ""}
-                    </span>
-                  </div>
-                  {model.observed ? (
-                    <Chip color="success" size="sm" variant="soft">
-                      <Chip.Label>使用中</Chip.Label>
-                    </Chip>
-                  ) : null}
-                  <ListBox.ItemIndicator />
-                </ListBox.Item>
-              )}
-            </ListBox>
-          </Virtualizer>
-        ) : (
-          <EmptyState>
-            {query ? "没有找到匹配的模型。" : "所选模型 ID 均已添加。"}
-          </EmptyState>
-        )}
-      </ComboBox.Popover>
-      <Description>
-        目录同时包含当前上游用量和官方模型 ID；点击模型后会添加到下面的标签。
-      </Description>
-    </ComboBox>
-  );
-}
-
-function SearchablePricePicker({
-  label,
-  ariaLabel,
-  selection,
-  options,
-  automaticOption,
-  onChange,
-}: {
-  label: string;
-  ariaLabel: string;
-  selection: string;
-  options: Array<{ id: string; label: string }>;
-  automaticOption: { id: string; label: string };
-  onChange: (id: string) => void;
-}): JSX.Element {
-  const [query, setQuery] = useState("");
-  const [isEditing, setIsEditing] = useState(false);
-  const allOptions = useMemo(() => [...new Map([
-    [automaticOption.id, automaticOption],
-    ...options.map((option) => [option.id, option] as const),
-  ]).values()], [automaticOption, options]);
-  const visibleOptions = useMemo(() => selection && !allOptions.some((option) => option.id === selection)
-    ? [...allOptions, { id: selection, label: `已指定但价格接口中不存在 · ${selection}` }]
-    : allOptions, [allOptions, selection]);
-  const results = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
-    return visibleOptions.filter((option) => !needle || `${option.id} ${option.label}`.toLocaleLowerCase().includes(needle));
-  }, [visibleOptions, query]);
-  const selected = visibleOptions.find((option) => option.id === selection)
-    || (selection ? { id: selection, label: `已指定价格模型 · ${selection}` } : automaticOption);
-
-  return (
-    <ComboBox
-      allowsEmptyCollection
-      aria-label={ariaLabel}
-      fullWidth
-      inputValue={isEditing ? query : selected?.label || ""}
-      menuTrigger="focus"
-      onInputChange={setQuery}
-      onSelectionChange={(key) => {
-        if (key === null) return;
-        const value = String(key);
-        onChange(value);
-        setQuery("");
-        setIsEditing(false);
-      }}
-      selectedKey={selection}
-    >
-      <Label>{label}</Label>
-      <ComboBox.InputGroup>
-        <Input
-          aria-label={ariaLabel}
-          fullWidth
-          onFocus={() => {
-            setQuery("");
-            setIsEditing(true);
-          }}
-          onBlur={() => {
-            setQuery("");
-            setIsEditing(false);
-          }}
-          placeholder="搜索官方价格…"
-        />
-        <ComboBox.Trigger aria-label={`搜索${label}`} />
-      </ComboBox.InputGroup>
-      <ComboBox.Popover>
-        <Virtualizer layout={ListLayout} layoutOptions={{ rowHeight: 56 }}>
-          <ListBox
-            aria-label={`${label}搜索结果`}
-            items={results}
-            renderEmptyState={() => <EmptyState>没有匹配的官方价格模型。</EmptyState>}
-          >
-            {(option) => (
-              <ListBox.Item id={option.id} textValue={option.label}>
-                <span className="min-w-0 flex-1 truncate text-sm text-foreground" title={option.label}>
-                  {option.label}
-                </span>
-                {option.id === selection ? <Check aria-hidden="true" className="size-4 shrink-0 text-accent" /> : null}
-                <ListBox.ItemIndicator />
-              </ListBox.Item>
-            )}
-          </ListBox>
-        </Virtualizer>
-      </ComboBox.Popover>
-    </ComboBox>
-  );
 }
 
 function UsagePriceSummary({
@@ -477,7 +266,7 @@ function UsagePriceSummary({
               : priceModel ? "该模型没有可用的价格表达式，费用概览会使用上游记录。" : "找不到匹配的官方价格，费用概览会使用上游记录。"}
           </p>
         )}
-        <p className="m-0 border-t border-separator pt-2 font-medium tabular-nums text-foreground">{estimated}</p>
+        <p className="m-0 pt-2 font-medium tabular-nums text-foreground">{estimated}</p>
       </div>
       {metadata.map((detail) => (
         <p className="m-0 line-clamp-2 break-words text-xs leading-5 text-muted" key={detail}>
@@ -514,7 +303,7 @@ function PriceSourceCard({
     onReload(value);
   };
   return (
-    <Card>
+    <Card variant="transparent">
       <Card.Header>
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="grid min-w-0 gap-1">
@@ -609,15 +398,25 @@ function SavedRule({
   onDelete: (mapping: ModelMapping) => void;
   onPriceChange: (mapping: ModelMapping, selection: string) => void;
 }): JSX.Element {
+  const { contains } = useFilter({ sensitivity: "base" });
   const manualPrice = mapping.priceModel && mapping.priceModel !== ORIGINAL_PRICE_MODEL ? mapping.priceModel : "";
   const selection = mapping.priceModel === ORIGINAL_PRICE_MODEL ? ORIGINAL_PRICE_MODEL : manualPrice || AUTO_PRICE_MODEL;
   const automaticPrice = resolvePriceModel(mapping.name, mapping.ids, priceConfig, catalog);
   const automaticLabel = automaticPrice
     ? `自动匹配 · ${priceLabel(findCatalogModel(catalog, automaticPrice), automaticPrice)}`
     : "自动匹配 · 暂无价格";
+  const options = [
+    { id: AUTO_PRICE_MODEL, label: automaticLabel },
+    { id: ORIGINAL_PRICE_MODEL, label: "保留上游原始费用" },
+    ...priceOptions,
+  ];
+  const visibleOptions = selection && !options.some((option) => option.id === selection)
+    ? [...options, { id: selection, label: `已指定但价格接口中不存在 · ${selection}` }]
+    : options;
+  const selected = visibleOptions.find((option) => option.id === selection) || options[0];
 
   return (
-    <Card>
+    <Card variant="transparent">
       <Card.Header>
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="grid min-w-0 gap-1">
@@ -646,24 +445,63 @@ function SavedRule({
       </Card.Header>
       <Card.Content>
         <div className="grid gap-3">
-          <ModelIdTags
-            ids={mapping.ids}
-            label={`${mapping.name} 上游模型 ID`}
-            onRemove={(id) => {
-              const remaining = mapping.ids.filter((item) => item !== id);
+          <TagGroup
+            aria-label={`${mapping.name} 上游模型 ID`}
+            onRemove={(keys) => {
+              const removed = new Set([...keys].map(String));
+              const remaining = mapping.ids.filter((id) => !removed.has(id));
               if (remaining.length) onPriceChange({ ...mapping, ids: remaining }, selection);
               else onDelete(mapping);
             }}
-          />
-          <Separator variant="secondary" />
-          <SearchablePricePicker
-            ariaLabel={`官方计价模型 ${mapping.name}`}
-            automaticOption={{ id: AUTO_PRICE_MODEL, label: automaticLabel }}
-            label="计价方式"
-            onChange={(value) => onPriceChange(mapping, value)}
-            options={[{ id: ORIGINAL_PRICE_MODEL, label: "保留上游原始费用" }, ...priceOptions]}
-            selection={selection}
-          />
+            selectionMode="none"
+            size="sm"
+            variant="surface"
+          >
+            <TagGroup.List items={mapping.ids.map((id) => ({ id }))}>
+              {(item) => (
+                <Tag key={item.id} id={item.id} textValue={item.id}>
+                  <span className="block max-w-[min(65cqi,18rem)] truncate" title={item.id}>{item.id}</span>
+                  <Tag.RemoveButton aria-label={`移除模型 ID ${item.id}`} />
+                </Tag>
+              )}
+            </TagGroup.List>
+          </TagGroup>
+          <Autocomplete
+            aria-label={`官方计价模型 ${mapping.name}`}
+            data-testid="price-model"
+            fullWidth
+            onChange={(key) => {
+              if (key !== null) onPriceChange(mapping, String(key));
+            }}
+            selectionMode="single"
+            value={selection}
+            variant="secondary"
+          >
+            <Label>计价方式</Label>
+            <Autocomplete.Trigger>
+              <Autocomplete.Value><span className="block min-w-0 max-w-48 truncate" title={selected.label}>{selected.label}</span></Autocomplete.Value>
+              <Autocomplete.Indicator />
+            </Autocomplete.Trigger>
+            <Autocomplete.Popover>
+              <Autocomplete.Filter filter={contains}>
+                <SearchField autoFocus aria-label="搜索官方计价模型" variant="secondary">
+                  <SearchField.Group>
+                    <SearchField.SearchIcon />
+                    <SearchField.Input placeholder="搜索官方价格模型…" />
+                    <SearchField.ClearButton />
+                  </SearchField.Group>
+                </SearchField>
+                <ListBox aria-label="官方计价模型搜索结果" renderEmptyState={() => <EmptyState>没有匹配的官方价格模型。</EmptyState>}>
+                  {visibleOptions.map((option) => (
+                    <ListBox.Item key={option.id} id={option.id} textValue={option.label}>
+                      <span className="min-w-0 flex-1 truncate text-sm text-foreground" title={option.label}>{option.label}</span>
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  ))}
+                </ListBox>
+              </Autocomplete.Filter>
+            </Autocomplete.Popover>
+          </Autocomplete>
           <UsagePriceSummary
             catalog={catalog}
             ids={mapping.ids}
@@ -692,6 +530,7 @@ export default function ModelConfig({
   onReload,
   money,
 }: ModelConfigProps): JSX.Element {
+  const { contains } = useFilter({ sensitivity: "base" });
   const [draft, setDraft] = useState<ActiveDraft>({
     name: "",
     ids: [],
@@ -699,7 +538,7 @@ export default function ModelConfig({
     priceModel: "",
     originalName: "",
   });
-  const choices = useMemo(() => createModelChoices(catalog), [catalog]);
+  const choices = useMemo(() => createModelChoices(catalog, rawSummary?.modelUsage || []), [catalog, rawSummary?.modelUsage]);
   const expressions = useMemo(() => billingExpressions(priceConfig), [priceConfig]);
   const priceOptions = useMemo(() => Object.keys(expressions)
     .sort((first, second) => first.localeCompare(second, "zh-CN"))
@@ -707,12 +546,35 @@ export default function ModelConfig({
       const model = findCatalogModel(catalog, id);
       return { id, label: priceLabel(model, id) };
     }), [catalog, expressions]);
+  const savedIds = draft.ids.filter((id) => !choices.byId.has(id)).map((id) => ({
+    id, detail: "当前区间和模型接口均无此 ID", searchText: id,
+  }));
+  const modelGroups = [
+    { name: "上游供应商", items: choices.upstream },
+    { name: "模型接口", items: choices.interfaces },
+    { name: "已保存的 ID", items: savedIds },
+  ].filter((group) => group.items.length > 0);
   const automaticPrice = resolvePriceModel(draft.name, draft.ids, priceConfig, catalog);
   const draftPriceModel = draft.mode === "manual"
     ? draft.priceModel
     : draft.mode === "automatic"
       ? automaticPrice
       : "";
+  const draftPriceSelection = selectionValue(draft.mode, draft.mode === "manual" ? draft.priceModel : automaticPrice);
+  const draftPriceOptions = [
+    {
+      id: AUTO_PRICE_MODEL,
+      label: automaticPrice
+        ? `自动匹配 · ${priceLabel(findCatalogModel(catalog, automaticPrice), automaticPrice)}`
+        : "自动匹配 · 暂无价格",
+    },
+    { id: ORIGINAL_PRICE_MODEL, label: "保留上游原始费用" },
+    ...priceOptions,
+  ];
+  const visibleDraftPriceOptions = draftPriceSelection && !draftPriceOptions.some((option) => option.id === draftPriceSelection)
+    ? [...draftPriceOptions, { id: draftPriceSelection, label: `已指定但价格接口中不存在 · ${draftPriceSelection}` }]
+    : draftPriceOptions;
+  const selectedDraftPrice = visibleDraftPriceOptions.find((option) => option.id === draftPriceSelection) || draftPriceOptions[0];
   const editingMapping = mappings.find((mapping) => mapping.name.toLocaleLowerCase() === draft.originalName.toLocaleLowerCase());
   const targetMapping = mappings.find((mapping) => mapping.name.toLocaleLowerCase() === draft.name.trim().toLocaleLowerCase());
   const conflictingMappings = mappings.filter((mapping) => {
@@ -732,12 +594,15 @@ export default function ModelConfig({
     onMappingsChange(mappings.map((item) => item === mapping || item.name === mapping.name ? next : item));
   };
 
-  const addModel = (model: ModelCatalogEntry): void => {
-    setDraft((current) => ({
-      ...current,
-      name: current.name.trim() ? current.name : inferGroupName(model),
-      ids: current.ids.includes(model.id) ? current.ids : [...current.ids, model.id],
-    }));
+  const updateDraftModels = (ids: string[]): void => {
+    setDraft((current) => {
+      const added = choices.byId.get(ids.find((id) => !current.ids.includes(id)) ?? "");
+      return {
+        ...current,
+        name: current.name.trim() || !added ? current.name : inferGroupName(added),
+        ids,
+      };
+    });
   };
 
   const removeDraftModel = (id: string): void => {
@@ -815,7 +680,7 @@ export default function ModelConfig({
         priceUrl={priceUrl}
       />
 
-      <Card>
+      <Card variant="transparent">
         <Card.Header>
           <Card.Title>
             <span className="break-words">
@@ -841,12 +706,55 @@ export default function ModelConfig({
               />
             </TextField>
 
-            <ModelDirectoryPicker
-              catalogError={catalogError}
-              choices={choices}
-              onAdd={addModel}
-              selectedIds={draft.ids}
-            />
+            <Autocomplete
+              data-testid="model-ids"
+              placeholder={modelGroups.length ? "搜索并选择模型 ID…" : "暂无可选模型"}
+              fullWidth
+              isDisabled={!modelGroups.length}
+              onChange={(keys) => updateDraftModels(keys.map(String))}
+              selectionMode="multiple"
+              value={draft.ids}
+              variant="secondary"
+            >
+              <Label>选择模型 ID</Label>
+              <Autocomplete.Trigger>
+                <Autocomplete.Value>
+                  {({ defaultChildren, isPlaceholder }) => isPlaceholder ? defaultChildren : `已选 ${draft.ids.length} 个模型 ID`}
+                </Autocomplete.Value>
+                <Autocomplete.ClearButton aria-label="清空所选模型" />
+                <Autocomplete.Indicator />
+              </Autocomplete.Trigger>
+              <Autocomplete.Popover>
+                <Autocomplete.Filter filter={contains}>
+                  <SearchField autoFocus aria-label="搜索模型目录" variant="secondary">
+                    <SearchField.Group>
+                      <SearchField.SearchIcon />
+                      <SearchField.Input placeholder="搜索模型 ID、供应商或说明…" />
+                      <SearchField.ClearButton />
+                    </SearchField.Group>
+                  </SearchField>
+                  <ListBox aria-label="模型目录结果" renderEmptyState={() => <EmptyState>没有匹配的模型。</EmptyState>}>
+                    {modelGroups.map((group) => (
+                      <ListBox.Section key={group.name}>
+                        <Header>{group.name}</Header>
+                        {group.items.map((model) => (
+                          <ListBox.Item key={model.id} id={model.id} textValue={model.searchText}>
+                            <div className="grid min-w-0 flex-1 grid-cols-1">
+                              <Label><span className="block min-w-0 truncate" title={model.id}>{model.id}</span></Label>
+                              {model.detail && <Description><span className="block min-w-0 truncate" title={model.detail}>{model.detail}</span></Description>}
+                            </div>
+                            <ListBox.ItemIndicator />
+                          </ListBox.Item>
+                        ))}
+                      </ListBox.Section>
+                    ))}
+                  </ListBox>
+                </Autocomplete.Filter>
+              </Autocomplete.Popover>
+              <Description>
+                {catalogError ? "模型接口暂不可用，仍可选择已记录的上游 ID。" : "同一 ID 的多个供应商会合并统计。"}
+              </Description>
+            </Autocomplete>
 
             <div className="grid min-w-0 gap-2">
               <div className="flex items-center justify-between gap-2">
@@ -858,7 +766,22 @@ export default function ModelConfig({
                 ) : null}
               </div>
               {draft.ids.length ? (
-                <ModelIdTags ids={draft.ids} label="待归并模型 ID" onRemove={removeDraftModel} />
+                <TagGroup
+                  aria-label="待归并模型 ID"
+                  onRemove={(keys) => keys.forEach((key) => removeDraftModel(String(key)))}
+                  selectionMode="none"
+                  size="sm"
+                  variant="surface"
+                >
+                  <TagGroup.List items={draft.ids.map((id) => ({ id }))}>
+                    {(item) => (
+                      <Tag key={item.id} id={item.id} textValue={item.id}>
+                        <span className="block max-w-[min(65cqi,18rem)] truncate" title={item.id}>{item.id}</span>
+                        <Tag.RemoveButton aria-label={`移除模型 ID ${item.id}`} />
+                      </Tag>
+                    )}
+                  </TagGroup.List>
+                </TagGroup>
               ) : (
                 <p className="m-0 text-sm text-muted">
                   搜索并添加实际使用的上游 ID。添加多个 ID 后会合并统计。
@@ -867,19 +790,40 @@ export default function ModelConfig({
             </div>
 
             <div className="grid min-w-0 gap-3">
-              <SearchablePricePicker
-                ariaLabel="官方计价模型"
-                automaticOption={{
-                  id: AUTO_PRICE_MODEL,
-                  label: automaticPrice
-                    ? `自动匹配 · ${priceLabel(findCatalogModel(catalog, automaticPrice), automaticPrice)}`
-                    : "自动匹配 · 暂无价格",
-                }}
-                label="计价方式"
-                onChange={setDraftPrice}
-                options={[{ id: ORIGINAL_PRICE_MODEL, label: "保留上游原始费用" }, ...priceOptions]}
-                selection={selectionValue(draft.mode, draft.mode === "manual" ? draft.priceModel : automaticPrice)}
-              />
+              <Autocomplete
+                aria-label="官方计价模型"
+                data-testid="price-model"
+                fullWidth
+                onChange={(key) => { if (key !== null) setDraftPrice(String(key)); }}
+                selectionMode="single"
+                value={draftPriceSelection}
+                variant="secondary"
+              >
+                <Label>计价方式</Label>
+                <Autocomplete.Trigger>
+                  <Autocomplete.Value><span className="block min-w-0 max-w-48 truncate" title={selectedDraftPrice.label}>{selectedDraftPrice.label}</span></Autocomplete.Value>
+                  <Autocomplete.Indicator />
+                </Autocomplete.Trigger>
+                <Autocomplete.Popover>
+                  <Autocomplete.Filter filter={contains}>
+                    <SearchField autoFocus aria-label="搜索官方计价模型" variant="secondary">
+                      <SearchField.Group>
+                        <SearchField.SearchIcon />
+                        <SearchField.Input placeholder="搜索官方价格模型…" />
+                        <SearchField.ClearButton />
+                      </SearchField.Group>
+                    </SearchField>
+                    <ListBox aria-label="官方计价模型搜索结果" renderEmptyState={() => <EmptyState>没有匹配的官方价格模型。</EmptyState>}>
+                      {visibleDraftPriceOptions.map((option) => (
+                        <ListBox.Item key={option.id} id={option.id} textValue={option.label}>
+                          <span className="min-w-0 flex-1 truncate text-sm text-foreground" title={option.label}>{option.label}</span>
+                          <ListBox.ItemIndicator />
+                        </ListBox.Item>
+                      ))}
+                    </ListBox>
+                  </Autocomplete.Filter>
+                </Autocomplete.Popover>
+              </Autocomplete>
               {draft.mode === "original" ? (
                 <Alert status="success">
                   <Alert.Indicator />
@@ -974,7 +918,7 @@ export default function ModelConfig({
             ))}
           </ul>
         ) : (
-          <Card>
+          <Card variant="transparent">
             <Card.Header>
               <Card.Title>还没有模型归并规则</Card.Title>
               <Card.Description>选择几个供应商的同系列 ID，即可统一查看费用。</Card.Description>

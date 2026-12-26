@@ -4,22 +4,43 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
-import { chromium } from "playwright-core";
+import { chromium, type Locator } from "playwright-core";
 import { startReceiptServer } from "../src/server.ts";
 
 const ids = ["deepseek-v4.1-flash", "vendor/deepseek-v4.1-flash-free"];
+const longCatalogId = `deepseek-${"upstream-id-".repeat(16)}flash`;
+const longPriceId = `price-${"provider-specific-".repeat(16)}flash`;
+const longModelDescription = "DeepSeek provider-specific compatibility model with a deliberately long model interface description for narrow popover regression checks. ".repeat(2);
+const expandedCatalog = Array.from({ length: 120 }, (_, index) => ({
+  model_name: `catalog-${index % 2 ? "deepseek" : "minimax"}-model-${String(index).padStart(3, "0")}`,
+  vendor_name: index % 2 ? "DeepSeek" : "MiniMax",
+  description: `Official model interface ${index} · ${index % 2 ? "DeepSeek" : "MiniMax"}`,
+}));
+expandedCatalog.push({ model_name: longCatalogId, vendor_name: "DeepSeek", description: longModelDescription });
+const expandedPrices = Object.fromEntries([
+  ...expandedCatalog.map((model, index) => [model.model_name, `p * ${0.05 + (index % 5) / 100}`]),
+  [longPriceId, "p * 0.33"],
+]);
 const metadata = {
   vendors: [{ name: "DeepSeek" }, { name: "MiniMax" }],
   models: [
     { model_name: "DeepSeek-Flash", vendor_name: "MiniMax" },
     { model_name: "deepseek-flash", vendor_name: "DeepSeek", description: "DeepSeek V4.1 Flash", tags: "工具,推理" },
+    { model_name: ids[0], vendor_name: "DeepSeek", description: "Official directory overlap" },
+    ...expandedCatalog,
   ],
   prices: { billing_expr: {
     "DeepSeek-Flash": "p * 0.9",
     "deepseek-flash": 'tier("standard", p * 0.15 + cr * 0.003 + c * 0.6)',
     [ids[0]]: "p * 0.2",
+    ...expandedPrices,
   } },
 };
+const observedModels = [
+  { model: ids[0], providerId: "deepseek", providerName: "DeepSeek", calls: 1, cost: 2, input: 500_000, output: 100_000, cacheRead: 150_000 },
+  { model: ids[0], providerId: "relay", providerName: "备用网关", calls: 0, cost: 0, input: 0, output: 0, cacheRead: 0 },
+  { model: ids[1], providerId: "minimax", providerName: "MiniMax", calls: 1, cost: 2, input: 500_000, output: 100_000, cacheRead: 150_000 },
+];
 
 async function isolatedPlugin(context: TestContext) {
   const directory = await mkdtemp(path.join(tmpdir(), "receipt-ui-"));
@@ -62,7 +83,7 @@ async function isolatedPlugin(context: TestContext) {
           days.push({ date: cursor.toISOString().slice(0, 10), calls: 2, tokens: 1500000, cost: 4 });
         }
         return { from: range.from, date, today: '2026-12-25', calls: 2, cost: 4, input: 1000000, output: 200000, cacheRead: 300000, days,
-          agents: [{ models: ${JSON.stringify(ids)}.map(model => ({model, providerId: 'deepseek', providerName: 'DeepSeek', calls: 1, cost: 2, input: 500000, output: 100000, cacheRead: 150000})) }] };
+          agents: [{ models: ${JSON.stringify(observedModels)} }] };
       }
     };` });
   });
@@ -89,26 +110,101 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await modelTab.click();
   await page.waitForFunction(() => document.querySelector('[data-settings-tab="models"]')?.getAttribute("aria-selected") === "true");
   await page.locator("#model-config-root").waitFor({ state: "visible" });
-  const searchModels = page.getByRole("combobox", { name: "搜索模型目录" });
-  await page.waitForFunction(() => {
-    const input = document.querySelector<HTMLInputElement>('[aria-label="搜索模型目录"]');
-    return Boolean(input && !input.disabled);
-  });
+  const modelPicker = page.locator('[data-testid="model-ids"]');
+  const expectedPriceCount = Object.keys(metadata.prices.billing_expr).length;
+  await page.locator("#model-price-source-status").filter({ hasText: `${expectedPriceCount} 个官方价格` }).waitFor();
+  const modelTrigger = modelPicker.locator('[data-slot="autocomplete-trigger"]');
+  const popover = page.locator('[data-slot="autocomplete-popover"]:visible');
+  const searchModels = popover.locator('input');
+  assert.equal(await modelPicker.locator('[data-slot="autocomplete-trigger"]').count(), 1,
+    "upstream model IDs must use HeroUI Autocomplete");
   const addModel = async (id: string) => {
+    await modelTrigger.click();
     await searchModels.fill(id);
-    await page.locator(`[role="option"][data-key="${id}"]`).waitFor();
-    await searchModels.press("ArrowDown");
-    await searchModels.press("Enter");
-    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[aria-label="搜索模型目录"]')?.value === "");
+    const option = page.getByRole("option").filter({ hasText: id }).first();
+    await option.waitFor();
+    const layout = await popover.evaluate((node) => {
+      const rect = node.getBoundingClientRect();
+      const trigger = document.querySelector('[data-testid="model-ids"] [data-slot="autocomplete-trigger"]')?.getBoundingClientRect();
+      const list = node.querySelector<HTMLElement>('[data-slot="list-box"]');
+      return { left: rect.left, right: rect.right, width: rect.width, listHeight: list?.clientHeight ?? 0, triggerWidth: trigger?.width ?? 0, viewport: window.innerWidth };
+    });
+    assert.ok(layout.width <= layout.triggerWidth + 1, `model autocomplete should match trigger width (${layout.width} > ${layout.triggerWidth})`);
+    assert.ok(layout.right <= layout.viewport + 1, `model autocomplete should stay inside viewport (${layout.right} > ${layout.viewport})`);
+    assert.ok(layout.listHeight <= 320, `model options should remain in the bounded HeroUI list (${layout.listHeight})`);
+    await option.click();
     await page.locator(`[aria-label="移除模型 ID ${id}"]`).waitFor();
-    await searchModels.press("Tab");
-    await page.locator('[role="listbox"][aria-label="模型目录结果"]').waitFor({ state: "detached" });
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await popover.waitFor({ state: "hidden" });
   };
+  await modelPicker.locator('[data-slot="autocomplete-trigger"]').click();
+  const initialPopover = page.locator('[data-slot="autocomplete-popover"]').filter({ visible: true }).first();
+  await initialPopover.getByText("上游供应商", { exact: true }).waitFor();
+  await initialPopover.getByText("模型接口", { exact: true }).waitFor();
+  assert.ok((await initialPopover.innerText()).includes("DeepSeek"), "model directory should show vendor names");
+  assert.ok((await initialPopover.innerText()).includes("MiniMax"), "model interface section should show its vendor names");
+  const unfilteredMetrics = await initialPopover.evaluate((node) => {
+    const list = node.querySelector<HTMLElement>('[data-slot="list-box"]');
+    return { height: node.getBoundingClientRect().height, listHeight: list?.clientHeight ?? 0, listScrollHeight: list?.scrollHeight ?? 0 };
+  });
+  assert.ok(unfilteredMetrics.height <= 390, `model popover height should remain bounded (${unfilteredMetrics.height}px)`);
+  assert.ok(unfilteredMetrics.listHeight <= 320, `model results list should use HeroUI's height limit (${unfilteredMetrics.listHeight}px)`);
+  assert.ok(unfilteredMetrics.listScrollHeight > unfilteredMetrics.listHeight, "a long model directory should scroll inside the HeroUI list");
+  await searchModels.fill(ids[0]);
+  const sharedProviderChoice = page.getByRole("option").filter({ hasText: ids[0] }).first();
+  await sharedProviderChoice.waitFor();
+  assert.match(await sharedProviderChoice.innerText(), /DeepSeek.*备用网关.*官方模型接口已收录/);
+  await searchModels.fill(longCatalogId);
+  const longModelChoice = page.getByRole("option").filter({ hasText: longCatalogId }).first();
+  await longModelChoice.waitFor();
+  const truncatedId = await longModelChoice.locator(`span[title="${longCatalogId}"]`).evaluate((node) => ({
+    clientWidth: node.clientWidth,
+    scrollWidth: node.scrollWidth,
+  }));
+  assert.ok(truncatedId.clientWidth < truncatedId.scrollWidth, "long model IDs should be clipped inside their option");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await popover.waitFor({ state: "hidden" });
   await addModel(ids[0]);
   assert.equal(await page.locator('[aria-label="归并显示名称"]').inputValue(), "deepseek");
   await addModel(ids[1]);
   const draft = page.locator("#model-config-root");
-  assert.match(await draft.locator('[aria-label="官方计价模型"]').inputValue(), /DeepSeek.*deepseek-flash.*DeepSeek V4\.1 Flash/);
+  assert.match(await draft.locator('[data-testid="price-model"] [data-slot="autocomplete-trigger"]').innerText(), /DeepSeek.*deepseek-flash.*DeepSeek V4\.1 Flash/);
+  const choosePrice = async (picker: Locator, id: string) => {
+    await picker.locator('[data-slot="autocomplete-trigger"]').click();
+    const visiblePricePopover = page.locator('[data-slot="autocomplete-popover"]:visible').last();
+    const search = visiblePricePopover.locator("input");
+    await search.fill(id);
+    const option = visiblePricePopover.getByRole("option").filter({ hasText: id }).first();
+    await option.waitFor();
+    await option.click();
+    await visiblePricePopover.waitFor({ state: "hidden" });
+  };
+  const assertLongPriceLayout = async (picker: Locator) => {
+    const layout = await picker.locator('[data-slot="autocomplete-trigger"]').evaluate((trigger) => {
+      const value = trigger.querySelector<HTMLElement>("[title]")!;
+      const triggerBounds = trigger.getBoundingClientRect();
+      const sidebarBounds = trigger.closest<HTMLElement>(".sidebar")!.getBoundingClientRect();
+      const shadow = trigger.closest<HTMLElement>(".sidebar")!.querySelector<HTMLElement>(':scope > [data-slot="scroll-shadow"][data-orientation="vertical"]')!;
+      return {
+        triggerFits: triggerBounds.left >= sidebarBounds.left - 1 && triggerBounds.right <= sidebarBounds.right + 1,
+        visibleValueWidth: value.clientWidth,
+        fullValueWidth: value.scrollWidth,
+        horizontalOverflow: shadow.scrollWidth - shadow.clientWidth,
+      };
+    });
+    assert.ok(layout.triggerFits, `price trigger should fit in the sidebar: ${JSON.stringify(layout)}`);
+    assert.ok(layout.visibleValueWidth <= 192 && layout.fullValueWidth > layout.visibleValueWidth,
+      `selected long price should use an ellipsized value: ${JSON.stringify(layout)}`);
+    assert.ok(layout.horizontalOverflow <= 1, `long prices must not widen the internal sidebar scroller: ${JSON.stringify(layout)}`);
+  };
+  const draftPricePicker = draft.locator('[data-testid="price-model"]');
+  await choosePrice(draftPricePicker, longPriceId);
+  await page.setViewportSize({ width: 320, height: 900 });
+  await assertLongPriceLayout(draftPricePicker);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await choosePrice(draftPricePicker, "自动匹配");
   const draftIds = page.locator('[aria-label="待归并模型 ID"]');
   assert.equal(await draftIds.locator('button[aria-label^="移除模型 ID "]').count(), 2);
   await draftIds.locator(`[aria-label="移除模型 ID ${ids[1]}"]`).click();
@@ -124,16 +220,18 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   const pricesReloaded = page.waitForResponse((response) => response.url().includes("/api/metadata/prices?refresh=1") && response.ok());
   await page.getByRole("button", { name: "重新读取价格和模型目录" }).click();
   await pricesReloaded;
-  await page.locator("#model-price-source-status").filter({ hasText: /3 个官方价格/ }).waitFor();
-  assert.match(await page.innerText("#model-price-source-status"), /3 个官方价格/);
+  await page.locator("#model-price-source-status").filter({ hasText: new RegExp(`${expectedPriceCount} 个官方价格`) }).waitFor();
+  assert.match(await page.innerText("#model-price-source-status"), new RegExp(`${expectedPriceCount} 个官方价格`));
   const savedRules = page.locator('[aria-label="已保存的模型归并规则"]');
   const deepseekRule = savedRules.locator("li").filter({ hasText: "deepseek" }).first();
-  assert.match(await deepseekRule.locator('[aria-label="官方计价模型 deepseek"]').inputValue(), /DeepSeek.*deepseek-flash/);
+  assert.match(await deepseekRule.locator('[data-testid="price-model"] [data-slot="autocomplete-trigger"]').innerText(), /DeepSeek.*deepseek-flash/);
   assert.match(await page.innerText("#model-config-root"), /当前区间估算 \$0\.2709/);
-  await deepseekRule.locator('[aria-label="官方计价模型 deepseek"]').fill("deepseek-flash");
-  await page.locator('[role="option"][data-key="deepseek-flash"]').focus();
-  await deepseekRule.locator('[aria-label="官方计价模型 deepseek"]').press("ArrowDown");
-  await deepseekRule.locator('[aria-label="官方计价模型 deepseek"]').press("Enter");
+  const savedPricePicker = deepseekRule.locator('[data-testid="price-model"]');
+  await choosePrice(savedPricePicker, longPriceId);
+  await page.setViewportSize({ width: 320, height: 900 });
+  await assertLongPriceLayout(savedPricePicker);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await choosePrice(savedPricePicker, "自动匹配");
   assert.match(await deepseekRule.innerText(), /当前区间估算 \$0\.2709/);
 
   const screenshotDirectory = process.env.RECEIPT_SCREENSHOTS;
@@ -181,7 +279,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       assert.ok(layout.controls.top <= layout.frame.top + 1,
         `${width}px settings should precede preview (${layout.controls.top} vs ${layout.frame.top})`);
     }
-    const modelSelect = await page.getByRole("combobox", { name: "搜索模型目录" }).boundingBox();
+    const modelSelect = await modelTrigger.boundingBox();
     const periodLabels = await page.locator('[data-period="month"]').evaluate((node) => ({
       label: getComputedStyle(node.querySelector(".period-label")!).display,
       compact: getComputedStyle(node.querySelector(".period-compact")!).display,
@@ -386,18 +484,18 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await page.locator('[aria-label="已保存的模型归并规则"]').locator("li").nth(23).waitFor();
   const stickyState = await page.locator(".sidebar").evaluate((node) => ({
     position: getComputedStyle(node).position,
-    scrollHeight: node.scrollHeight,
-    clientHeight: node.clientHeight,
-    overflowY: getComputedStyle(node).overflowY,
+    scrollHeight: node.querySelector<HTMLElement>(".scroll-shadow")?.scrollHeight || 0,
+    clientHeight: node.querySelector<HTMLElement>(".scroll-shadow")?.clientHeight || 0,
+    overflowY: getComputedStyle(node.querySelector<HTMLElement>(".scroll-shadow")!).overflowY,
   }));
   assert.equal(stickyState.position, "sticky");
-  assert.ok(stickyState.scrollHeight > stickyState.clientHeight, "settings panel should scroll internally when taller than the viewport");
-  assert.equal(stickyState.overflowY, "auto");
+  assert.ok(stickyState.scrollHeight > stickyState.clientHeight, "HeroUI ScrollShadow should scroll internally when settings exceed viewport height");
+  assert.match(stickyState.overflowY, /auto|scroll/);
   await page.evaluate(() => window.scrollTo(0, 800));
   await page.waitForFunction(() => window.scrollY >= 400);
   const stickyTop = await page.locator(".sidebar").evaluate((node) => node.getBoundingClientRect().top);
   assert.ok(stickyTop >= 68 && stickyTop <= 92, `settings panel should stay below the sticky header (${stickyTop}px)`);
-  const internalScroll = await page.locator(".sidebar").evaluate((node) => {
+  const internalScroll = await page.locator(".sidebar > .scroll-shadow--vertical").evaluate((node) => {
     node.scrollTop = 96;
     return node.scrollTop;
   });

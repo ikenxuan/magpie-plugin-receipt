@@ -20,6 +20,7 @@ import {
   findCatalogModel,
   resolvePriceModel,
   moveModule,
+  normalizeDateRange,
   normalizeModelCatalog,
   normalizeCustomFonts,
   normalizeExtensions,
@@ -178,6 +179,18 @@ test("quick periods and explicit dates use inclusive calendar days", () => {
   assert.deepEqual(getPeriodRange({ period: "month" }, today), { from: "2026-11-19", date: today });
   assert.deepEqual(getPeriodRange({ period: "range", from: "2026-01-03", to: "2026-02-03" }, today), { from: "2026-01-03", date: "2026-02-03" });
   assert.deepEqual(getPeriodRange({ period: "all" }, today), { from: "all", date: today });
+});
+
+test("date ranges are ordered before the latest-date boundary is checked", () => {
+  assert.deepEqual(normalizeDateRange("2026-12-24", "2026-12-26", "2026-12-26"), {
+    from: "2026-12-24",
+    to: "2026-12-26",
+  });
+  assert.deepEqual(normalizeDateRange("2026-12-26", "2026-12-24", "2026-12-26"), {
+    from: "2026-12-24",
+    to: "2026-12-26",
+  });
+  assert.equal(normalizeDateRange("2026-12-27", "2026-12-26", "2026-12-26"), null);
 });
 
 test("all history aggregates every month and keeps empty periods in the chart", () => {

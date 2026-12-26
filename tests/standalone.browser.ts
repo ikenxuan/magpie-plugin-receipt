@@ -8,6 +8,7 @@ import { chromium } from "playwright-core";
 import { preview } from "vite";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const racePriceUrl = "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-race-test.json";
 const endpoints = new Map([
   ["/llm-metadata/api/i18n/zh/newapi/vendors.json", {
     success: true,
@@ -42,13 +43,33 @@ test("standalone Web app renders examples, imports usage and persists settings",
   const pageErrors: string[] = [];
   const blockedExternal: string[] = [];
   const requestedMetadata = new Set<string>();
+  const metadataRequests: string[] = [];
+  let delayNextPriceResponse = true;
+  let racePriceRequests = 0;
+  let failPriceRequests = false;
+  const screenshotDirectory = process.env.RECEIPT_SCREENSHOTS;
+  if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
   page.on("pageerror", (error) => pageErrors.push(error.stack || error.message));
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin === origin) return route.continue();
     const metadata = endpoints.get(url.pathname);
+    if (url.href === racePriceUrl) {
+      racePriceRequests += 1;
+      if (racePriceRequests === 1) await new Promise((resolve) => setTimeout(resolve, 500));
+      const billingExpr = racePriceRequests === 1 ? { "deepseek-flash": "p * 0.15" } : {};
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { billing_expr: billingExpr } }) });
+    }
     if (url.origin === "https://basellm.github.io" && metadata) {
       requestedMetadata.add(url.pathname);
+      metadataRequests.push(url.pathname);
+      if (delayNextPriceResponse && url.pathname === "/llm-metadata/api/newapi/ratio_config-v1-base.json") {
+        delayNextPriceResponse = false;
+        await new Promise((resolve) => setTimeout(resolve, 750));
+      }
+      if (failPriceRequests && url.pathname === "/llm-metadata/api/newapi/ratio_config-v1-base.json") {
+        return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ success: false }) });
+      }
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(metadata) });
     }
     blockedExternal.push(url.href);
@@ -56,6 +77,11 @@ test("standalone Web app renders examples, imports usage and persists settings",
   });
 
   await page.goto(origin, { waitUntil: "domcontentloaded" });
+  const initialRefreshButton = page.getByRole("button", { name: "正在刷新用量和模型目录" });
+  await initialRefreshButton.waitFor();
+  assert.equal(await initialRefreshButton.isDisabled(), true, "refresh should be disabled while initial metadata is loading");
+  assert.equal(await initialRefreshButton.evaluate((button) => button.parentElement?.getAttribute("aria-busy")), "true", "initial metadata loading should be announced as busy");
+  await page.locator("#last-updated").waitFor();
   const receipt = page.locator("#receipt");
   await receipt.waitFor({ state: "visible" });
   await page.waitForFunction(() => {
@@ -67,14 +93,48 @@ test("standalone Web app renders examples, imports usage and persists settings",
   assert.match(await page.locator(".module-models").innerText(), /deepseek|claude/i, "example model usage should be visible");
   assert.match(await page.locator("body").innerText(), /示例/);
   await page.waitForFunction(() => document.querySelector("#connection-indicator")?.getAttribute("data-state") === "live");
-
-  const screenshotDirectory = process.env.RECEIPT_SCREENSHOTS;
-  if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
+  await page.locator("#last-updated").filter({ hasText: "Web 示例账单 · 当前区间" }).waitFor();
+  if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, "receipt-workspace-1440.png"), fullPage: true });
+  const refreshButton = page.getByRole("button", { name: "刷新用量和模型目录" });
+  const waitForMetadataRefresh = () => Promise.all([...endpoints.keys()].map((endpoint) => page.waitForResponse((response) => new URL(response.url()).pathname === endpoint && response.ok())));
+  delayNextPriceResponse = true;
+  const initialRefreshResponses = waitForMetadataRefresh();
+  await refreshButton.click();
+  const refreshingButton = page.getByRole("button", { name: "正在刷新用量和模型目录" });
+  await refreshingButton.waitFor();
+  assert.equal(await refreshingButton.isDisabled(), true, "refresh should stay disabled while requests are pending");
+  assert.equal(await refreshingButton.evaluate((button) => button.parentElement?.getAttribute("aria-busy")), "true", "refresh progress should be announced as busy");
+  await initialRefreshResponses;
+  await page.locator("#last-updated").filter({ hasText: "用量、模型目录与价格已刷新。" }).waitFor();
+  await page.locator('[role="status"][aria-live="polite"]').filter({ hasText: "用量、模型目录与价格已刷新。" }).waitFor();
+  assert.equal(await refreshButton.isDisabled(), false, "refresh control should re-enable after a successful refresh");
+  failPriceRequests = true;
+  const failedPriceRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === "/llm-metadata/api/newapi/ratio_config-v1-base.json" && response.status() === 503);
+  await refreshButton.click();
+  await failedPriceRefresh;
+  await page.locator("#last-updated").filter({ hasText: "用量已刷新；部分模型或价格接口读取失败。" }).waitFor();
+  failPriceRequests = false;
+  const recoveredRefreshResponses = waitForMetadataRefresh();
+  await refreshButton.click();
+  await recoveredRefreshResponses;
+  await page.locator("#last-updated").filter({ hasText: "用量、模型目录与价格已刷新。" }).waitFor();
   await page.locator('[data-settings-tab="appearance"]').click();
   const paperPicker = page.getByRole("button", { name: /纸张/ }).first();
   await paperPicker.click();
   await page.getByRole("slider").first().waitFor();
   assert.equal(await page.getByRole("textbox", { name: "纸张十六进制颜色" }).count(), 1);
+  const colorPopover = page.locator('[data-slot="color-picker-popover"]');
+  const initialColorLayout = await page.evaluate(() => {
+    const popover = document.querySelector('[data-slot="color-picker-popover"]')?.getBoundingClientRect();
+    const area = document.querySelector('[data-slot="color-area"]')?.getBoundingClientRect();
+    const swatches = document.querySelector<HTMLElement>('[data-slot="color-swatch-picker"]');
+    return { popover: popover && { left: popover.left, right: popover.right, width: popover.width }, areaWidth: area?.width, swatchesWidth: swatches?.getBoundingClientRect().width };
+  });
+  assert.ok(initialColorLayout.popover, "HeroUI color picker popover should be visible");
+  assert.ok(initialColorLayout.popover.width <= 320, `color picker should remain under 320px at desktop widths: ${JSON.stringify(initialColorLayout)}`);
+  assert.ok(initialColorLayout.areaWidth && initialColorLayout.areaWidth <= initialColorLayout.popover.width - 16, "color area should fit inside the HeroUI popover");
+  assert.ok(initialColorLayout.swatchesWidth && initialColorLayout.swatchesWidth <= initialColorLayout.popover.width - 12, `color swatches should wrap inside the HeroUI popover: ${JSON.stringify(initialColorLayout)}`);
+  assert.ok(initialColorLayout.popover.left >= -1 && initialColorLayout.popover.right <= 1441, "color picker should stay within the desktop viewport");
   if (screenshotDirectory) {
     await page.screenshot({ path: path.join(screenshotDirectory, "receipt-color-picker-open-1440.png") });
   }
@@ -85,8 +145,35 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await page.waitForFunction(() => JSON.parse(localStorage.getItem("receipt-options") || "{}").paper === "#f3f4f6");
   if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, "receipt-color-picker-1440.png"), fullPage: true });
   await page.keyboard.press("Escape");
+  await colorPopover.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 320, height: 900 });
+  await paperPicker.click();
+  await colorPopover.waitFor({ state: "visible" });
+  const narrowColorLayout = await page.evaluate(() => {
+    const popover = document.querySelector('[data-slot="color-picker-popover"]')?.getBoundingClientRect();
+    return { viewport: window.innerWidth, document: document.documentElement.scrollWidth, popover: popover && { left: popover.left, right: popover.right, width: popover.width } };
+  });
+  assert.ok(narrowColorLayout.popover, "color picker should open at narrow viewport widths");
+  assert.ok(narrowColorLayout.popover.width <= 320, "color picker should not force its trigger column wider");
+  assert.ok(narrowColorLayout.popover.left >= -1 && narrowColorLayout.popover.right <= narrowColorLayout.viewport + 1, "color picker should stay within a narrow viewport");
+  assert.ok(narrowColorLayout.document <= narrowColorLayout.viewport + 1, "color picker should not cause horizontal page overflow");
+  await page.keyboard.press("Escape");
+  await colorPopover.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
 
   await page.locator('[data-settings-tab="overview"]').click();
+  const overview = page.locator('[aria-label="账单概览"]');
+  await overview.waitFor({ state: "visible" });
+  const overviewText = await overview.innerText();
+  for (const metric of ["总费用", "Token 合计", "成功调用", "错误调用"]) {
+    assert.ok(overviewText.includes(metric), `overview should show the ${metric} metric`);
+  }
+  const overviewValues = await overview.locator("strong").allInnerTexts();
+  assert.equal(overviewValues.length, 4, "overview should render all four metric values");
+  assert.match(overviewValues[0], /[¥$][\d,.]+/, "overview should show the bill total");
+  assert.match(overviewValues[1], /[1-9][\d,.]*(?:K|M|B)?/, "overview should show nonzero token usage");
+  assert.match(overviewValues[2], /[1-9][\d,.]*/, "overview should show successful calls");
+  assert.match(overviewValues[3], /\d[\d,.]*/, "overview should show the error call count, including zero");
   await page.locator('[data-period="month"]').click();
   assert.equal(await page.locator('[data-period="month"]').getAttribute("data-selected"), "true");
   await page.getByRole("button", { name: "指定日期或日期区间" }).click();
@@ -104,9 +191,95 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await page.locator('[role="tab"][data-settings-tab="models"]').click();
   await page.waitForFunction(() => [...document.querySelectorAll("#model-price-source-status")].some((node) => node.textContent?.includes("1 个官方价格模型")));
   for (const endpoint of endpoints.keys()) assert.ok(requestedMetadata.has(endpoint), `missing metadata request ${endpoint}`);
+  const priceInterface = page.getByRole("textbox", { name: "价格接口" });
+  await priceInterface.fill(racePriceUrl);
+  const requestCountBeforeRace = metadataRequests.filter((endpoint) => endpoint === "/llm-metadata/api/newapi/ratio_config-v1-base.json").length;
+  await page.getByRole("button", { name: "应用价格接口并重新读取" }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll("#model-price-source-status")].some((node) => node.textContent?.includes("1 个官方价格模型")));
+  assert.equal(racePriceRequests, 1, "updating the URL and starting a forced refresh should share one in-flight price request");
+  assert.equal(metadataRequests.filter((endpoint) => endpoint === "/llm-metadata/api/newapi/ratio_config-v1-base.json").length, requestCountBeforeRace,
+    "custom price URL should not trigger a duplicate request to the default price interface");
+  await page.waitForTimeout(600);
+  assert.match(await page.locator("#model-price-source-status").innerText(), /1 个官方价格模型/,
+    "late automatic metadata requests must not overwrite the forced refresh result");
 
   await page.locator('[role="tab"][data-settings-tab="content"]').click();
-  const brand = page.locator("#brand-name");
+  const fontTrigger = page.getByTestId("font-default").locator('[data-slot="autocomplete-trigger"]');
+  const fontSearch = page.getByRole("searchbox", { name: "搜索默认字体" });
+  const fontPopover = page.locator('[data-slot="autocomplete-popover"]');
+  const chooseFont = async (name: string, id: string) => {
+    await fontTrigger.getByRole("button").press("Enter");
+    await fontSearch.waitFor();
+    await fontSearch.fill(name);
+    await fontPopover.getByRole("option", { name, exact: true }).waitFor();
+    assert.equal(await fontPopover.getByRole("option").count(), 1, "search should filter the font list");
+    const bounds = await fontPopover.boundingBox();
+    const trigger = await fontTrigger.boundingBox();
+    assert.ok(bounds && trigger && bounds.width <= trigger.width + 1, "font results should not exceed the trigger width");
+    assert.ok(bounds.x >= -1 && bounds.x + bounds.width <= page.viewportSize()!.width + 1, "font results should stay on screen");
+    await fontSearch.press("ArrowDown");
+    await fontSearch.press("Enter");
+    await fontPopover.waitFor({ state: "hidden" });
+    await page.waitForFunction((expected) => JSON.parse(localStorage.getItem("receipt-options") || "{}").fontId === expected, id);
+    assert.equal((await fontTrigger.innerText()).trim(), name);
+  };
+  await chooseFont("Courier Prime", "courier-prime");
+  assert.ok(await page.getByRole("checkbox", { name: "上传后设为默认字体" }).isChecked());
+  const longFontName = "小票打印字体超长名称自动完成选择宽度回归测试用字形".repeat(3);
+  const fontChooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "选择字体文件" }).click();
+  await (await fontChooser).setFiles({
+    name: `${longFontName}.ttf`,
+    mimeType: "font/ttf",
+    buffer: await readFile(path.join(root, "web/fonts/instrumentsans/InstrumentSans[wdth,wght].ttf")),
+  });
+  await page.waitForFunction((name) => {
+    const options = JSON.parse(localStorage.getItem("receipt-options") || "{}");
+    return options.customFonts?.[0]?.name === name && options.customFonts[0].id === options.fontId;
+  }, longFontName);
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await fontTrigger.scrollIntoViewIfNeeded();
+    const geometry = await fontTrigger.evaluate((trigger) => {
+      const rect = trigger.getBoundingClientRect();
+      const sidebar = trigger.closest(".sidebar")!.getBoundingClientRect();
+      const ellipsis = [...trigger.querySelectorAll<HTMLElement>("*")].some((element) => {
+        const style = getComputedStyle(element);
+        return element.clientWidth > 0 && element.scrollWidth > element.clientWidth &&
+          style.textOverflow === "ellipsis" && style.whiteSpace === "nowrap" && style.overflowX === "hidden";
+      });
+      const ancestors = [];
+      for (let element: HTMLElement | null = trigger as HTMLElement; element && !element.matches(".sidebar"); element = element.parentElement) {
+        const bounds = element.getBoundingClientRect();
+        ancestors.push({ tag: element.tagName.toLowerCase(), className: element.className.toString(), width: bounds.width, scrollWidth: element.scrollWidth, minWidth: getComputedStyle(element).minWidth, columns: getComputedStyle(element).gridTemplateColumns });
+      }
+      return { width: rect.width, sidebar: sidebar.width, fits: rect.left >= sidebar.left - 1 && rect.right <= sidebar.right + 1, ellipsis, ancestors };
+    });
+    assert.ok(geometry.fits && geometry.ellipsis, `${width}px long selected font must truncate inside the sidebar: ${JSON.stringify(geometry)}`);
+  }
+  const sidebarScroll = page.locator(".sidebar > .scroll-shadow--vertical");
+  for (const tab of ["overview", "models", "appearance", "modules", "export", "content"]) {
+    await page.locator(`[data-settings-tab="${tab}"]`).click();
+    const overflow = await sidebarScroll.evaluate((sidebar) => {
+      const panel = sidebar.querySelector<HTMLElement>('[role="tabpanel"]')!;
+      return {
+        page: document.documentElement.scrollWidth - window.innerWidth,
+        sidebar: sidebar.scrollWidth - sidebar.clientWidth,
+        panel: panel.scrollWidth - panel.clientWidth,
+        fields: [...panel.querySelectorAll<HTMLElement>('input[data-slot="input"]')]
+          .filter((input) => input.offsetWidth > input.parentElement!.clientWidth + 1)
+          .map((input) => input.getAttribute("aria-label") || input.id),
+      };
+    });
+    assert.ok(overflow.page <= 1 && overflow.sidebar <= 1 && overflow.panel <= 1 && !overflow.fields.length,
+      `${tab} controls should fit a 320px viewport: ${JSON.stringify(overflow)}`);
+    if (screenshotDirectory) {
+      await page.screenshot({ path: path.join(screenshotDirectory, `receipt-sidebar-320-${tab}.png`), fullPage: true });
+    }
+  }
+  await chooseFont("Instrument Sans", "instrument-sans");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const brand = page.getByRole("textbox", { name: "店面名称" });
   await brand.fill("隔离测试品牌");
   await page.waitForFunction(() => {
     const value = JSON.parse(localStorage.getItem("receipt-options") || "{}");
@@ -150,7 +323,9 @@ test("standalone Web app renders examples, imports usage and persists settings",
       }],
     }],
   };
-  await page.locator('input[type="file"]').first().setInputFiles({
+  const jsonChooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "选择 JSON 文件" }).click();
+  await (await jsonChooser).setFiles({
     name: "gateway-usage.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(imported)),
@@ -159,6 +334,8 @@ test("standalone Web app renders examples, imports usage and persists settings",
   assert.match(await page.locator("#receipt-period-text").innerText(), new RegExp(today));
   assert.match(await page.locator(".module-models").innerText(), /imported-usage-model/);
   assert.match(await page.locator(".total-cost").innerText(), /12/);
+  assert.equal(await page.getByRole("button", { name: "导入数据模式下无法刷新用量" }).isDisabled(), true, "imported usage should disable live refresh");
+  assert.match(await page.getByText("当前用量来自导入文件，已停用实时刷新；选择日期或切换区间可返回示例数据。", { exact: true }).innerText(), /已停用实时刷新/);
 
   await page.locator('[data-settings-tab="export"]').click();
   await page.getByRole("button", { name: /图片格式/ }).click();
@@ -208,6 +385,13 @@ test("standalone Web app renders examples, imports usage and persists settings",
     assert.ok(layout.document <= layout.viewport + 1, `${width}px page should not scroll horizontally`);
     assert.ok(layout.receipt, `receipt should remain visible at ${width}px`);
     assert.ok(layout.receipt.left >= -1 && layout.receipt.right <= width + 1, `receipt should fit ${width}px viewport`);
+  }
+
+  for (const width of [1200, 1440, 1600]) {
+    await page.setViewportSize({ width, height: 900 });
+    const sidebarWidth = await page.locator("#editor").evaluate((sidebar) => sidebar.getBoundingClientRect().width);
+    assert.ok(sidebarWidth <= 561, `${width}px workspace should cap the control panel at 560px, got ${sidebarWidth}px`);
+    assert.ok(sidebarWidth >= 400, `${width}px workspace should keep a usable control panel, got ${sidebarWidth}px`);
   }
 
   assert.deepEqual(pageErrors, []);

@@ -463,6 +463,12 @@ export function shiftDate(date: string, amount: number): string {
   return value.toISOString().slice(0, 10);
 }
 
+export function normalizeDateRange(start: string, end: string, latest: string): { from: string; to: string } | null {
+  const from = start <= end ? start : end;
+  const to = start <= end ? end : start;
+  return to <= latest ? { from, to } : null;
+}
+
 export function getPeriodRange(selection: UsageSelection, today: string): { from: string; date: string } {
   switch (selection.period) {
     case "day": {

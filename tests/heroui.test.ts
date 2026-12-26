@@ -22,6 +22,23 @@ const forbiddenNativeControls = new Set([
   "textarea",
 ]);
 const forbiddenInputTypes = new Set(["color", "date", "file", "number"]);
+const forbiddenInteractiveRoles = new Set([
+  "button",
+  "checkbox",
+  "combobox",
+  "listbox",
+  "menu",
+  "menuitem",
+  "option",
+  "radio",
+  "slider",
+  "spinbutton",
+  "switch",
+  "tab",
+  "tabpanel",
+  "textbox",
+]);
+const disallowedUiPackage = /^(?:@radix-ui\/|@mui\/|@chakra-ui\/|@mantine\/|@headlessui\/|@fluentui\/|antd$|react-select$|semantic-ui-react$|react-bootstrap$)/;
 
 function findTsxFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -86,6 +103,26 @@ test("web forms use HeroUI controls without component style overrides", () => {
       const sourceFile: any = lease.sourceFile;
       const { namedImports, namespaceImports } = importBindings(sourceFile);
 
+      for (const statement of sourceFile.statements) {
+        if (statement.kind !== SyntaxKind.ImportDeclaration) continue;
+        const moduleName = statement.moduleSpecifier?.text;
+        const importClause = statement.importClause;
+        if (disallowedUiPackage.test(moduleName || "")) {
+          const line = sourceFile.getLineAndCharacterOfPosition(statement.getStart()).line + 1;
+          violations.push(`${relative(webDirectory, filePath)}:${line} UI import ${moduleName} 不在允许清单中，应使用 HeroUI。`);
+        }
+        if (moduleName === "react-aria-components") {
+          const line = sourceFile.getLineAndCharacterOfPosition(statement.getStart()).line + 1;
+          const bindings = importClause?.namedBindings;
+          const importedNames = bindings?.kind === SyntaxKind.NamedImports
+            ? bindings.elements.map((element: any) => element.propertyName?.text ?? element.name.text)
+            : [];
+          if (importClause?.name || bindings?.kind === SyntaxKind.NamespaceImport || importedNames.some((name: string) => name !== "FileTrigger")) {
+            violations.push(`${relative(webDirectory, filePath)}:${line} react-aria-components 仅允许导入 HeroUI 3.2.9 未导出的 FileTrigger primitive。`);
+          }
+        }
+      }
+
       const visit = (node: any) => {
         if (
           node.kind === SyntaxKind.JsxOpeningElement ||
@@ -105,6 +142,11 @@ test("web forms use HeroUI controls without component style overrides", () => {
 
           if (forbiddenNativeControls.has(nativeTagName)) {
             violations.push(`${location} <${tagName}> 使用了原生交互控件，应改用 HeroUI。`);
+          }
+
+          const roleAttribute = attributes.find((attribute: any) => attribute.name?.text === "role");
+          if (nativeTagName === "div" && roleAttribute && forbiddenInteractiveRoles.has(inputType(roleAttribute) ?? "")) {
+            violations.push(`${location} <div role=${inputType(roleAttribute)}> 不得手工实现 HeroUI 交互控件。`);
           }
 
           if (isHeroComponent) {

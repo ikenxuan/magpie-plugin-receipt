@@ -60,9 +60,14 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
   const [models, setModels] = useState<ModelData>({ vendors: [], catalog: [], errors: "" });
   const [usageStatus, setUsageStatus] = useState("");
   const [importStatus, setImportStatus] = useState("");
+  const [refreshStatus, setRefreshStatus] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [tick, setTick] = useState(0);
   const pending = useRef(false);
+  const refreshPending = useRef(false);
+  const metadataRequestId = useRef(0);
+  const metadataRequest = useRef<{ requestId: number; url: string; promise: Promise<boolean> } | null>(null);
 
   const currentSummary = useMemo(() => rawSummary
     ? applyModelPricing(rawSummary, options, priceConfig, new Date(), models.catalog)
@@ -72,34 +77,51 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
     setPriceUrl(options.priceConfigUrl);
   }, [options.priceConfigUrl]);
 
-  const fetchMetadata = useCallback(async (force = false, url = options.priceConfigUrl || endpoints.prices) => {
-    setPriceLoading(true);
-    const [prices, vendorResult, modelResult] = await Promise.allSettled([
-      getMetadata("prices", force, url),
-      getMetadata("vendors", force),
-      getMetadata("models", force),
-    ]);
-    if (prices.status === "fulfilled") {
-      const value = prices.value as PriceConfig;
-      const expressions = value?.data?.billing_expr || value?.billing_expr;
-      if (expressions && typeof expressions === "object" && !Array.isArray(expressions)) {
-        setPriceConfig(value);
-        setPriceError("");
-      } else setPriceError("接口中缺少 billing_expr 价格表");
-    } else setPriceError(message(prices.reason));
-    if (vendorResult.status === "fulfilled" && modelResult.status === "fulfilled") {
-      const rawVendors = Array.isArray((vendorResult.value as { data?: unknown[] })?.data) ? (vendorResult.value as { data: ModelCatalogEntry[] }).data : [];
-      const rawModels = normalizeModelCatalog(modelResult.value);
-      const vendorMap = new Map(rawVendors.filter((vendor) => typeof vendor.name === "string").map((vendor) => [vendor.name, vendor]));
-      const catalog = rawModels.map((model) => ({ ...model, vendorInfo: vendorMap.get(model.vendor) }))
-        .sort((a, b) => a.vendor.localeCompare(b.vendor, "zh-CN") || a.id.localeCompare(b.id, "zh-CN"));
-      setModels({ vendors: rawVendors, catalog, errors: "" });
-    } else {
-      const failures = [vendorResult, modelResult].filter((result) => result.status === "rejected")
-        .map((result) => result.status === "rejected" ? message(result.reason) : "");
-      setModels((current) => ({ ...current, errors: failures.join("；") }));
-    }
-    setPriceLoading(false);
+  const fetchMetadata = useCallback((force = false, url = options.priceConfigUrl || endpoints.prices): Promise<boolean> => {
+    const activeRequest = metadataRequest.current;
+    if (!force && activeRequest?.url === url) return activeRequest.promise;
+
+    const requestId = ++metadataRequestId.current;
+    const promise = (async () => {
+      setPriceLoading(true);
+      const [prices, vendorResult, modelResult] = await Promise.allSettled([
+        getMetadata("prices", force, url),
+        getMetadata("vendors", force),
+        getMetadata("models", force),
+      ]);
+      if (requestId !== metadataRequestId.current) return false;
+
+      let priceReady = false;
+      let modelsReady = false;
+      if (prices.status === "fulfilled") {
+        const value = prices.value as PriceConfig;
+        const expressions = value?.data?.billing_expr || value?.billing_expr;
+        if (expressions && typeof expressions === "object" && !Array.isArray(expressions)) {
+          setPriceConfig(value);
+          setPriceError("");
+          priceReady = true;
+        } else setPriceError("接口中缺少 billing_expr 价格表");
+      } else setPriceError(message(prices.reason));
+      if (vendorResult.status === "fulfilled" && modelResult.status === "fulfilled") {
+        const rawVendors = Array.isArray((vendorResult.value as { data?: unknown[] })?.data) ? (vendorResult.value as { data: ModelCatalogEntry[] }).data : [];
+        const rawModels = normalizeModelCatalog(modelResult.value);
+        const vendorMap = new Map(rawVendors.filter((vendor) => typeof vendor.name === "string").map((vendor) => [vendor.name, vendor]));
+        const catalog = rawModels.map((model) => ({ ...model, vendorInfo: vendorMap.get(model.vendor) }))
+          .sort((a, b) => a.vendor.localeCompare(b.vendor, "zh-CN") || a.id.localeCompare(b.id, "zh-CN"));
+        setModels({ vendors: rawVendors, catalog, errors: "" });
+        modelsReady = true;
+      } else {
+        const failures = [vendorResult, modelResult].filter((result) => result.status === "rejected")
+          .map((result) => result.status === "rejected" ? message(result.reason) : "");
+        setModels((current) => ({ ...current, errors: failures.join("；") }));
+      }
+      setPriceLoading(false);
+      return priceReady && modelsReady;
+    })().finally(() => {
+      if (metadataRequest.current?.requestId === requestId) metadataRequest.current = null;
+    });
+    metadataRequest.current = { requestId, url, promise };
+    return promise;
   }, [options.priceConfigUrl]);
 
   useEffect(() => { void fetchMetadata(); }, [fetchMetadata]);
@@ -109,14 +131,14 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
     return summarizeUsage(sampleUsage({ ...range, tz: zone }));
   }, [today, zone]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<boolean> => {
     if (sampleMode) {
       setRawSummary(sampleSummary(selection));
       setUsageStatus("");
-      return;
+      return true;
     }
-    if (importedMode) return;
-    if (pending.current) return;
+    if (importedMode) return false;
+    if (pending.current) return false;
     pending.current = true;
     setLoading(true);
     setUsageStatus("");
@@ -125,13 +147,35 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
       const response = await bridge.read("usage:day", { ...range, tz: zone });
       setRawSummary(summarizeUsage(response));
       setUsageStatus("");
+      return true;
     } catch (caught) {
       setUsageStatus(`读取失败：${message(caught)}`);
+      return false;
     } finally {
       pending.current = false;
       setLoading(false);
     }
   }, [bridge, importedMode, sampleMode, sampleSummary, selection, zone]);
+
+  const refreshAll = useCallback(async () => {
+    if (importedMode || refreshPending.current) return;
+    refreshPending.current = true;
+    setRefreshing(true);
+    setRefreshStatus("正在刷新用量与模型目录…");
+    setImportStatus("");
+    try {
+      const [usageReady, metadataReady] = await Promise.all([refresh(), fetchMetadata(true)]);
+      setTick((value) => value + 1);
+      setRefreshStatus(usageReady && metadataReady
+        ? "用量、模型目录与价格已刷新。"
+        : usageReady ? "用量已刷新；部分模型或价格接口读取失败。" : "模型和价格刷新完成；用量读取失败。");
+    } catch (caught) {
+      setRefreshStatus(`刷新失败：${message(caught)}`);
+    } finally {
+      refreshPending.current = false;
+      setRefreshing(false);
+    }
+  }, [fetchMetadata, importedMode, refresh]);
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
@@ -146,26 +190,10 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
   }, [bridge, refresh]);
   useEffect(() => { registerFonts(); }, []);
 
-  const observed = useMemo(() => rawSummary?.models.map((entry) => ({
-    id: entry.model || entry.name,
-    name: entry.name || entry.model,
-    vendor: "当前网关用量",
-    description: "来自 Magpie usage:day 记录的上游模型 ID",
-    icon: "", tags: [], endpoints: [], status: 1, nameRule: 0, observed: true,
-  } satisfies ModelCatalogEntry & { observed: boolean })) || [], [rawSummary]);
-  const catalog = useMemo(() => {
-    const unique = new Map<string, ModelCatalogEntry>();
-    for (const model of [...observed, ...models.catalog]) {
-      const previous = unique.get(model.id);
-      unique.set(model.id, previous ? { ...model, observed: Boolean((previous as ModelCatalogEntry & { observed?: boolean }).observed), description: model.description || previous.description } : model);
-    }
-    return [...unique.values()];
-  }, [models.catalog, observed]);
-  const status = loading ? "正在读取用量…" : usageStatus || (currentSummary ? (sampleMode ? "Web 示例账单 · 当前区间" : "网关数据已更新") : "等待账单数据");
-
   const importUsage = async (file?: File) => {
     if (!file) return;
     setImportStatus("正在读取 JSON…");
+    setRefreshStatus("");
     try {
       const value: unknown = JSON.parse(await file.text());
       const data = value && typeof value === "object" && "data" in value && !Array.isArray((value as { data?: unknown }).data)
@@ -186,15 +214,17 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
     const choice: UsageSelection = { period: "day", date: dateInZone(zone) };
     setSelection(choice);
     setImportStatus("已恢复示例用量。");
+    setRefreshStatus("");
   };
   const period = (periodId: QuickPeriod) => {
     if (standalone) { setSampleMode(true); setImportedMode(false); }
     const date = dateInZone(zone);
     setSelection({ period: periodId, date: periodId === "day" ? date : "" });
     setImportStatus("");
+    setRefreshStatus("");
   };
-  const date = (value: string) => { if (standalone) { setSampleMode(true); setImportedMode(false); } setSelection({ period: "day", date: value }); setImportStatus(""); };
-  const range = (from: string, to: string) => { if (standalone) { setSampleMode(true); setImportedMode(false); } setSelection({ period: "range", from, to, date: "" }); setImportStatus(""); };
+  const date = (value: string) => { if (standalone) { setSampleMode(true); setImportedMode(false); } setSelection({ period: "day", date: value }); setImportStatus(""); setRefreshStatus(""); };
+  const range = (from: string, to: string) => { if (standalone) { setSampleMode(true); setImportedMode(false); } setSelection({ period: "range", from, to, date: "" }); setImportStatus(""); setRefreshStatus(""); };
   const reloadPrice = async (url: string) => {
     update({ priceConfigUrl: url });
     setPriceUrl(url);
@@ -277,13 +307,15 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
     <div id="connection-indicator" data-state={loading ? "connecting" : currentSummary ? "live" : "error"} hidden aria-live="polite">{loading ? "正在连接" : currentSummary ? "实时更新" : "无法连接"}</div>
     <Workspace
       options={options} update={update} selection={selection} summary={currentSummary} rawSummary={rawSummary}
-      catalogs={catalog} priceConfig={priceConfig} priceUrl={priceUrl} priceError={priceError} catalogError={models.errors}
+      catalogs={models.catalog} priceConfig={priceConfig} priceUrl={priceUrl} priceError={priceError} catalogError={models.errors}
+      usageStatus={usageStatus} importStatus={importStatus} usageLoading={loading}
+      refreshStatus={refreshStatus} refreshing={refreshing} refreshAvailable={!importedMode}
       money={(usd: number) => formatMoneyValue(usd, options, currentSummary)}
       loadingPrice={priceLoading} saveStatus={initial.warning || saveStatus} assets={assets} onPeriod={period} onDate={date}
-      onRange={range} onRefresh={() => { void refresh(); void fetchMetadata(); }} onImport={importUsage} onRestoreSample={restoreSample}
+      onRange={range} onRefresh={refreshAll} onImport={importUsage} onRestoreSample={restoreSample}
       onReloadPrice={reloadPrice} onExport={exportImage} onCopy={renderPng}
       onFont={addFont} onBackground={addBackground} />
-    <p className="sr-only" role="status" aria-live="polite">{usageStatus} {importStatus}</p>
+    <p className="sr-only" role="status" aria-live="polite">{usageStatus} {importStatus} {refreshStatus}</p>
   </>;
 }
 
