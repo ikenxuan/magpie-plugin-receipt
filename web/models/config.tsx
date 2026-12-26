@@ -95,12 +95,7 @@ function PriceSourceCard({
                   <p className="m-0 text-sm font-semibold">刷新会读取 3 个数据源</p>
                   {sources.map(({ url, title, detail }) => (
                     <div key={url} className="grid gap-1 rounded-lg bg-surface-secondary p-2.5">
-                      <Link
-                        className="flex min-w-0 items-center justify-between gap-2 text-sm font-medium"
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
+                      <Link href={url} target="_blank" rel="noopener noreferrer">
                         <span className="truncate">{title}</span>
                         <Link.Icon />
                       </Link>

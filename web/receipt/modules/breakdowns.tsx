@@ -21,6 +21,16 @@ function safeIconSource(source?: string): string {
   return value;
 }
 
+function iconSourceFollowsInk(source: string): boolean {
+  if (!source.startsWith("data:image/svg+xml;base64,")) return false;
+  try {
+    const svg = atob(source.slice(source.indexOf(",") + 1));
+    return /(?:currentColor|var\(\s*--receipt-ink\s*\))/i.test(svg);
+  } catch {
+    return false;
+  }
+}
+
 function StampIcon({
   kind,
   name,
@@ -37,29 +47,34 @@ function StampIcon({
   const brand = resolveBrand(kind, name, hint);
   const Icon = brand.Icon;
   const iconSource = safeIconSource(source);
+  const followsInk = iconSource && iconSourceFollowsInk(iconSource);
   return (
     <span
       aria-hidden="true"
-      className="receipt-stamp relative isolate grid shrink-0 place-items-center overflow-hidden text-(--receipt-ink) grayscale [image-rendering:pixelated]"
+      className={`receipt-stamp relative isolate grid shrink-0 place-items-center overflow-hidden text-(--receipt-ink) ${iconSource && !followsInk ? "receipt-stamp-image" : ""}`}
       style={{ width: size, height: size }}
       title={name}
     >
       {iconSource ? (
         <img
-          className="size-full object-contain [filter:var(--receipt-stamp-image-filter)]"
+          className={`size-full object-contain ${followsInk ? "" : "grayscale [filter:var(--receipt-stamp-image-filter)] [image-rendering:pixelated]"}`}
           src={iconSource}
           alt=""
         />
       ) : (
         <Icon size={size} />
       )}
-      <span
-        className="pointer-events-none absolute inset-0 z-10 opacity-35"
-        style={{
-          backgroundImage: "radial-gradient(var(--receipt-paper) 0.65px, transparent 0.9px)",
-          backgroundSize: "3px 3px",
-        }}
-      />
+      {iconSource && !followsInk && (
+        <span
+          className="receipt-stamp-texture pointer-events-none absolute inset-0 z-10"
+          aria-hidden="true"
+          style={{
+            backgroundImage: "radial-gradient(var(--receipt-paper) 0.65px, transparent 0.9px)",
+            backgroundSize: "3px 3px",
+            opacity: 0.35,
+          }}
+        />
+      )}
     </span>
   );
 }

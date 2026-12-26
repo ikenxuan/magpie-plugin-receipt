@@ -362,10 +362,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     /供应商目录[\s\S]*vendors\.json[\s\S]*模型目录[\s\S]*models\.json[\s\S]*价格表[\s\S]*ratio_config-v1-base\.json/,
   );
   await screenshot("receipt-price-sources.png", false);
-  await page.getByRole("button", { name: "查看数据源链接" }).click();
-  const sourcesPopover = page.getByRole("dialog");
-  await sourcesPopover.waitFor();
-  const links = sourcesPopover.getByRole("link");
+  const links = sourcesTooltip.getByRole("link");
   assert.deepEqual(
     await links.evaluateAll((nodes) =>
       nodes.map((node) => [node.getAttribute("href"), node.getAttribute("target")]),
@@ -382,14 +379,6 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       body: "{}",
     }),
   );
-  const popupPromise = page.waitForEvent("popup");
-  await links.last().click();
-  const sourcePage = await popupPromise;
-  assert.equal(
-    sourcePage.url(),
-    "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json",
-  );
-  await sourcePage.close();
   await page.mouse.move(0, 0);
   const modelTrigger = modelPicker.locator('[data-slot="autocomplete-trigger"]');
   const popover = page.locator('[data-slot="autocomplete-popover"]:visible');

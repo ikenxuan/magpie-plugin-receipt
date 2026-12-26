@@ -132,7 +132,7 @@ test("only image-backed stamps are inverted on dark paper; model vectors inherit
     ],
     icons: {
       agent: { src: "data:image/png;base64,AA==" },
-      provider: { src: "data:image/svg+xml;base64,PHN2Zy8+" },
+      provider: { src: "data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiLz4=" },
     },
   });
   const renderPaper = (paper: string) =>
@@ -153,7 +153,9 @@ test("only image-backed stamps are inverted on dark paper; model vectors inherit
     );
   const dark = renderPaper("#191915");
   assert.match(dark, /--receipt-stamp-image-filter:[^;]*invert\(1\)/);
-  assert.equal(dark.match(/<img[^>]*var\(--receipt-stamp-image-filter\)/g)?.length, 2);
+  assert.equal(dark.match(/<img[^>]*var\(--receipt-stamp-image-filter\)/g)?.length, 1);
+  assert.equal(dark.match(/class="receipt-stamp-texture/g)?.length, 1);
+  assert.match(dark, /<img class="size-full object-contain " src="data:image\/svg\+xml/);
   assert.match(dark, /receipt-stamp[^>]*text-\(--receipt-ink\)[^>]*><svg[^>]*fill="currentColor"/);
   assert.doesNotMatch(renderPaper("#fffdf7"), /invert\(1\)/);
 });
