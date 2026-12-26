@@ -1201,16 +1201,18 @@ test("add and restore a priced rule in an isolated receipt page", async (context
 
   await page.locator('[role="tab"][data-settings-tab="export"]').click();
   await page.getByRole("button", { name: /图片格式/ }).click();
-  assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["PNG", "JPEG", "WebP", "SVG"]);
-  await page.getByRole("option", { name: /PNG/ }).click();
+  const formatOptions = page.getByRole("listbox", { name: "图片格式" }).getByRole("option");
+  assert.deepEqual(await formatOptions.allInnerTexts(), ["PNG", "JPEG", "WebP", "SVG"]);
+  await formatOptions.filter({ hasText: "PNG" }).click();
   await page.getByRole("button", { name: /清晰度/ }).click();
-  assert.deepEqual(await page.getByRole("option").allInnerTexts(), [
+  const scaleOptions = page.getByRole("listbox", { name: "清晰度" }).getByRole("option");
+  assert.deepEqual(await scaleOptions.allInnerTexts(), [
     "1× · 720 px",
     "2× · 1440 px",
     "3× · 2160 px",
     "4× · 2880 px",
   ]);
-  await page.getByRole("option", { name: /2×/ }).click();
+  await scaleOptions.filter({ hasText: "2×" }).click();
   const exportButton = page.getByRole("button", { name: "PNG 导出小票" });
   const copyButton = page.getByRole("button", { name: "复制渲染图片" });
   assert.equal((await exportButton.boundingBox())?.y, (await copyButton.boundingBox())?.y);
