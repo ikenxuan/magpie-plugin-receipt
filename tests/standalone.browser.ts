@@ -111,6 +111,27 @@ test("standalone Web app renders examples, imports usage and persists settings",
     await checkFrame("modules", "overview");
     await page.clock.runFor(500);
     assert.equal((await checkFrame("modules")).scrollable, true, "long settings must still scroll without a visible scrollbar");
+    const moduleOrder = () => page.locator('[aria-label="票面图层顺序"] [data-module-id]').evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.moduleId));
+    assert.deepEqual((await moduleOrder()).slice(0, 2), ["cost", "tokens"], "enabled receipt modules should expose their current order");
+    const moveCostDown = page.getByRole("button", { name: "下移费用总额" });
+    await moveCostDown.focus();
+    await moveCostDown.press("Enter");
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('[aria-label="票面图层顺序"] [data-module-id]')].slice(0, 2).map((item) => item.dataset.moduleId).join(",") === "tokens,cost");
+    await page.clock.runFor(1200);
+    await page.waitForFunction(() => {
+      const modules = JSON.parse(localStorage.getItem("receipt-options") || "{}").modules || [];
+      return modules.filter((module: { enabled: boolean }) => module.enabled).slice(0, 2).map((module: { id: string }) => module.id).join(",") === "tokens,cost";
+    });
+    assert.deepEqual((await moduleOrder()).slice(0, 2), ["tokens", "cost"], "keyboard-accessible move controls should persist the new order");
+    const moveCostUp = page.getByRole("button", { name: "上移费用总额" });
+    await moveCostUp.focus();
+    await moveCostUp.press("Enter");
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('[aria-label="票面图层顺序"] [data-module-id]')].slice(0, 2).map((item) => item.dataset.moduleId).join(",") === "cost,tokens");
+    await page.clock.runFor(1200);
+    await page.waitForFunction(() => {
+      const modules = JSON.parse(localStorage.getItem("receipt-options") || "{}").modules || [];
+      return modules.filter((module: { enabled: boolean }) => module.enabled).slice(0, 2).map((module: { id: string }) => module.id).join(",") === "cost,tokens";
+    });
     await select("overview");
     await page.clock.runFor(96);
     await checkFrame("overview", "modules", -1);
@@ -293,14 +314,30 @@ test("standalone Web app renders examples, imports usage and persists settings",
   assert.equal(await page.locator('[data-period="month"]').getAttribute("data-selected"), "true");
   await page.getByRole("button", { name: "指定日期或日期区间" }).click();
   assert.ok(await page.getByRole("spinbutton").count() >= 3, "HeroUI date fields should expose editable date segments");
+  const dateMode = page.locator('[data-period-mode="date"]');
+  const rangeMode = page.locator('[data-period-mode="range"]');
+  assert.equal(await dateMode.getAttribute("data-selected"), "true", "a quick period should reset the custom picker to single-date mode");
+  assert.equal(await page.locator('[data-slot="date-picker"]').count(), 1);
+  assert.equal(await page.locator('[data-slot="date-range-picker"]').count(), 0);
+  const initialDateText = await page.locator("#receipt-period-text").innerText();
+  await page.getByRole("spinbutton").first().press("ArrowDown");
+  await page.waitForFunction((initial) => document.querySelector("#receipt-period-text")?.textContent !== initial, initialDateText);
   const datePicker = page.locator('[data-slot="date-picker-trigger"]');
   await datePicker.click();
   await page.getByRole("grid", { name: "选择统计日期" }).waitFor();
   await page.keyboard.press("Escape");
+  await rangeMode.click();
+  assert.equal(await page.locator('[data-slot="date-picker"]').count(), 0, "range mode must unmount the single-date picker");
+  assert.equal(await page.locator('[data-slot="date-range-picker"]').count(), 1, "range mode must mount the range picker");
+  assert.equal(await page.getByRole("spinbutton").count(), 6, "range mode should expose only two three-segment dates");
   const dateRangePicker = page.locator('[data-slot="date-range-picker-trigger"]');
   await dateRangePicker.click();
   await page.getByRole("grid", { name: "选择统计日期区间" }).waitFor();
   await page.keyboard.press("Escape");
+  await page.locator('[data-period="week"]').click();
+  assert.equal(await page.locator('[data-period="week"]').getAttribute("data-selected"), "true", "quick period selection should take precedence over a partial custom range");
+  assert.equal(await dateMode.getAttribute("data-selected"), "true", "changing the quick period should discard stale range-edit mode");
+  assert.equal(await page.locator('[data-slot="date-range-picker"]').count(), 0);
   await page.locator('[data-settings-tab="overview"]').click();
 
   await page.locator('[role="tab"][data-settings-tab="models"]').click();
@@ -337,7 +374,41 @@ test("standalone Web app renders examples, imports usage and persists settings",
     await page.waitForFunction((expected) => JSON.parse(localStorage.getItem("receipt-options") || "{}").fontId === expected, id);
     assert.equal((await fontTrigger.innerText()).trim(), name);
   };
+  await fontTrigger.getByRole("button").press("Enter");
+  await fontSearch.waitFor();
+  const fontGroups = ["现代无衬线", "编辑衬线", "打印小票", "像素复古"];
+  for (const group of fontGroups) await fontPopover.getByText(group, { exact: true }).waitFor();
+  const instrumentOption = fontPopover.getByRole("option", { name: "Instrument Sans", exact: true });
+  const instrumentSample = instrumentOption.locator('span[style*="font-family"]').first();
+  assert.equal(await instrumentSample.innerText(), "AaBb · 0123456789 · ¥ 2,048.50",
+    "font options should show a legible sample instead of only the family name");
+  assert.match(await instrumentSample.evaluate((sample) => getComputedStyle(sample).fontFamily), /Instrument Sans/,
+    "font samples should render using their corresponding font family");
+  await page.keyboard.press("Escape");
+  await fontPopover.waitFor({ state: "hidden" });
   await chooseFont("Courier Prime", "courier-prime");
+  const fontRegionTrigger = page.locator('[aria-label="字体"] [data-slot="autocomplete-trigger"]').nth(1);
+  const fontRegionSearch = page.getByRole("searchbox", { name: "搜索店面名称" });
+  const chooseRegionFont = async (name: string, id: string) => {
+    await fontRegionTrigger.getByRole("button").press("Enter");
+    await fontRegionSearch.waitFor();
+    const regionPopover = page.locator('[data-slot="autocomplete-popover"]:visible');
+    await fontRegionSearch.fill(name);
+    await regionPopover.getByRole("option", { name, exact: true }).waitFor();
+    await fontRegionSearch.press("ArrowDown");
+    await fontRegionSearch.press("Enter");
+    await regionPopover.waitFor({ state: "hidden" });
+    await page.waitForFunction((expected) => JSON.parse(localStorage.getItem("receipt-options") || "{}").fontRegions?.brand === expected, id);
+    assert.equal((await fontRegionTrigger.innerText()).trim(), name);
+  };
+  await fontRegionTrigger.getByRole("button").press("Enter");
+  await fontRegionSearch.waitFor();
+  const regionPopover = page.locator('[data-slot="autocomplete-popover"]:visible');
+  for (const group of ["继承默认字体", ...fontGroups]) await regionPopover.getByText(group, { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await regionPopover.waitFor({ state: "hidden" });
+  await chooseRegionFont("跟随默认字体", "inherit");
+  await chooseRegionFont("VT323", "vt323");
   assert.ok(await page.getByRole("checkbox", { name: "上传后设为默认字体" }).isChecked());
   const longFontName = "小票打印字体超长名称自动完成选择宽度回归测试用字形".repeat(3);
   const fontChooser = page.waitForEvent("filechooser");
@@ -389,8 +460,57 @@ test("standalone Web app renders examples, imports usage and persists settings",
       `${tab} controls should fit a 320px viewport: ${JSON.stringify(overflow)}`);
     await screenshot(`receipt-sidebar-320-${tab}.png`);
   }
-  await chooseFont("Instrument Sans", "instrument-sans");
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator('[data-settings-tab="modules"]').click();
+  const moduleOrder = () => page.locator('[aria-label="票面图层顺序"] [data-module-id]').evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.moduleId));
+  assert.deepEqual((await moduleOrder()).slice(0, 2), ["cost", "tokens"], "module drag should start from the default saved order");
+  const firstHandle = page.getByRole("button", { name: "拖动排序费用总额" });
+  const secondCard = page.locator('[data-module-id="tokens"]');
+  await firstHandle.scrollIntoViewIfNeeded();
+  const firstBounds = await firstHandle.boundingBox();
+  const targetBounds = await secondCard.boundingBox();
+  assert.ok(firstBounds && targetBounds, "module drag handle and target card should be visible");
+  await page.mouse.move(firstBounds.x + firstBounds.width / 2, firstBounds.y + firstBounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(targetBounds.x + targetBounds.width / 2, targetBounds.y + targetBounds.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('[aria-label="票面图层顺序"] [data-module-id]')].slice(0, 2).map((item) => item.dataset.moduleId).join(",") === "tokens,cost");
+  await page.waitForTimeout(1500);
+  const savedModuleOrder = await page.evaluate(() => {
+    const modules = JSON.parse(localStorage.getItem("receipt-options") || "{}").modules || [];
+    return modules.filter((module: { enabled: boolean }) => module.enabled).slice(0, 2).map((module: { id: string }) => module.id);
+  });
+  assert.deepEqual(savedModuleOrder, ["tokens", "cost"], `pointer drag should persist the new order: ${JSON.stringify({ savedModuleOrder, rendered: (await moduleOrder()).slice(0, 2) })}`);
+  const costHandle = page.getByRole("button", { name: "拖动排序费用总额" });
+  await costHandle.focus();
+  await costHandle.press("Space");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('[aria-label="票面图层顺序"] [data-module-id]')].slice(0, 2).map((item) => item.dataset.moduleId).join(",") === "cost,tokens");
+  await page.waitForFunction(() => {
+    const modules = JSON.parse(localStorage.getItem("receipt-options") || "{}").modules || [];
+    return modules.filter((module: { enabled: boolean }) => module.enabled).slice(0, 2).map((module: { id: string }) => module.id).join(",") === "cost,tokens";
+  });
+  for (const viewport of [{ width: 375, height: 812 }, { width: 812, height: 375 }]) {
+    await page.setViewportSize(viewport);
+    const moduleCard = page.locator('[data-module-id="cost"] [data-slot="card"]');
+    const layout = await moduleCard.evaluate((card) => {
+      const input = card.querySelector<HTMLElement>('[data-slot="input"]');
+      return {
+        radius: Number.parseFloat(getComputedStyle(card).borderTopLeftRadius),
+        width: card.clientWidth,
+        scrollWidth: card.scrollWidth,
+        inputWidth: input?.clientWidth ?? 0,
+        inputParentWidth: input?.parentElement?.clientWidth ?? 0,
+      };
+    });
+    assert.ok(layout.radius > 0, `HeroUI module cards should retain rounded corners at ${viewport.width}px`);
+    assert.ok(layout.scrollWidth <= layout.width + 1, `module cards should not overflow at ${viewport.width}px: ${JSON.stringify(layout)}`);
+    assert.ok(layout.inputWidth <= layout.inputParentWidth + 1, `module title fields should fit at ${viewport.width}px: ${JSON.stringify(layout)}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator('[data-settings-tab="content"]').click();
+  await chooseFont("Instrument Sans", "instrument-sans");
   const brand = page.getByRole("textbox", { name: "店面名称" });
   await brand.fill("隔离测试品牌");
   await page.waitForFunction(() => {

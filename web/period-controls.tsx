@@ -5,7 +5,6 @@ import {
   DatePicker,
   DateRangePicker,
   Disclosure,
-  FieldError,
   Label,
   RangeCalendar,
   ToggleButton,
@@ -65,38 +64,26 @@ export default function PeriodControls({
         }
       : null;
   const [draftRange, setDraftRange] = useState(selectedRange);
-  const [rangeError, setRangeError] = useState("");
+  const [customMode, setCustomMode] = useState<"date" | "range">(selection.period === "range" ? "range" : "date");
 
   useEffect(() => {
     setDraftRange(selectedRange);
-    setRangeError("");
-  }, [selection.period, selection.from, selection.to, today]);
+    setCustomMode(selection.period === "range" ? "range" : "date");
+  }, [selection.period, selection.date, selection.from, selection.to, today]);
 
   const changeRange = (range: typeof selectedRange) => {
     setDraftRange(range);
-    setRangeError("");
-  };
-
-  const applyRange = () => {
-    if (!draftRange) {
-      setRangeError("请选择开始和结束日期。");
-      return;
+    if (range?.start && range.end) {
+      const normalized = normalizeDateRange(range.start.toString(), range.end.toString(), today);
+      if (normalized) onRange(normalized.from, normalized.to);
     }
-
-    const range = normalizeDateRange(draftRange.start.toString(), draftRange.end.toString(), today);
-    if (!range) {
-      setRangeError("日期区间不能晚于今天。");
-      return;
-    }
-
-    onRange(range.from, range.to);
-    setRangeError("");
   };
 
   return (
     <div className="grid min-w-0 gap-3">
       <ToggleButtonGroup
         aria-label="快捷统计区间"
+        disallowEmptySelection
         fullWidth
         selectedKeys={new Set(
           selection.period !== "range" && (selection.period !== "day" || selection.date === today)
@@ -130,99 +117,103 @@ export default function PeriodControls({
         <Disclosure.Content>
           <Disclosure.Body>
             <div className="grid min-w-0 gap-3">
-              <DatePicker
-                maxValue={maxDate}
-                value={selectedDate}
-                onChange={(date) => {
-                  if (date && date.compare(maxDate) <= 0) onDate(date.toString());
-                }}
-              >
-                <Label>指定日期</Label>
-                <DateField.Group fullWidth>
-                  <DateField.Input>
-                    {(segment) => <DateField.Segment segment={segment} />}
-                  </DateField.Input>
-                  <DateField.Suffix>
-                    <DatePicker.Trigger aria-label={`指定日期，当前为 ${formatDate(selectedDate)}`}>
-                      <DatePicker.TriggerIndicator />
-                    </DatePicker.Trigger>
-                  </DateField.Suffix>
-                </DateField.Group>
-                <DatePicker.Popover>
-                  <Calendar aria-label="选择统计日期" maxValue={maxDate}>
-                    <Calendar.Header>
-                      <Calendar.YearPickerTrigger>
-                        <Calendar.YearPickerTriggerHeading />
-                        <Calendar.YearPickerTriggerIndicator />
-                      </Calendar.YearPickerTrigger>
-                      <Calendar.NavButton slot="previous" />
-                      <Calendar.NavButton slot="next" />
-                    </Calendar.Header>
-                    <Calendar.Grid>
-                      <Calendar.GridHeader>
-                        {(day) => <Calendar.HeaderCell>{day}</Calendar.HeaderCell>}
-                      </Calendar.GridHeader>
-                      <Calendar.GridBody>{(date) => <Calendar.Cell date={date} />}</Calendar.GridBody>
-                    </Calendar.Grid>
-                    <Calendar.YearPickerGrid>
-                      <Calendar.YearPickerGridBody>
-                        {({ year }) => <Calendar.YearPickerCell year={year} />}
-                      </Calendar.YearPickerGridBody>
-                    </Calendar.YearPickerGrid>
-                  </Calendar>
-                </DatePicker.Popover>
-              </DatePicker>
-
-              <DateRangePicker
-                aria-label="指定统计日期区间"
-                isInvalid={Boolean(rangeError)}
-                maxValue={maxDate}
-                value={draftRange}
-                onChange={changeRange}
-              >
-                <Label>日期区间</Label>
-                <DateField.Group fullWidth>
-                  <DateField.Input slot="start">
-                    {(segment) => <DateField.Segment segment={segment} />}
-                  </DateField.Input>
-                  <DateRangePicker.RangeSeparator />
-                  <DateField.Input slot="end">
-                    {(segment) => <DateField.Segment segment={segment} />}
-                  </DateField.Input>
-                  <DateField.Suffix>
-                    <DateRangePicker.Trigger aria-label="打开区间日历">
-                      <DateRangePicker.TriggerIndicator />
-                    </DateRangePicker.Trigger>
-                  </DateField.Suffix>
-                </DateField.Group>
-                <FieldError>{rangeError}</FieldError>
-                <DateRangePicker.Popover>
-                  <RangeCalendar aria-label="选择统计日期区间" maxValue={maxDate}>
-                    <RangeCalendar.Header>
-                      <RangeCalendar.YearPickerTrigger>
-                        <RangeCalendar.YearPickerTriggerHeading />
-                        <RangeCalendar.YearPickerTriggerIndicator />
-                      </RangeCalendar.YearPickerTrigger>
-                      <RangeCalendar.NavButton slot="previous" />
-                      <RangeCalendar.NavButton slot="next" />
-                    </RangeCalendar.Header>
-                    <RangeCalendar.Grid>
-                      <RangeCalendar.GridHeader>
-                        {(day) => <RangeCalendar.HeaderCell>{day}</RangeCalendar.HeaderCell>}
-                      </RangeCalendar.GridHeader>
-                      <RangeCalendar.GridBody>{(date) => <RangeCalendar.Cell date={date} />}</RangeCalendar.GridBody>
-                    </RangeCalendar.Grid>
-                    <RangeCalendar.YearPickerGrid>
-                      <RangeCalendar.YearPickerGridBody>
-                        {({ year }) => <RangeCalendar.YearPickerCell year={year} />}
-                      </RangeCalendar.YearPickerGridBody>
-                    </RangeCalendar.YearPickerGrid>
-                  </RangeCalendar>
-                </DateRangePicker.Popover>
-              </DateRangePicker>
-              <Button variant="secondary" onPress={applyRange}>
-                应用日期区间
-              </Button>
+              <ToggleButtonGroup aria-label="自定义统计方式" disallowEmptySelection fullWidth selectedKeys={new Set([customMode])} selectionMode="single" size="sm"
+                onSelectionChange={(keys) => {
+                  const [mode] = [...keys];
+                  if (mode === "date" || mode === "range") {
+                    setCustomMode(mode);
+                    setDraftRange(mode === "range" ? selectedRange : null);
+                  }
+                }}>
+                <ToggleButton data-period-mode="date" id="date">指定日期</ToggleButton>
+                <ToggleButton data-period-mode="range" id="range">日期区间</ToggleButton>
+              </ToggleButtonGroup>
+              {customMode === "date" ? <DatePicker
+                  maxValue={maxDate}
+                  value={selectedDate}
+                  onChange={(date) => {
+                    if (date && date.compare(maxDate) <= 0) onDate(date.toString());
+                  }}
+                >
+                  <Label>统计日期</Label>
+                  <DateField.Group fullWidth>
+                    <DateField.Input>
+                      {(segment) => <DateField.Segment segment={segment} />}
+                    </DateField.Input>
+                    <DateField.Suffix>
+                      <DatePicker.Trigger aria-label={`统计日期，当前为 ${formatDate(selectedDate)}`}>
+                        <DatePicker.TriggerIndicator />
+                      </DatePicker.Trigger>
+                    </DateField.Suffix>
+                  </DateField.Group>
+                  <DatePicker.Popover>
+                    <Calendar aria-label="选择统计日期" maxValue={maxDate}>
+                      <Calendar.Header>
+                        <Calendar.YearPickerTrigger>
+                          <Calendar.YearPickerTriggerHeading />
+                          <Calendar.YearPickerTriggerIndicator />
+                        </Calendar.YearPickerTrigger>
+                        <Calendar.NavButton slot="previous" />
+                        <Calendar.NavButton slot="next" />
+                      </Calendar.Header>
+                      <Calendar.Grid>
+                        <Calendar.GridHeader>
+                          {(day) => <Calendar.HeaderCell>{day}</Calendar.HeaderCell>}
+                        </Calendar.GridHeader>
+                        <Calendar.GridBody>{(date) => <Calendar.Cell date={date} />}</Calendar.GridBody>
+                      </Calendar.Grid>
+                      <Calendar.YearPickerGrid>
+                        <Calendar.YearPickerGridBody>
+                          {({ year }) => <Calendar.YearPickerCell year={year} />}
+                        </Calendar.YearPickerGridBody>
+                      </Calendar.YearPickerGrid>
+                    </Calendar>
+                  </DatePicker.Popover>
+                </DatePicker> : <DateRangePicker
+                  aria-label="指定统计日期区间"
+                  maxValue={maxDate}
+                  value={draftRange}
+                  onChange={changeRange}
+                >
+                  <Label>日期区间</Label>
+                  <DateField.Group fullWidth>
+                    <DateField.Input slot="start">
+                      {(segment) => <DateField.Segment segment={segment} />}
+                    </DateField.Input>
+                    <DateRangePicker.RangeSeparator />
+                    <DateField.Input slot="end">
+                      {(segment) => <DateField.Segment segment={segment} />}
+                    </DateField.Input>
+                    <DateField.Suffix>
+                      <DateRangePicker.Trigger aria-label="打开区间日历">
+                        <DateRangePicker.TriggerIndicator />
+                      </DateRangePicker.Trigger>
+                    </DateField.Suffix>
+                  </DateField.Group>
+                  <DateRangePicker.Popover>
+                    <RangeCalendar aria-label="选择统计日期区间" maxValue={maxDate}>
+                      <RangeCalendar.Header>
+                        <RangeCalendar.YearPickerTrigger>
+                          <RangeCalendar.YearPickerTriggerHeading />
+                          <RangeCalendar.YearPickerTriggerIndicator />
+                        </RangeCalendar.YearPickerTrigger>
+                        <RangeCalendar.NavButton slot="previous" />
+                        <RangeCalendar.NavButton slot="next" />
+                      </RangeCalendar.Header>
+                      <RangeCalendar.Grid>
+                        <RangeCalendar.GridHeader>
+                          {(day) => <RangeCalendar.HeaderCell>{day}</RangeCalendar.HeaderCell>}
+                        </RangeCalendar.GridHeader>
+                        <RangeCalendar.GridBody>{(date) => <RangeCalendar.Cell date={date} />}</RangeCalendar.GridBody>
+                      </RangeCalendar.Grid>
+                      <RangeCalendar.YearPickerGrid>
+                        <RangeCalendar.YearPickerGridBody>
+                          {({ year }) => <RangeCalendar.YearPickerCell year={year} />}
+                        </RangeCalendar.YearPickerGridBody>
+                      </RangeCalendar.YearPickerGrid>
+                    </RangeCalendar>
+                  </DateRangePicker.Popover>
+                </DateRangePicker>}
             </div>
           </Disclosure.Body>
         </Disclosure.Content>

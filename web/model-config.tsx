@@ -3,13 +3,16 @@ import {
   Accordion, Alert, Button, Card, Chip, Description, EmptyState, Input, Label,
   Spinner, Tag, TagGroup, TextField, Tooltip,
 } from "@heroui/react";
-import { Check, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
+import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus";
+import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash";
 import {
   ORIGINAL_PRICE_MODEL, estimateModelCost, evaluateBillingExpression, findCatalogModel,
   resolvePriceModel, type BillingUsage, type ModelCatalogEntry, type ModelMapping,
   type PriceConfig, type UsageSummary,
 } from "./core.ts";
-import { resolveCatalogBrand } from "./brands.ts";
+import { CatalogBrandIcon, catalogBrandTint, resolveCatalogBrand } from "./brands.ts";
 import { endpoints } from "./runtime.ts";
 import { createDirectory, ModelIdPicker, PricePicker, type ModelDirectory } from "./model-pickers.tsx";
 
@@ -44,7 +47,7 @@ function PriceSourceCard({ catalog, loading, priceError, catalogError, onReload,
         </div>
         <Tooltip delay={0}>
           <Button aria-label="重新读取价格和模型目录" isDisabled={loading} isIconOnly onPress={onReload} variant="secondary">
-            {loading ? <Spinner color="current" size="sm" /> : <RefreshCw aria-hidden="true" />}
+            {loading ? <Spinner color="current" size="sm" /> : <ArrowClockwiseIcon aria-hidden="true" weight="fill" />}
           </Button>
           <Tooltip.Content showArrow placement="bottom end">
             <Tooltip.Arrow />
@@ -218,13 +221,13 @@ function RuleEditor({ directory, source, mappings, onMappingsChange, catalogErro
     {full && <Description>最多可保存 200 条规则，请先移除不需要的规则。</Description>}
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <Button isDisabled={!name || !draft.ids.length || full} onPress={save} variant="primary">
-        {source ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
+        {source ? <CheckIcon aria-hidden="true" weight="fill" /> : <PlusIcon aria-hidden="true" weight="fill" />}
         {conflicts.length ? "合并冲突并保存" : source ? "保存规则" : "添加归并规则"}
       </Button>
       {(source || draft !== emptyRule) && <Button onPress={() => setDraft(source ?? emptyRule)} variant="tertiary">{source ? "取消编辑" : "清空"}</Button>}
       {source && <div className="ms-auto">
         <Button aria-label={`删除 ${source.name}`} isIconOnly onPress={() => onMappingsChange(mappings.filter((item) => item !== source))} variant="danger-soft">
-          <Trash2 aria-hidden="true" />
+          <TrashIcon aria-hidden="true" weight="fill" />
         </Button>
       </div>}
     </div>
@@ -239,7 +242,9 @@ function SavedRule({ mapping, ...props }: EditorProps & { mapping: ModelMapping 
   return <Accordion.Item id={name} onExpandedChange={(expanded) => { if (expanded) setVisited(true); }}>
     <Accordion.Heading>
       <Accordion.Trigger>
-        <span aria-hidden="true" className="me-3 shrink-0 text-muted"><brand.Icon size={20} /></span>
+        <span aria-hidden="true" className={`me-3 shrink-0 ${catalogBrandTint(brand)}`} data-brand={brand.key}>
+          <CatalogBrandIcon brand={brand} size={20} />
+        </span>
         <span className="grid min-w-0 flex-1 grid-cols-1 gap-0.5 pe-2">
           <span className="truncate" title={name}>{name}</span>
           <span className="truncate text-xs font-normal text-muted" title={pricing}>{ids.length} 个上游 ID · {pricing}</span>

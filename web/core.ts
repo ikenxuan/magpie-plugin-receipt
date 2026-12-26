@@ -1148,14 +1148,14 @@ export function setModuleEnabled(modules: ReceiptModule[], id: string, enabled: 
   ];
 }
 
-export function moveModule(modules: ReceiptModule[], id: string, direction: number): ReceiptModule[] {
-  const list = modules;
-  const enabled = list.filter((module) => module.enabled);
-  const index = enabled.findIndex((module) => module.id === id);
-  const destination = index + direction;
-  if (index < 0 || destination < 0 || destination >= enabled.length) return list;
-  [enabled[index], enabled[destination]] = [enabled[destination], enabled[index]];
-  return reorderModules(list, enabled.map((module) => module.id));
+export function moveModule(modules: ReceiptModule[], id: string, offset: number): ReceiptModule[] {
+  const enabled = modules.filter((module) => module.enabled).map((module) => module.id);
+  const index = enabled.indexOf(id);
+  const destination = index + offset;
+  if (index < 0 || !Number.isInteger(offset) || !offset || destination < 0 || destination >= enabled.length) return modules;
+  enabled.splice(index, 1);
+  enabled.splice(destination, 0, id);
+  return reorderModules(modules, enabled);
 }
 
 export function createBarcode(value: string): { value: string; encoded: string; bars: Array<{ x: number; width: number }>; width: number } {

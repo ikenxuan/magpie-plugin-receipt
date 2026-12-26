@@ -1,5 +1,7 @@
 import type { ComponentType } from "react";
-import { Bot, Box } from "lucide-react";
+import { createElement } from "react";
+import { CubeIcon } from "@phosphor-icons/react/dist/csr/Cube";
+import { RobotIcon } from "@phosphor-icons/react/dist/csr/Robot";
 import {
   SiAlmalinux, SiAlpinelinux, SiAndroid, SiApple, SiArchlinux, SiBun, SiCentos, SiDebian,
   SiDeepin, SiDeno, SiFedora, SiFreebsd, SiGentoo, SiKalilinux, SiLinux, SiLinuxmint,
@@ -60,12 +62,51 @@ import Zencoder from "@lobehub/icons/es/Zencoder/components/Mono.js";
 import CodeBuddy from "@lobehub/icons/es/CodeBuddy/components/Mono.js";
 import CodeGeeX from "@lobehub/icons/es/CodeGeeX/components/Mono.js";
 import Copilot from "@lobehub/icons/es/Copilot/components/Mono.js";
+import WindowsColor from "@lobehub/icons/es/Microsoft/components/Color.js";
+import DeepSeekColor from "@lobehub/icons/es/DeepSeek/components/Color.js";
+import ClaudeColor from "@lobehub/icons/es/Claude/components/Color.js";
+import ClaudeCodeColor from "@lobehub/icons/es/ClaudeCode/components/Color.js";
+import CodexColor from "@lobehub/icons/es/Codex/components/Color.js";
+import GeminiColor from "@lobehub/icons/es/Gemini/components/Color.js";
+import GeminiCLIColor from "@lobehub/icons/es/GeminiCLI/components/Color.js";
+import KimiColor from "@lobehub/icons/es/Kimi/components/Color.js";
+import OpenClawColor from "@lobehub/icons/es/OpenClaw/components/Color.js";
+import QwenColor from "@lobehub/icons/es/Qwen/components/Color.js";
+import MinimaxColor from "@lobehub/icons/es/Minimax/components/Color.js";
+import ZhipuColor from "@lobehub/icons/es/Zhipu/components/Color.js";
+import ChatGLMColor from "@lobehub/icons/es/ChatGLM/components/Color.js";
+import AlibabaColor from "@lobehub/icons/es/Alibaba/components/Color.js";
+import AntGroupColor from "@lobehub/icons/es/AntGroup/components/Color.js";
+import ArceeColor from "@lobehub/icons/es/Arcee/components/Color.js";
+import CohereColor from "@lobehub/icons/es/Cohere/components/Color.js";
+import GoogleColor from "@lobehub/icons/es/Google/components/Color.js";
+import LongCatColor from "@lobehub/icons/es/LongCat/components/Color.js";
+import NovaColor from "@lobehub/icons/es/Nova/components/Color.js";
+import PerplexityColor from "@lobehub/icons/es/Perplexity/components/Color.js";
+import PoolsideColor from "@lobehub/icons/es/Poolside/components/Color.js";
+import SenseNovaColor from "@lobehub/icons/es/SenseNova/components/Color.js";
+import TencentColor from "@lobehub/icons/es/Tencent/components/Color.js";
+import UpstageColor from "@lobehub/icons/es/Upstage/components/Color.js";
+import VolcengineColor from "@lobehub/icons/es/Volcengine/components/Color.js";
+import HunyuanColor from "@lobehub/icons/es/Hunyuan/components/Color.js";
+import MorphColor from "@lobehub/icons/es/Morph/components/Color.js";
+import SakanaColor from "@lobehub/icons/es/Sakana/components/Color.js";
+import MetaColor from "@lobehub/icons/es/Meta/components/Color.js";
+import MistralColor from "@lobehub/icons/es/Mistral/components/Color.js";
+import DoubaoColor from "@lobehub/icons/es/Doubao/components/Color.js";
+import TraeColor from "@lobehub/icons/es/Trae/components/Color.js";
+import AmpColor from "@lobehub/icons/es/Amp/components/Color.js";
+import ZencoderColor from "@lobehub/icons/es/Zencoder/components/Color.js";
+import CodeBuddyColor from "@lobehub/icons/es/CodeBuddy/components/Color.js";
+import CodeGeeXColor from "@lobehub/icons/es/CodeGeeX/components/Color.js";
+import CopilotColor from "@lobehub/icons/es/Copilot/components/Color.js";
 
 export type BrandKind = "model" | "agent" | "provider";
 export type BrandIcon = ComponentType<{ size?: number }>;
-export type BrandResolution = { key: string; Icon: BrandIcon };
+export type BrandResolution = { key: string; Icon: BrandIcon; ColorIcon?: BrandIcon };
 
 const icons = {
+  Windows,
   DeepSeek,
   Claude,
   ClaudeCode,
@@ -123,9 +164,63 @@ const icons = {
 } satisfies Record<string, BrandIcon>;
 
 const fallbackIcons: Record<BrandKind, BrandIcon> = {
-  model: Box,
-  agent: Bot,
-  provider: Box,
+  model: ({ size }) => createElement(CubeIcon, { size, weight: "fill" }),
+  agent: ({ size }) => createElement(RobotIcon, { size, weight: "fill" }),
+  provider: ({ size }) => createElement(CubeIcon, { size, weight: "fill" }),
+};
+
+const colorIcons: Partial<Record<keyof typeof icons, BrandIcon>> = {
+  Windows: WindowsColor,
+  DeepSeek: DeepSeekColor,
+  Claude: ClaudeColor,
+  ClaudeCode: ClaudeCodeColor,
+  Codex: CodexColor,
+  Gemini: GeminiColor,
+  GeminiCLI: GeminiCLIColor,
+  Kimi: KimiColor,
+  OpenClaw: OpenClawColor,
+  Qwen: QwenColor,
+  Minimax: MinimaxColor,
+  Zhipu: ZhipuColor,
+  ChatGLM: ChatGLMColor,
+  Alibaba: AlibabaColor,
+  AntGroup: AntGroupColor,
+  Arcee: ArceeColor,
+  Cohere: CohereColor,
+  Google: GoogleColor,
+  LongCat: LongCatColor,
+  Nova: NovaColor,
+  Perplexity: PerplexityColor,
+  Poolside: PoolsideColor,
+  SenseNova: SenseNovaColor,
+  Tencent: TencentColor,
+  Upstage: UpstageColor,
+  Volcengine: VolcengineColor,
+  Hunyuan: HunyuanColor,
+  Morph: MorphColor,
+  Sakana: SakanaColor,
+  Llama: MetaColor,
+  Mistral: MistralColor,
+  Doubao: DoubaoColor,
+  Trae: TraeColor,
+  Amp: AmpColor,
+  Zencoder: ZencoderColor,
+  CodeBuddy: CodeBuddyColor,
+  CodeGeeX: CodeGeeXColor,
+  Copilot: CopilotColor,
+};
+
+const tintClasses: Partial<Record<keyof typeof icons, string>> = {
+  OpenAI: "text-emerald-700 dark:text-emerald-400",
+  Cursor: "text-violet-700 dark:text-violet-400",
+  OpenCode: "text-orange-700 dark:text-orange-400",
+  HermesAgent: "text-amber-700 dark:text-amber-400",
+  Grok: "text-zinc-800 dark:text-zinc-200",
+  Cline: "text-teal-700 dark:text-teal-400",
+  KiloCode: "text-blue-700 dark:text-blue-400",
+  RooCode: "text-rose-700 dark:text-rose-400",
+  Windsurf: "text-sky-700 dark:text-sky-400",
+  Goose: "text-amber-700 dark:text-amber-400",
 };
 
 const platforms: Array<[RegExp, BrandResolution]> = [
@@ -269,6 +364,14 @@ export function resolveBrand(kind: BrandKind, name: string, hint?: string): Bran
   return { key: kind, Icon: fallbackIcons[kind] };
 }
 
+export function CatalogBrandIcon({ brand, size = 20 }: { brand: BrandResolution; size?: number }) {
+  return createElement(colorIcons[brand.key as keyof typeof icons] ?? brand.ColorIcon ?? brand.Icon, { size });
+}
+
+export function catalogBrandTint(brand: BrandResolution): string {
+  return tintClasses[brand.key as keyof typeof icons] ?? "text-accent";
+}
+
 type CatalogKey = keyof typeof icons;
 
 const catalogModelPatterns: Array<{ key: CatalogKey; aliases: string[] }> = [
@@ -393,7 +496,7 @@ export function resolveCatalogBrand(
 ): BrandResolution {
   if (kind === "model") {
     const key = iconHint(model?.icon) ?? matchModel(id);
-    if (key) return { key, Icon: icons[key] };
+    if (key) return { key, Icon: icons[key], ColorIcon: colorIcons[key] };
   }
   const vendorHint = iconHint(model?.vendorInfo?.icon);
   const vendor = (vendorHint && !vendorIcons[vendorHint] ? vendorHint : undefined)
@@ -401,7 +504,7 @@ export function resolveCatalogBrand(
     ?? (kind === "provider" ? matchVendor(id) ?? iconHint(model?.icon) : undefined);
   if (!vendor) return { key: kind, Icon: fallbackIcons[kind] };
   const key = vendorIcons[vendor] ?? vendor;
-  return { key, Icon: icons[key] };
+  return { key, Icon: icons[key], ColorIcon: colorIcons[key] };
 }
 
 export function catalogVendorName(brand: BrandResolution): string {

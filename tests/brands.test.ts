@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { catalogVendorName, formatAgentName, resolveBrand, resolveCatalogBrand } from "../web/brands.ts";
+import { CatalogBrandIcon, catalogBrandTint, catalogVendorName, formatAgentName, resolveBrand, resolveCatalogBrand } from "../web/brands.ts";
 
 test("resolves model brands from ids and hints", () => {
   assert.equal(resolveBrand("model", "deepseek-flash", "deepseek").key, "DeepSeek");
@@ -152,6 +152,18 @@ test("uses actual catalog icon hints and canonical vendor labels with monochrome
   assert.equal(catalogVendorName(resolveCatalogBrand("model", "qwen3-coder")), "Alibaba");
   assert.equal(catalogVendorName(resolveCatalogBrand("model", "unknown")), "");
   assert.equal(catalogVendorName({ key: "constructor", Icon: resolveBrand("model", "unknown").Icon }), "");
+});
+
+test("uses catalog color marks in the control panel and monochrome marks on receipts", () => {
+  const brand = resolveCatalogBrand("model", "deepseek-v4.1-flash");
+  const controlIcon = renderToStaticMarkup(createElement(CatalogBrandIcon, { brand, size: 20 }));
+  const receiptIcon = renderToStaticMarkup(createElement(resolveBrand("model", "deepseek-v4.1-flash").Icon, { size: 20 }));
+
+  assert.match(controlIcon, /fill="#4D6BFE"/i);
+  assert.match(receiptIcon, /<svg[^>]*fill="currentColor"/);
+  assert.doesNotMatch(receiptIcon, /(?:fill|stroke)="#(?:[\da-f]{3,8})"/i);
+  assert.equal(catalogBrandTint(brand), "text-accent");
+  assert.match(catalogBrandTint(resolveCatalogBrand("model", "gpt-4o")), /emerald/);
 });
 
 test("formats common agent names", () => {

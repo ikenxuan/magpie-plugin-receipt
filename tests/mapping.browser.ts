@@ -263,6 +263,8 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await sharedProviderChoice.waitFor();
   assert.match(await sharedProviderChoice.innerText(), /DeepSeek.*备用网关.*官方模型接口已收录/);
   assert.equal(await sharedProviderChoice.locator('[data-brand="DeepSeek"] svg').count(), 1);
+  assert.ok(await sharedProviderChoice.locator('[data-brand="DeepSeek"] svg').evaluate((svg) => /(?:fill|stroke)="#(?:[\da-f]{3,8})"/i.test(svg.outerHTML)),
+    "the DeepSeek model selector should use a color logo in the control panel");
   await searchModels.fill(longCatalogId);
   const longModelChoice = page.getByRole("option").filter({ hasText: longCatalogId }).first();
   await longModelChoice.waitFor();
@@ -317,6 +319,8 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   const priceOption = popover.getByRole("option").filter({ hasText: "DeepSeek V4.1 Flash" });
   await priceOption.waitFor();
   assert.equal(await priceOption.locator('[data-brand="DeepSeek"] svg').count(), 1);
+  assert.ok(await priceOption.locator('[data-brand="DeepSeek"] svg').evaluate((svg) => /(?:fill|stroke)="#(?:[\da-f]{3,8})"/i.test(svg.outerHTML)),
+    "the DeepSeek price selector should use a color logo in the control panel");
   await popover.getByTitle("MiniMax", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -514,6 +518,12 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[role="tab"][data-settings-tab="overview"]').click();
   await page.getByRole("button", { name: "指定日期或日期区间" }).click();
+  const dateMode = page.locator('[data-period-mode="date"]');
+  const rangeMode = page.locator('[data-period-mode="range"]');
+  await dateMode.waitFor();
+  assert.equal(await dateMode.getAttribute("data-selected"), "true");
+  assert.equal(await page.locator('[data-slot="date-picker"]').count(), 1, "date mode should render only a single-date picker");
+  assert.equal(await page.locator('[data-slot="date-range-picker"]').count(), 0, "date mode should not retain an active date-range picker");
   const openDateCalendar = async () => {
     await page.locator('[data-slot="date-picker-trigger"]').click();
     const calendarPopover = page.locator('[data-slot="date-picker-popover"]:visible');
@@ -560,6 +570,12 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     assert.ok(await singleCalendar.locator('[data-slot="calendar-grid"]').isVisible(), `${width}px day grid should return after closing the year picker`);
     if (width === 320) await screenshot("receipt-calendar-single-320.png", false);
     await page.keyboard.press("Escape");
+    await rangeMode.click();
+    assert.equal(await rangeMode.getAttribute("data-selected"), "true", "date-range mode should be selected explicitly");
+    assert.notEqual(await dateMode.getAttribute("data-selected"), "true", "single-date and range modes must be mutually exclusive");
+    assert.equal(await page.locator('[data-slot="date-picker"]').count(), 0, "range mode should unmount the single-date picker");
+    assert.equal(await page.locator('[data-slot="date-range-picker"]').count(), 1, "range mode should render one range picker");
+    assert.equal(await page.getByRole("spinbutton").count(), 6, `${width}px range mode should show exactly two three-segment dates`);
     await page.locator('[data-slot="date-range-picker-trigger"]').click();
     const rangeCalendar = page.locator('[data-slot="date-range-picker-popover"]:visible');
     await rangeCalendar.locator('[data-slot="range-calendar-grid-header"]').waitFor();
@@ -567,6 +583,36 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await assertSvgInsideButton(rangeCalendar.locator('[data-slot="range-calendar-nav-button"]').first(), `${width}px range-calendar navigation`);
     if (width === 320) await screenshot("receipt-calendar-range-320.png", false);
     await page.keyboard.press("Escape");
+    if (width === 1440) {
+      const rangeDates = { today: "2026-12-25", start: "2026-12-24", crossesMonth: false };
+      const ariaDate = (value: string) => {
+        const [year, month, day] = value.split("-").map(Number);
+        return `${year}年${month}月${day}日`;
+      };
+      const startLabel = ariaDate(rangeDates.start);
+      const endLabel = ariaDate(rangeDates.today);
+      await page.locator('[data-slot="date-range-picker-trigger"]').click();
+      await page.locator('[data-slot="date-range-picker-popover"]:visible [data-slot="range-calendar-grid-header"]').waitFor();
+      if (rangeDates.crossesMonth) await page.locator('[data-slot="range-calendar-nav-button"]').first().click();
+      const selectDate = async (dateLabel: string) => {
+        const cell = rangeCalendar.getByRole("button", { name: new RegExp(dateLabel) });
+        await cell.waitFor();
+        await cell.click();
+      };
+      await selectDate(startLabel);
+      if (rangeDates.crossesMonth) await page.locator('[data-slot="range-calendar-nav-button"]').last().click();
+      await selectDate(endLabel);
+      const appliedRange = `${rangeDates.start} 00:00:00 — ${rangeDates.today}`;
+      await page.waitForFunction((expected) => document.querySelector("#receipt-period-text")?.textContent?.startsWith(expected), appliedRange);
+      assert.ok((await page.locator("#receipt-period-text").innerText()).startsWith(appliedRange), "selecting both dates should immediately apply the exact range to the receipt");
+      assert.equal(await rangeMode.getAttribute("data-selected"), "true", "a completed range must keep range mode selected");
+      assert.equal(await page.locator('[data-slot="date-picker"]').count(), 0, "a completed range must remain mutually exclusive with single-date mode");
+      assert.equal(await page.locator('[data-slot="date-range-picker"]').count(), 1, "a completed range should be represented by the active range picker");
+    }
+    await dateMode.click();
+    assert.equal(await dateMode.getAttribute("data-selected"), "true", "switching back should select single-date mode");
+    assert.equal(await page.locator('[data-slot="date-range-picker"]').count(), 0, "switching back should remove the stale range picker");
+    assert.equal(await page.getByRole("spinbutton").count(), 3, `${width}px single-date mode should show exactly one three-segment date`);
   }
   await page.locator('[role="tab"][data-settings-tab="overview"]').click();
   await page.locator('[role="tab"][data-settings-tab="export"]').click();

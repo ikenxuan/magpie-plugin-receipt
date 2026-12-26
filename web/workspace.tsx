@@ -2,18 +2,26 @@ import { useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
 import { useGSAP } from "@gsap/react";
 import { gsap } from "gsap";
 import {
-  Alert, Autocomplete, Button, Card, Checkbox, ColorArea, ColorField, ColorPicker, ColorSlider,
+  Alert, Button, Card, Checkbox, ColorArea, ColorField, ColorPicker, ColorSlider,
   ColorSwatch, ColorSwatchPicker, Description, Input, I18nProvider, Label, Link,
-  EmptyState, ListBox, Meter, Modal, NumberField, ScrollShadow, SearchField, Select, Spinner, Tabs, TextField, parseColor, useFilter,
+  EmptyState, ListBox, Meter, Modal, ScrollShadow, Select, Spinner, Tabs, TextField, parseColor,
 } from "@heroui/react";
 import { FileTrigger } from "react-aria-components";
-import { ArrowDown, ArrowUp, Check, Clipboard, Download, Moon, RefreshCw, ReceiptText, Sun, Trash2 } from "lucide-react";
+import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { ClipboardTextIcon } from "@phosphor-icons/react/dist/csr/ClipboardText";
+import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { MoonStarsIcon } from "@phosphor-icons/react/dist/csr/MoonStars";
+import { ReceiptIcon } from "@phosphor-icons/react/dist/csr/Receipt";
+import { SunIcon } from "@phosphor-icons/react/dist/csr/Sun";
+import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash";
 import {
-  FONT_REGIONS, BUILTIN_FONT_IDS, FONTS, RECEIPT_BASE_WIDTH,
+  RECEIPT_BASE_WIDTH,
   type ModelCatalogEntry, type ModelMapping, type PriceConfig,
-  type QuickPeriod, type ReceiptModule, type UsageSelection, type UsageSummary,
+  type QuickPeriod, type UsageSelection, type UsageSummary,
 } from "./core.ts";
+import FontControls from "./font-controls.tsx";
 import ModelConfig, { type ModelConfigProps } from "./model-config.tsx";
+import ModuleControls from "./module-controls.tsx";
 import PeriodControls from "./period-controls.tsx";
 import Receipt, { formatTokens } from "./receipt.tsx";
 import { copyReceipt } from "./clipboard.ts";
@@ -153,20 +161,17 @@ function SettingsPager({ section, onSection, pages }: {
   </Tabs>;
 }
 
-function SettingsTabs({ section, onSection, options, update, onFont, removeFont, fontStatus, setApplyUploadedFont, applyUploadedFont, assets, onBackground, backgroundStatus, setBackgroundStatus, moveModule, toggleModule, renameModule, busy, preparing, summary, selection, money, format, setFormat, scale, setScale, exportStatus, onExport, onCopy, modelProps }: {
+function SettingsTabs({ section, onSection, options, update, onFont, removeFont, fontStatus, setApplyUploadedFont, applyUploadedFont, assets, onBackground, backgroundStatus, setBackgroundStatus, busy, preparing, summary, selection, money, format, setFormat, scale, setScale, exportStatus, onExport, onCopy, modelProps }: {
   section: string; onSection(value: string): void; options: Options; update: Update;
   onFont(file?: File): void; removeFont(id: string): void; fontStatus: string;
   setApplyUploadedFont(value: boolean): void; applyUploadedFont: boolean;
   assets: WorkspaceProps["assets"]; onBackground(file?: File): void;
   backgroundStatus: string; setBackgroundStatus(value: string): void;
-  moveModule(id: string, direction: number): void; toggleModule(id: string): void; renameModule(id: string, title: string): void;
   busy: boolean; preparing: boolean; summary: UsageSummary | null; selection: UsageSelection; money(usd: number): string; format: string; setFormat(value: string): void;
   scale: number; setScale(value: number): void; exportStatus: string; onExport(): void; onCopy(): void;
   modelProps: ModelConfigProps;
 }) {
-  const { contains } = useFilter({ sensitivity: "base" });
   const presets = ["#fffdf7", "#f3f4f6", "#e5e7eb", "#111827", "#374151", "#6b7280", "#b91c1c", "#dc2626", "#ea580c", "#d97706", "#15803d", "#0f766e", "#0369a1", "#2563eb", "#6d28d9", "#be185d"];
-  const fontItems = [...FONTS, ...options.customFonts].map((font) => ({ id: font.id, label: font.name }));
   const pages = {
     overview: <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5"><OverviewPanel money={money} options={options} selection={selection} summary={summary} /></div>,
     models: <div className="settings-panel grid min-w-0 content-start gap-4 p-4 sm:p-5"><ModelConfig {...modelProps} /></div>,
@@ -181,33 +186,8 @@ function SettingsTabs({ section, onSection, options, update, onFont, removeFont,
         <Label>{choice.label}</Label><Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
         <Select.Popover><ListBox>{choice.items.map((item) => <ListBox.Item key={item.id} id={item.id} textValue={item.label}><span className="block min-w-0 truncate" title={item.label}>{item.label}</span><ListBox.ItemIndicator /></ListBox.Item>)}</ListBox></Select.Popover>
       </Select>)}</div></section>
-      <section aria-label="字体" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">字体</h2><div className="grid min-w-0 grid-cols-1 gap-4">
-        <Autocomplete data-testid="font-default" fullWidth selectionMode="single" value={options.fontId} onChange={(key) => { if (key !== null && !Array.isArray(key)) { const value = String(key); if (BUILTIN_FONT_IDS.includes(value) || options.customFonts.some((font) => font.id === value)) update({ fontId: value }); } }}>
-          <Label>默认字体</Label>
-          <Autocomplete.Trigger><Autocomplete.Value>{({ defaultChildren, isPlaceholder, state }) => isPlaceholder ? defaultChildren : <span className="block max-w-48 min-w-0 truncate" title={String(state.selectedItems[0]?.textValue || "")}>{state.selectedItems[0]?.textValue}</span>}</Autocomplete.Value><Autocomplete.Indicator /></Autocomplete.Trigger>
-          <Autocomplete.Popover><Autocomplete.Filter filter={contains}>
-            <SearchField autoFocus variant="secondary" aria-label="搜索默认字体"><SearchField.Group><SearchField.SearchIcon /><SearchField.Input placeholder="搜索字体名称…" /><SearchField.ClearButton /></SearchField.Group></SearchField>
-            <ListBox aria-label="默认字体结果" renderEmptyState={() => <EmptyState>没有匹配的字体。</EmptyState>}>
-              {fontItems.map((font) => <ListBox.Item key={font.id} id={font.id} textValue={font.label}><span className="min-w-0 truncate" title={font.label}>{font.label}</span><ListBox.ItemIndicator /></ListBox.Item>)}
-            </ListBox>
-          </Autocomplete.Filter></Autocomplete.Popover>
-        </Autocomplete>
-        <p className="m-0 text-xs leading-relaxed text-muted">票面区域可以单独跟随默认字体或指定字体。</p>
-        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">{FONT_REGIONS.map((region) => {
-          const items = [{ id: "inherit", label: "跟随默认字体" }, ...fontItems];
-          return <Autocomplete key={region.id} fullWidth selectionMode="single" value={options.fontRegions[region.id]} onChange={(key) => { if (key !== null && !Array.isArray(key)) update({ fontRegions: { ...options.fontRegions, [region.id]: String(key) } }); }}>
-            <Label>{region.label}</Label>
-            <Autocomplete.Trigger><Autocomplete.Value>{({ defaultChildren, isPlaceholder, state }) => isPlaceholder ? defaultChildren : <span className="block max-w-48 min-w-0 truncate" title={String(state.selectedItems[0]?.textValue || "")}>{state.selectedItems[0]?.textValue}</span>}</Autocomplete.Value><Autocomplete.Indicator /></Autocomplete.Trigger>
-            <Autocomplete.Popover><Autocomplete.Filter filter={contains}>
-              <SearchField autoFocus variant="secondary" aria-label={`搜索${region.label}`}><SearchField.Group><SearchField.SearchIcon /><SearchField.Input placeholder="搜索字体名称…" /><SearchField.ClearButton /></SearchField.Group></SearchField>
-              <ListBox aria-label={`${region.label}字体结果`} renderEmptyState={() => <EmptyState>没有匹配的字体。</EmptyState>}>
-                {items.map((font) => <ListBox.Item key={font.id} id={font.id} textValue={font.label}><span className="min-w-0 truncate" title={font.label}>{font.label}</span><ListBox.ItemIndicator /></ListBox.Item>)}
-              </ListBox>
-            </Autocomplete.Filter></Autocomplete.Popover>
-          </Autocomplete>;
-        })}</div>
-      </div></section>
-      <section aria-label="自定义字体" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">自定义字体</h2><div className="grid min-w-0 gap-4"><div className="grid min-w-0 gap-3"><div className="grid gap-2"><p className="m-0 text-sm font-medium">上传字体 · WOFF / WOFF2 / TTF / OTF</p><FileTrigger aria-label="上传自定义字体" acceptedFileTypes={["font/woff", "font/woff2", "font/ttf", "font/otf"]} onSelect={(files) => onFont(files?.[0])}><Button variant="secondary">选择字体文件</Button></FileTrigger></div><Checkbox isSelected={applyUploadedFont} onChange={setApplyUploadedFont}><Checkbox.Content><Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>上传后设为默认字体</Checkbox.Content></Checkbox></div><ul className="m-0 grid gap-2 p-0" aria-label="自定义字体">{options.customFonts.map((font) => <li key={font.id} className="flex min-w-0 items-center justify-between gap-2 bg-surface-secondary p-3"><span className="min-w-0 break-words text-sm">{font.name}</span><Button aria-label={`删除字体 ${font.name}`} isIconOnly variant="tertiary" onPress={() => removeFont(font.id)}><Trash2 aria-hidden="true" className="size-4" /></Button></li>)}</ul><p className="m-0 text-xs text-muted" role="status">{fontStatus}</p></div></section>
+      <FontControls options={options} update={update} />
+      <section aria-label="自定义字体" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">自定义字体</h2><div className="grid min-w-0 gap-4"><div className="grid min-w-0 gap-3"><div className="grid gap-2"><p className="m-0 text-sm font-medium">上传字体 · WOFF / WOFF2 / TTF / OTF</p><FileTrigger aria-label="上传自定义字体" acceptedFileTypes={["font/woff", "font/woff2", "font/ttf", "font/otf"]} onSelect={(files) => onFont(files?.[0])}><Button variant="secondary">选择字体文件</Button></FileTrigger></div><Checkbox isSelected={applyUploadedFont} onChange={setApplyUploadedFont}><Checkbox.Content><Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>上传后设为默认字体</Checkbox.Content></Checkbox></div><ul className="m-0 grid gap-2 p-0" aria-label="自定义字体">{options.customFonts.map((font) => <li key={font.id} className="flex min-w-0 items-center justify-between gap-2 bg-surface-secondary p-3"><span className="min-w-0 break-words text-sm">{font.name}</span><Button aria-label={`删除字体 ${font.name}`} isIconOnly variant="tertiary" onPress={() => removeFont(font.id)}><TrashIcon aria-hidden="true" size={16} weight="fill" /></Button></li>)}</ul><p className="m-0 text-xs text-muted" role="status">{fontStatus}</p></div></section>
     </div>,
     appearance: <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5">
       <section aria-label="配色" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">配色</h2><div className="flex flex-wrap gap-4">{[
@@ -234,18 +214,13 @@ function SettingsTabs({ section, onSection, options, update, onFont, removeFont,
       </div></section>
     </div>,
     modules: <div className="settings-panel grid min-w-0 content-start gap-4 p-4 sm:p-5">
-      <section aria-label="已启用模块" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">已启用模块</h2><div className="grid min-w-0 gap-3"><p className="m-0 text-xs text-muted">使用上下按钮调整票面顺序，也可以用键盘移动。</p><ol className="m-0 grid list-none gap-2 p-0" aria-label="票面图层顺序">{options.modules.filter((module) => module.enabled).map((module, index, enabled) => <li key={module.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2 bg-surface-secondary p-3">
-        <div className="grid min-w-0 gap-2"><TextField fullWidth><Label>{module.label}显示名称</Label><Input fullWidth aria-label={`${module.label}显示名称`} maxLength={48} value={module.title || module.label} onChange={(event) => renameModule(module.id, event.currentTarget.value)} /></TextField><p className="m-0 text-xs text-muted">{module.description}</p></div>
-        <div className="grid grid-cols-2 gap-1"><Button isIconOnly aria-label={`上移${module.title}`} isDisabled={index === 0} onPress={() => moveModule(module.id, -1)} variant="tertiary"><ArrowUp aria-hidden="true" className="size-4" /></Button><Button isIconOnly aria-label={`下移${module.title}`} isDisabled={index === enabled.length - 1} onPress={() => moveModule(module.id, 1)} variant="tertiary"><ArrowDown aria-hidden="true" className="size-4" /></Button><div className="col-span-2"><Button onPress={() => toggleModule(module.id)} variant="tertiary">从票面移除</Button></div></div>
-      </li>)}</ol></div></section>
-      <section aria-label="模块库" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">模块库</h2><ul className="m-0 grid list-none gap-2 p-0">{options.modules.filter((module) => !module.enabled).map((module) => <li key={module.id} className="flex min-w-0 items-center justify-between gap-2 bg-surface-secondary p-3"><div className="min-w-0"><p className="m-0 text-sm font-medium">{module.title || module.label}</p><p className="text-xs text-muted">{module.description}</p></div><Button variant="secondary" onPress={() => toggleModule(module.id)}>添加</Button></li>)}</ul></section>
-      {options.modules.some((module) => module.enabled && module.id === "barcode") && <NumberField minValue={64} maxValue={240} value={options.barcodeHeight} onChange={(barcodeHeight) => update({ barcodeHeight: Math.max(64, Math.min(240, barcodeHeight || 128)) })}><Label>条形码高度 · px</Label><NumberField.Group><NumberField.DecrementButton /><NumberField.Input /><NumberField.IncrementButton /></NumberField.Group></NumberField>}
+      <ModuleControls options={options} update={update} />
     </div>,
     export: <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5">
       <div className="grid gap-1"><h2 className="m-0 text-base font-semibold">复制与导出</h2><p className="m-0 text-xs text-muted">使用未缩放的 720 px 排版渲染；复制为 PNG，可直接粘贴渲染结果。</p></div>
       <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">{[{ label: "图片格式", value: format, items: EXPORT_FORMATS, change: setFormat }, { label: "清晰度", value: String(scale), items: EXPORT_SCALES, change: (value: string) => setScale(Number(value)) }].map((choice) => <Select key={choice.label} fullWidth selectedKey={choice.value} onSelectionChange={(key) => { if (key !== null) choice.change(String(key)); }}><Label>{choice.label}</Label><Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger><Select.Popover><ListBox>{choice.items.map((item) => <ListBox.Item key={item.id} id={item.id} textValue={item.label}><span className="block min-w-0 truncate" title={item.label}>{item.label}</span><ListBox.ItemIndicator /></ListBox.Item>)}</ListBox></Select.Popover></Select>)}</div>
-      <Button isDisabled={!summary || busy} variant="primary" onPress={onExport}><Download aria-hidden="true" className="size-4" />{busy ? "正在渲染…" : `${format.toUpperCase()} 导出小票`}</Button>
-      <Button isDisabled={!summary || busy || preparing} variant="secondary" onPress={onCopy}><Clipboard aria-hidden="true" className="size-4" />{preparing ? "正在准备图片…" : "复制渲染图片"}</Button>
+      <Button isDisabled={!summary || busy} variant="primary" onPress={onExport}><DownloadSimpleIcon aria-hidden="true" size={16} weight="fill" />{busy ? "正在渲染…" : `${format.toUpperCase()} 导出小票`}</Button>
+      <Button isDisabled={!summary || busy || preparing} variant="secondary" onPress={onCopy}><ClipboardTextIcon aria-hidden="true" size={16} weight="fill" />{preparing ? "正在准备图片…" : "复制渲染图片"}</Button>
       <p className="m-0 text-sm text-muted" role="status" aria-live="polite">{exportStatus}</p>
       {standalone && <p className="m-0 rounded-xl bg-surface-secondary px-3 py-2 text-xs text-muted">独立 Web 将文件下载至浏览器默认下载目录。</p>}
     </div>,
@@ -353,18 +328,6 @@ export default function Workspace({ options, update, selection, summary, rawSumm
     };
   }, [options, summary]);
   const saveRule = (modelMappings: ModelMapping[]) => update({ modelMappings });
-  const changeModule = (id: string, operation: (modules: ReceiptModule[]) => ReceiptModule[]) => update({ modules: operation(options.modules).map((item) => item.id === id ? { ...item, title: item.title || item.label } : item) });
-  const moveModule = (id: string, direction: number) => changeModule(id, (modules) => {
-    const enabled = modules.filter((module) => module.enabled);
-    const at = enabled.findIndex((module) => module.id === id);
-    const next = at + direction;
-    if (at < 0 || next < 0 || next >= enabled.length) return modules;
-    [enabled[at], enabled[next]] = [enabled[next], enabled[at]];
-    const disabled = modules.filter((module) => !module.enabled);
-    return [...enabled, ...disabled];
-  });
-  const toggleModule = (id: string) => changeModule(id, (modules) => modules.map((module) => module.id === id ? { ...module, enabled: !module.enabled } : module));
-  const renameModule = (id: string, title: string) => update({ modules: options.modules.map((module) => module.id === id ? { ...module, title: title.slice(0, 48) || module.label } : module) });
   const uploadFont = async (file?: File) => { if (!file) return; setFontStatus("正在载入字体…"); try { const assetId = await onFont(file); const mime = file.type || (file.name.endsWith(".woff2") ? "font/woff2" : file.name.endsWith(".woff") ? "font/woff" : file.name.endsWith(".otf") ? "font/otf" : "font/ttf"); const font = { id: `custom-${assetId}`, name: file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "自定义字体", assetId, format: mime }; update({ customFonts: [...options.customFonts.filter((item) => item.id !== font.id), font], ...(applyUploadedFont ? { fontId: font.id } : {}), customFont: font.name, customFontId: assetId }); setFontStatus(`已添加 ${font.name}`); } catch (error) { setFontStatus(`上传失败：${message(error)}`); } };
   const onFontChange = (file?: File) => { void uploadFont(file); };
   const onBackgroundChange = async (file?: File) => { if (!file) return; setBackgroundStatus("正在上传背景…"); try { const backgroundId = await onBackground(file); update({ background: "image", backgroundId }); setBackgroundStatus(`已载入 ${file.name}`); } catch (error) { setBackgroundStatus(`上传失败：${message(error)}`); } };
@@ -388,10 +351,10 @@ export default function Workspace({ options, update, selection, summary, rawSumm
   };
   return <div className="workspace-shell min-h-dvh w-full bg-background text-foreground">
     <header className="sticky top-0 z-40 flex min-h-16 w-full items-center justify-between gap-3 bg-background/95 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
-      <Link href="#receipt-preview" aria-label="转到小票预览"><img className="size-9 shrink-0 rounded-xl" src="./icon.svg" alt="" width="36" height="36" /><span className="grid min-w-0 gap-0.5"><span className="font-mono text-[10px] font-semibold tracking-[.14em] text-muted">MAGPIE GATEWAY</span><span className="truncate text-lg font-semibold tracking-tight">费用工作台</span></span></Link>
-      <div className="flex shrink-0 items-center gap-2"><span aria-live="polite" className={`hidden items-center gap-2 text-xs sm:flex ${dataStatus.includes("失败") ? "text-danger" : "text-muted"}`}><span className={`size-2 rounded-full ${dataStatus.includes("失败") ? "bg-danger" : summary ? "bg-success" : "bg-warning"}`} />{dataStatus.includes("失败") ? "读取异常" : summary ? "数据已载入" : "正在连接"}</span><Button isIconOnly aria-label={dark ? "切换浅色模式" : "切换深色模式"} onPress={() => { setDark((value) => { const next = !value; try { localStorage.setItem("receipt-theme", next ? "dark" : "light"); } catch {} return next; }); }} variant="tertiary">{dark ? <Sun aria-hidden="true" className="size-4" /> : <Moon aria-hidden="true" className="size-4" />}</Button><span aria-busy={refreshing || usageLoading || loadingPrice}><Button isIconOnly aria-label={!refreshAvailable ? "导入数据模式下无法刷新用量" : refreshing || usageLoading || loadingPrice ? "正在刷新用量和模型目录" : "刷新用量和模型目录"} isDisabled={!refreshAvailable || refreshing || usageLoading || loadingPrice} onPress={onRefresh} variant="tertiary">{refreshing || usageLoading || loadingPrice ? <Spinner size="sm" /> : <RefreshCw aria-hidden="true" className="size-4" />}</Button></span></div>
+      <Link href="#receipt-preview" aria-label="转到小票预览"><ReceiptIcon aria-hidden="true" className="size-9 shrink-0" weight="fill" /><span className="grid min-w-0 gap-0.5"><span className="font-mono text-[10px] font-semibold tracking-[.14em] text-muted">MAGPIE GATEWAY</span><span className="truncate text-lg font-semibold tracking-tight">费用工作台</span></span></Link>
+      <div className="flex shrink-0 items-center gap-2"><span aria-live="polite" className={`hidden items-center gap-2 text-xs sm:flex ${dataStatus.includes("失败") ? "text-danger" : "text-muted"}`}><span className={`size-2 rounded-full ${dataStatus.includes("失败") ? "bg-danger" : summary ? "bg-success" : "bg-warning"}`} />{dataStatus.includes("失败") ? "读取异常" : summary ? "数据已载入" : "正在连接"}</span><Button isIconOnly aria-label={dark ? "切换浅色模式" : "切换深色模式"} onPress={() => { setDark((value) => { const next = !value; try { localStorage.setItem("receipt-theme", next ? "dark" : "light"); } catch {} return next; }); }} variant="tertiary">{dark ? <SunIcon aria-hidden="true" size={16} weight="fill" /> : <MoonStarsIcon aria-hidden="true" size={16} weight="fill" />}</Button><span aria-busy={refreshing || usageLoading || loadingPrice}><Button isIconOnly aria-label={!refreshAvailable ? "导入数据模式下无法刷新用量" : refreshing || usageLoading || loadingPrice ? "正在刷新用量和模型目录" : "刷新用量和模型目录"} isDisabled={!refreshAvailable || refreshing || usageLoading || loadingPrice} onPress={onRefresh} variant="tertiary">{refreshing || usageLoading || loadingPrice ? <Spinner size="sm" /> : <ArrowClockwiseIcon aria-hidden="true" size={16} weight="fill" />}</Button></span></div>
     </header>
-    {standalone && <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 bg-accent-soft px-4 py-2 text-xs text-accent-soft-foreground sm:px-6 lg:px-8"><span className="flex items-center gap-2"><ReceiptText aria-hidden="true" className="size-4 shrink-0" />独立 Web · 示例账单可用，设置和上传资源保存在此浏览器。</span><Button variant="secondary" onPress={onRestoreSample}>恢复示例账单</Button></div>}
+    {standalone && <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 bg-accent-soft px-4 py-2 text-xs text-accent-soft-foreground sm:px-6 lg:px-8"><span className="flex items-center gap-2"><ReceiptIcon aria-hidden="true" className="size-4 shrink-0" weight="fill" />独立 Web · 示例账单可用，设置和上传资源保存在此浏览器。</span><Button variant="secondary" onPress={onRestoreSample}>恢复示例账单</Button></div>}
     <main id="workspace" className="grid w-full grid-cols-1 items-start gap-5 px-3 py-5 sm:gap-8 sm:px-6 sm:py-7 min-[1200px]:grid-cols-[minmax(400px,35rem)_minmax(0,1fr)] 2xl:px-8">
       <aside id="editor" className="sidebar grid min-w-0 grid-rows-[minmax(0,1fr)] min-[1200px]:sticky min-[1200px]:top-20 min-[1200px]:max-h-[calc(100dvh-5rem)]" aria-label="统计和小票控制面板">
         <ScrollShadow hideScrollBar orientation="vertical" visibility="none">
@@ -403,7 +366,7 @@ export default function Workspace({ options, update, selection, summary, rawSumm
           </div></Card.Content>
         </Card></div>
 
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]"><Card variant="transparent"><SettingsTabs section={section} onSection={setSection} options={options} update={update} onFont={onFontChange} removeFont={(id) => update({ customFonts: options.customFonts.filter((font) => font.id !== id), fontId: options.fontId === id ? "instrument-sans" : options.fontId })} fontStatus={fontStatus} setApplyUploadedFont={setApplyUploadedFont} applyUploadedFont={applyUploadedFont} assets={assets} onBackground={onBackgroundChange} backgroundStatus={backgroundStatus} setBackgroundStatus={setBackgroundStatus} moveModule={moveModule} toggleModule={toggleModule} renameModule={renameModule} busy={busy} preparing={preparing} summary={summary} selection={selection} money={money} format={format} setFormat={setFormat} scale={scale} setScale={setScale} exportStatus={status} onExport={onExportClick} onCopy={onCopyClick} modelProps={{ catalog: catalogs, priceConfig, loading: loadingPrice, priceError, catalogError, rawSummary, mappings: options.modelMappings, onMappingsChange: saveRule, onReload: onReloadPrice, money }} /></Card></div>
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]"><Card variant="transparent"><SettingsTabs section={section} onSection={setSection} options={options} update={update} onFont={onFontChange} removeFont={(id) => update({ customFonts: options.customFonts.filter((font) => font.id !== id), fontId: options.fontId === id ? "instrument-sans" : options.fontId })} fontStatus={fontStatus} setApplyUploadedFont={setApplyUploadedFont} applyUploadedFont={applyUploadedFont} assets={assets} onBackground={onBackgroundChange} backgroundStatus={backgroundStatus} setBackgroundStatus={setBackgroundStatus} busy={busy} preparing={preparing} summary={summary} selection={selection} money={money} format={format} setFormat={setFormat} scale={scale} setScale={setScale} exportStatus={status} onExport={onExportClick} onCopy={onCopyClick} modelProps={{ catalog: catalogs, priceConfig, loading: loadingPrice, priceError, catalogError, rawSummary, mappings: options.modelMappings, onMappingsChange: saveRule, onReload: onReloadPrice, money }} /></Card></div>
         <p className="m-0 px-1 text-sm text-muted" role="status" aria-live="polite">{saveStatus}</p>
         </div>
         </ScrollShadow>

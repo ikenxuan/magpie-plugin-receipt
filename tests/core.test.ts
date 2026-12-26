@@ -465,6 +465,11 @@ test("module hot-swapping keeps enabled layers ordered and returns disabled modu
 
   const moved = moveModule(added, "cache", -1);
   assert.deepEqual(moved.filter(({ enabled }) => enabled).map(({ id }) => id), ["cost", "cache", "tokens"]);
+  const dropped = moveModule(added, "cost", 2);
+  assert.deepEqual(dropped.map(({ id }) => id), ["tokens", "cache", "cost"]);
+  assert.deepEqual(moveModule(dropped, "cost", -2), added);
+  assert.equal(moveModule(dropped, "cost", 1), dropped);
+  assert.equal(moveModule(initial, "cache", -1), initial);
   const reordered = reorderModules(moved, ["tokens", "cost", "cache"]);
   assert.deepEqual(reordered.filter(({ enabled }) => enabled).map(({ id }) => id), ["tokens", "cost", "cache"]);
   assert.ok(reordered.slice(3).every(({ enabled }) => !enabled));

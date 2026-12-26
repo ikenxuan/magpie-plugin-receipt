@@ -3,8 +3,9 @@ import {
   Autocomplete, Collection, Description, EmptyState, Header, Label, ListBox,
   ListLayout, SearchField, Virtualizer, useFilter,
 } from "@heroui/react";
-import { ReceiptText, Sparkles } from "lucide-react";
-import { catalogVendorName, resolveCatalogBrand, type BrandResolution } from "./brands.ts";
+import { ReceiptIcon } from "@phosphor-icons/react/dist/csr/Receipt";
+import { SparkleIcon } from "@phosphor-icons/react/dist/csr/Sparkle";
+import { CatalogBrandIcon, catalogBrandTint, catalogVendorName, resolveCatalogBrand, type BrandIcon, type BrandResolution } from "./brands.ts";
 import {
   ORIGINAL_PRICE_MODEL, type ModelCatalogEntry, type PriceConfig, type UsageSummary,
 } from "./core.ts";
@@ -29,6 +30,8 @@ export type ModelDirectory = {
 const AUTO_PRICE_MODEL = "@auto";
 const byName = new Intl.Collator("zh-CN", { numeric: true });
 const layout = { rowHeight: 54, headingHeight: 30 };
+const sparkleIcon: BrandIcon = ({ size }) => <SparkleIcon size={size} weight="fill" />;
+const receiptIcon: BrandIcon = ({ size }) => <ReceiptIcon size={size} weight="fill" />;
 
 function inferGroupName(model: ModelChoice): string {
   const aliases = [
@@ -137,7 +140,9 @@ function DirectoryOptions({ groups, query, onQuery, pricing = false }: {
           <Header><span className="block truncate" title={group.name}>{group.name}</span></Header>
           <Collection items={group.items}>
             {(item) => <ListBox.Item id={item.id} textValue={item.label}>
-              <span className="shrink-0" aria-hidden="true" data-brand={item.brand.key}><item.brand.Icon size={20} /></span>
+              <span className={`shrink-0 ${catalogBrandTint(item.brand)}`} aria-hidden="true" data-brand={item.brand.key}>
+                <CatalogBrandIcon brand={item.brand} size={20} />
+              </span>
               <div className="grid min-w-0 flex-1 grid-cols-1">
                 <Label><span className="block min-w-0 truncate" title={item.label}>{item.label}</span></Label>
                 <Description><span className="block min-w-0 truncate" title={item.detail}>{item.detail}</span></Description>
@@ -203,11 +208,11 @@ export function PricePicker({ directory, automaticPrice, priceModel, onChange }:
     const modes: Choice[] = [
       {
         id: AUTO_PRICE_MODEL, label: "自动匹配", detail: automatic ? `${automatic.vendor} · ${automatic.id}` : "根据归并名称和模型 ID 选择官方价格",
-        brand: { key: "automatic", Icon: Sparkles }, searchText: "自动匹配",
+        brand: { key: "automatic", Icon: sparkleIcon }, searchText: "自动匹配",
       },
       {
         id: ORIGINAL_PRICE_MODEL, label: "保留上游原始费用", detail: "只合并用量，不按官方价格重新计算",
-        brand: { key: "original", Icon: ReceiptText }, searchText: "保留上游原始费用",
+        brand: { key: "original", Icon: receiptIcon }, searchText: "保留上游原始费用",
       },
     ];
     const price = directory.prices.get(selection);
@@ -219,6 +224,7 @@ export function PricePicker({ directory, automaticPrice, priceModel, onChange }:
   }, [directory, automatic, selection]);
   const groups = isOpen || isFocused ? fullGroups : [{ name: "当前计价方式", items: [selected] }];
   const price = selection === AUTO_PRICE_MODEL ? automatic : directory.prices.get(selection);
+  const displayBrand = selection === AUTO_PRICE_MODEL ? automatic?.brand ?? selected.brand : selected.brand;
   const value = price ? [selection === AUTO_PRICE_MODEL ? "自动匹配" : "", price.vendor, price.id, price.detail].filter(Boolean).join(" · ") : selected.label;
 
   return <Autocomplete allowsEmptyCollection data-testid="price-model" fullWidth isOpen={isOpen} selectionMode="single" value={selection} variant="secondary"
@@ -229,7 +235,11 @@ export function PricePicker({ directory, automaticPrice, priceModel, onChange }:
     <Autocomplete.Trigger>
       <Autocomplete.Value>
         <span className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0" aria-hidden="true"><selected.brand.Icon size={16} /></span>
+          <span className={`shrink-0 ${catalogBrandTint(displayBrand)}`} aria-hidden="true" data-brand={displayBrand.key}>
+            {selection === AUTO_PRICE_MODEL && automatic
+              ? <CatalogBrandIcon brand={automatic.brand} size={16} />
+              : <selected.brand.Icon size={16} />}
+          </span>
           <span className="block min-w-0 max-w-[calc(100cqi-5rem)] truncate" title={value}>{value}</span>
         </span>
       </Autocomplete.Value>
