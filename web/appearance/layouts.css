@@ -4,12 +4,12 @@
 
 [data-receipt-layout="ledger"] .receipt-model-row,
 [data-receipt-layout="ledger"] .receipt-provider-row {
-  padding-block: .6em;
+  padding-block: 0.6em;
 }
 
 [data-receipt-layout="ledger"] .receipt-section-heading {
   border-bottom: 1px solid var(--receipt-rule);
-  padding-bottom: .35em;
+  padding-bottom: 0.35em;
 }
 
 [data-receipt-layout="editorial"] .receipt-header {
@@ -27,7 +27,7 @@
 
 [data-receipt-layout="terminal"] .receipt-section-heading {
   text-transform: uppercase;
-  letter-spacing: .08em;
+  letter-spacing: 0.08em;
 }
 
 [data-receipt-layout="terminal"] .receipt-section {
@@ -37,7 +37,7 @@
 
 [data-receipt-layout="terminal"] .receipt-period-row {
   text-transform: uppercase;
-  letter-spacing: .035em;
+  letter-spacing: 0.035em;
 }
 
 [data-receipt-layout="compact"] {
@@ -50,11 +50,11 @@
 
 [data-receipt-layout="compact"] .receipt-model-row,
 [data-receipt-layout="compact"] .receipt-provider-row {
-  padding-block: .2em;
+  padding-block: 0.2em;
 }
 
 [data-receipt-layout="compact"] .receipt-line-list {
-  row-gap: .65em;
+  row-gap: 0.65em;
 }
 
 [data-receipt-layout="centered"] .receipt-header {
@@ -83,7 +83,7 @@
 
 [data-receipt-layout="bold"] .total-cost {
   font-size: 132px;
-  letter-spacing: -.07em;
+  letter-spacing: -0.07em;
 }
 
 [data-receipt-layout="minimal"] .receipt-section {
@@ -105,7 +105,7 @@
 }
 
 [data-receipt-layout="thermal"] .receipt-section-heading {
-  letter-spacing: .055em;
+  letter-spacing: 0.055em;
   text-transform: uppercase;
 }
 
@@ -114,7 +114,7 @@
 }
 
 [data-receipt-layout="retro"] .receipt-section-heading {
-  letter-spacing: .06em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -123,7 +123,7 @@
 }
 
 [data-receipt-layout="retro"] #receipt-brand {
-  letter-spacing: .14em;
+  letter-spacing: 0.14em;
 }
 
 [data-receipt-layout="modern"] .receipt-section {
@@ -132,7 +132,7 @@
 }
 
 [data-receipt-layout="modern"] .receipt-section-heading {
-  padding-bottom: .3em;
+  padding-bottom: 0.3em;
   border-bottom: 1px solid var(--receipt-rule);
 }
 
@@ -142,7 +142,7 @@
 
 [data-receipt-layout="arcade"] .receipt-section-heading {
   text-transform: uppercase;
-  letter-spacing: .08em;
+  letter-spacing: 0.08em;
 }
 
 [data-receipt-layout="arcade"] .receipt-section {
@@ -156,4 +156,3 @@
 [data-receipt-layout="arcade"] .receipt-header {
   border-bottom-color: var(--receipt-accent);
 }
-

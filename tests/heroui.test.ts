@@ -38,7 +38,8 @@ const forbiddenInteractiveRoles = new Set([
   "tabpanel",
   "textbox",
 ]);
-const disallowedUiPackage = /^(?:@radix-ui\/|@mui\/|@chakra-ui\/|@mantine\/|@headlessui\/|@fluentui\/|antd$|react-select$|semantic-ui-react$|react-bootstrap$)/;
+const disallowedUiPackage =
+  /^(?:@radix-ui\/|@mui\/|@chakra-ui\/|@mantine\/|@headlessui\/|@fluentui\/|antd$|react-select$|semantic-ui-react$|react-bootstrap$)/;
 const officialExampleClasses = new Map([
   ["ColorPicker.Popover", { className: "max-w-62 gap-2", document: "color-picker.md" }],
   ["ColorSwatchPicker", { className: "justify-center pt-2", document: "color-picker.md" }],
@@ -80,7 +81,11 @@ function importBindings(sourceFile: any) {
   return { namedImports, namespaceImports };
 }
 
-function componentForTag(tagName: string, namedImports: Map<string, string>, namespaceImports: Set<string>) {
+function componentForTag(
+  tagName: string,
+  namedImports: Map<string, string>,
+  namespaceImports: Set<string>,
+) {
   const segments = tagName.split(".");
   const importedComponent = namedImports.get(segments[0]);
   if (importedComponent) return { componentName: importedComponent, isHeroComponent: true };
@@ -92,8 +97,12 @@ function componentForTag(tagName: string, namedImports: Map<string, string>, nam
 
 function inputType(attribute: any): string | undefined {
   const initializer = attribute.initializer;
-  const value = initializer?.kind === SyntaxKind.JsxExpression ? initializer.expression : initializer;
-  if (value?.kind === SyntaxKind.StringLiteral || value?.kind === SyntaxKind.NoSubstitutionTemplateLiteral) {
+  const value =
+    initializer?.kind === SyntaxKind.JsxExpression ? initializer.expression : initializer;
+  if (
+    value?.kind === SyntaxKind.StringLiteral ||
+    value?.kind === SyntaxKind.NoSubstitutionTemplateLiteral
+  ) {
     return value.text;
   }
   return undefined;
@@ -116,16 +125,27 @@ test("web forms follow HeroUI examples without custom component style overrides"
         const importClause = statement.importClause;
         if (disallowedUiPackage.test(moduleName || "")) {
           const line = sourceFile.getLineAndCharacterOfPosition(statement.getStart()).line + 1;
-          violations.push(`${relative(webDirectory, filePath)}:${line} UI import ${moduleName} 不在允许清单中，应使用 HeroUI。`);
+          violations.push(
+            `${relative(webDirectory, filePath)}:${line} UI import ${moduleName} 不在允许清单中，应使用 HeroUI。`,
+          );
         }
         if (moduleName === "react-aria-components") {
           const line = sourceFile.getLineAndCharacterOfPosition(statement.getStart()).line + 1;
           const bindings = importClause?.namedBindings;
-          const importedNames = bindings?.kind === SyntaxKind.NamedImports
-            ? bindings.elements.map((element: any) => element.propertyName?.text ?? element.name.text)
-            : [];
-          if (importClause?.name || bindings?.kind === SyntaxKind.NamespaceImport || importedNames.some((name: string) => name !== "FileTrigger")) {
-            violations.push(`${relative(webDirectory, filePath)}:${line} react-aria-components 仅允许导入 HeroUI 3.2.9 未导出的 FileTrigger primitive。`);
+          const importedNames =
+            bindings?.kind === SyntaxKind.NamedImports
+              ? bindings.elements.map(
+                  (element: any) => element.propertyName?.text ?? element.name.text,
+                )
+              : [];
+          if (
+            importClause?.name ||
+            bindings?.kind === SyntaxKind.NamespaceImport ||
+            importedNames.some((name: string) => name !== "FileTrigger")
+          ) {
+            violations.push(
+              `${relative(webDirectory, filePath)}:${line} react-aria-components 仅允许导入 HeroUI 3.2.9 未导出的 FileTrigger primitive。`,
+            );
           }
         }
       }
@@ -151,9 +171,17 @@ test("web forms follow HeroUI examples without custom component style overrides"
             violations.push(`${location} <${tagName}> 使用了原生交互控件，应改用 HeroUI。`);
           }
 
-          const roleAttribute = attributes.find((attribute: any) => attribute.name?.text === "role");
-          if (nativeTagName === "div" && roleAttribute && forbiddenInteractiveRoles.has(inputType(roleAttribute) ?? "")) {
-            violations.push(`${location} <div role=${inputType(roleAttribute)}> 不得手工实现 HeroUI 交互控件。`);
+          const roleAttribute = attributes.find(
+            (attribute: any) => attribute.name?.text === "role",
+          );
+          if (
+            nativeTagName === "div" &&
+            roleAttribute &&
+            forbiddenInteractiveRoles.has(inputType(roleAttribute) ?? "")
+          ) {
+            violations.push(
+              `${location} <div role=${inputType(roleAttribute)}> 不得手工实现 HeroUI 交互控件。`,
+            );
           }
 
           if (isHeroComponent) {
@@ -163,7 +191,9 @@ test("web forms follow HeroUI examples without custom component style overrides"
                 const canonicalTag = [componentName, ...segments.slice(1)].join(".");
                 const example = officialExampleClasses.get(canonicalTag);
                 if (!example || inputType(attribute) !== example.className) {
-                  violations.push(`${location} <${tagName}> 仅允许已核对官方示例的布局 className。`);
+                  violations.push(
+                    `${location} <${tagName}> 仅允许已核对官方示例的布局 className。`,
+                  );
                 }
               }
               if (attributeName === "style") {
@@ -175,7 +205,9 @@ test("web forms follow HeroUI examples without custom component style overrides"
                 attributeName === "type" &&
                 forbiddenInputTypes.has(inputType(attribute) ?? "")
               ) {
-                violations.push(`${location} <${tagName}> 不得用 Input type=${inputType(attribute)} 伪装专用表单控件。`);
+                violations.push(
+                  `${location} <${tagName}> 不得用 Input type=${inputType(attribute)} 伪装专用表单控件。`,
+                );
               }
             }
           }
@@ -194,11 +226,17 @@ test("web forms follow HeroUI examples without custom component style overrides"
 });
 
 test("allowed HeroUI layout classes exist in the installed official examples", () => {
-  const documents = fileURLToPath(new URL("../node_modules/@heroui/react/docs/components/", import.meta.url));
+  const documents = fileURLToPath(
+    new URL("../node_modules/@heroui/react/docs/components/", import.meta.url),
+  );
   for (const [component, example] of officialExampleClasses) {
     const source = readFileSync(join(documents, example.document), "utf8");
     const openingTags = [...source.matchAll(/<([A-Z][\w.]*)\b([^>]*?)(?:\/?>)/gs)];
-    assert.ok(openingTags.some((match) => match[1] === component && match[2].includes(`className="${example.className}"`)),
-      `${component} className=${example.className} must match ${example.document}`);
+    assert.ok(
+      openingTags.some(
+        (match) => match[1] === component && match[2].includes(`className="${example.className}"`),
+      ),
+      `${component} className=${example.className} must match ${example.document}`,
+    );
   }
 });

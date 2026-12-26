@@ -22,10 +22,22 @@ export type ModelSummary = {
   imageOutput?: number;
   imageCount?: number;
 };
-type UsageTotals = { id: string; name: string; calls: number; cost: number; tokens: number; iconSrc?: string };
+type UsageTotals = {
+  id: string;
+  name: string;
+  calls: number;
+  cost: number;
+  tokens: number;
+  iconSrc?: string;
+};
 export type ProviderSummary = UsageTotals;
 export type AgentSummary = UsageTotals & { models: ModelSummary[]; moreModels: number };
-export type ModelUsage = ModelSummary & { agentId: string; providerId: string; providerName: string; providerIcon?: string };
+export type ModelUsage = ModelSummary & {
+  agentId: string;
+  providerId: string;
+  providerName: string;
+  providerIcon?: string;
+};
 export type DaySummary = { date: string; calls: number; tokens: number; cost: number };
 export type UsageSummary = {
   capturedAt: number;
@@ -56,30 +68,53 @@ export type UsageSummary = {
 };
 
 const USAGE_FIELDS = [
-  "input", "output", "cacheRead", "cacheWrite", "cacheWrite1h", "cacheWrite12h",
-  "audioInput", "audioOutput", "imageInput", "imageCacheRead", "imageOutput", "imageCount",
+  "input",
+  "output",
+  "cacheRead",
+  "cacheWrite",
+  "cacheWrite1h",
+  "cacheWrite12h",
+  "audioInput",
+  "audioOutput",
+  "imageInput",
+  "imageCacheRead",
+  "imageOutput",
+  "imageCount",
 ] as const;
 
 function addModelUsage(model: ModelSummary, entry: UnknownRecord): void {
   for (const field of USAGE_FIELDS) {
     const raw = entry[field];
-    const count = typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
+    const count =
+      typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
     const complete = !Object.hasOwn(model, field) || model[field] !== undefined;
     Object.defineProperty(model, field, {
-      value: complete && count >= 0 && Number.isFinite(count) ? (model[field] ?? 0) + count : undefined,
+      value:
+        complete && count >= 0 && Number.isFinite(count) ? (model[field] ?? 0) + count : undefined,
       enumerable: false,
       configurable: true,
     });
   }
 }
 
-function byCost(left: Pick<UsageTotals, "cost" | "name">, right: Pick<UsageTotals, "cost" | "name">): number {
+function byCost(
+  left: Pick<UsageTotals, "cost" | "name">,
+  right: Pick<UsageTotals, "cost" | "name">,
+): number {
   return right.cost - left.cost || left.name.localeCompare(right.name);
 }
 
-function accumulateModel(models: Map<string, ModelSummary>, entry: ModelUsage, name: string, cost: number, iconHint?: string) {
+function accumulateModel(
+  models: Map<string, ModelSummary>,
+  entry: ModelUsage,
+  name: string,
+  cost: number,
+  iconHint?: string,
+) {
   const model = models.get(name) ?? { name, model: name, calls: 0, cost: 0, tokens: 0 };
-  const sourceIds = [...new Set([...(model.sourceIds ?? []), ...(entry.sourceIds ?? []), entry.model])];
+  const sourceIds = [
+    ...new Set([...(model.sourceIds ?? []), ...(entry.sourceIds ?? []), entry.model]),
+  ];
   if (sourceIds.length > 1 || sourceIds[0] !== name) model.sourceIds = sourceIds;
   else delete model.sourceIds;
   model.calls += entry.calls;
@@ -93,7 +128,11 @@ function accumulateModel(models: Map<string, ModelSummary>, entry: ModelUsage, n
 
 export type ModelAdjustment = { name: string; cost?: number; iconHint: string };
 
-export function groupUsage(agents: AgentSummary[], modelUsage: ModelUsage[], adjustments?: Map<ModelUsage, ModelAdjustment>) {
+export function groupUsage(
+  agents: AgentSummary[],
+  modelUsage: ModelUsage[],
+  adjustments?: Map<ModelUsage, ModelAdjustment>,
+) {
   const models = new Map<string, ModelSummary>();
   const providers = new Map<string, ProviderSummary>();
   const agentModels = new Map<string, Map<string, ModelSummary>>();
@@ -122,22 +161,32 @@ export function groupUsage(agents: AgentSummary[], modelUsage: ModelUsage[], adj
   return {
     models: [...models.values()].sort(byCost),
     providers: [...providers.values()].sort(byCost),
-    agents: agents.map((agent) => {
-      const children = [...(agentModels.get(agent.id)?.values() ?? [])].sort(byCost);
-      const cost = pricedAgents.has(agent.id) ? replaceModelCost(agent.cost, agent.models, children) : agent.cost;
-      return { ...agent, cost, models: children };
-    }).sort(byCost),
+    agents: agents
+      .map((agent) => {
+        const children = [...(agentModels.get(agent.id)?.values() ?? [])].sort(byCost);
+        const cost = pricedAgents.has(agent.id)
+          ? replaceModelCost(agent.cost, agent.models, children)
+          : agent.cost;
+        return { ...agent, cost, models: children };
+      })
+      .sort(byCost),
   };
 }
 
-export function replaceModelCost(original: number, before: ModelSummary[], after: ModelSummary[]): number {
+export function replaceModelCost(
+  original: number,
+  before: ModelSummary[],
+  after: ModelSummary[],
+): number {
   const sumCost = (models: ModelSummary[]) => models.reduce((sum, model) => sum + model.cost, 0);
   return Math.max(0, original - sumCost(before)) + sumCost(after);
 }
 
 function usageTotal(value: unknown, fallback: number): number {
-  return (typeof value === "number" || (typeof value === "string" && value.trim())) && Number.isFinite(Number(value))
-    ? positive(value) : fallback;
+  return (typeof value === "number" || (typeof value === "string" && value.trim())) &&
+    Number.isFinite(Number(value))
+    ? positive(value)
+    : fallback;
 }
 
 function identifier(value: unknown): string {
@@ -150,7 +199,8 @@ export function summarizeUsage(day: unknown = {}, capturedAt = Date.now()): Usag
   const iconSource = (key: unknown) => {
     if (typeof key !== "string" || !Object.hasOwn(icons, key)) return undefined;
     const icon = text(asRecord(icons[key]).src);
-    return /^data:image\/(?:png|jpe?g|webp|svg\+xml);base64,[a-z\d+/]+={0,2}$/i.test(icon) && icon.length <= 1_000_000
+    return /^data:image\/(?:png|jpe?g|webp|svg\+xml);base64,[a-z\d+/]+={0,2}$/i.test(icon) &&
+      icon.length <= 1_000_000
       ? icon
       : undefined;
   };
@@ -162,32 +212,54 @@ export function summarizeUsage(day: unknown = {}, capturedAt = Date.now()): Usag
   for (const agent of records(source.agents)) {
     const id = identifier(agent.id) || text(agent.name).trim() || "其他应用";
     const name = text(agent.name).trim() || id;
-    const parent: AgentSummary = agents.get(id) ?? { id, name, calls: 0, cost: 0, tokens: 0, models: [], moreModels: 0 };
+    const parent: AgentSummary = agents.get(id) ?? {
+      id,
+      name,
+      calls: 0,
+      cost: 0,
+      tokens: 0,
+      models: [],
+      moreModels: 0,
+    };
     parent.iconSrc ??= iconSource(agent.icon);
     parent.moreModels += positive(agent.moreModels);
     const entries = records(agent.models);
-    modelDetailsIncomplete ||= parent.moreModels > 0 || (!entries.length && (positive(agent.calls) > 0 || positive(agent.cost) > 0));
+    modelDetailsIncomplete ||=
+      parent.moreModels > 0 ||
+      (!entries.length && (positive(agent.calls) > 0 || positive(agent.cost) > 0));
     const aggregate = (field: keyof typeof totals) => {
-      const amount = usageTotal(agent[field], entries.reduce((sum, entry) => sum + positive(entry[field]), 0));
+      const amount = usageTotal(
+        agent[field],
+        entries.reduce((sum, entry) => sum + positive(entry[field]), 0),
+      );
       totals[field] += amount;
       return amount;
     };
     parent.calls += aggregate("calls");
     parent.cost += aggregate("cost");
-    parent.tokens += aggregate("input") + aggregate("output") + aggregate("cacheRead") + aggregate("cacheWrite");
+    parent.tokens +=
+      aggregate("input") + aggregate("output") + aggregate("cacheRead") + aggregate("cacheWrite");
     agents.set(id, parent);
 
     for (const entry of entries) {
       const model = text(entry.model).trim() || "未知模型";
       const provider = asRecord(entry.provider);
       const usage: ModelUsage = {
-        agentId: id, name: model, model,
+        agentId: id,
+        name: model,
+        model,
         sourceIds: [model],
-        providerId: identifier(entry.provider) || identifier(entry.providerId) || identifier(provider.id),
+        providerId:
+          identifier(entry.provider) || identifier(entry.providerId) || identifier(provider.id),
         providerName: text(entry.providerName).trim() || text(provider.name).trim(),
         providerIcon: iconSource(entry.icon),
-        calls: positive(entry.calls), cost: positive(entry.cost),
-        tokens: positive(entry.input) + positive(entry.output) + positive(entry.cacheRead) + positive(entry.cacheWrite),
+        calls: positive(entry.calls),
+        cost: positive(entry.cost),
+        tokens:
+          positive(entry.input) +
+          positive(entry.output) +
+          positive(entry.cacheRead) +
+          positive(entry.cacheWrite),
       };
       addModelUsage(usage, entry);
       modelUsage.push(usage);

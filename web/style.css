@@ -13,3 +13,31 @@ html::-webkit-scrollbar {
 :where(html[data-magpie-wall], html[data-magpie-panel]) .workspace-shell {
   background-color: transparent;
 }
+
+#receipt-preview [data-receipt-module][data-highlighted] {
+  position: relative;
+  isolation: isolate;
+}
+
+#receipt-preview [data-receipt-module][data-highlighted]::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+  inset: 0 -16px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--receipt-accent) 20%, transparent);
+  animation: receipt-module-breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes receipt-module-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #receipt-preview [data-receipt-module][data-highlighted]::before {
+    animation: none;
+  }
+}

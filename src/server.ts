@@ -28,7 +28,9 @@ export type ReceiptServer = {
 };
 
 const sourceDirectoryName = path.basename(path.dirname(fileURLToPath(import.meta.url)));
-const sourcePageDirectory = fileURLToPath(new URL(sourceDirectoryName === "src" ? "../web/" : "./page/", import.meta.url));
+const sourcePageDirectory = fileURLToPath(
+  new URL(sourceDirectoryName === "src" ? "../web/" : "./page/", import.meta.url),
+);
 
 export async function startReceiptServer({
   directory,
@@ -57,7 +59,11 @@ export async function startReceiptServer({
 
     try {
       if (request.headers.host !== new URL(localOrigin).host) throw fail("无效的服务地址。", 403);
-      if (request.headers.origin && request.headers.origin !== "null" && request.headers.origin !== localOrigin) {
+      if (
+        request.headers.origin &&
+        request.headers.origin !== "null" &&
+        request.headers.origin !== localOrigin
+      ) {
         throw fail("请求来源不可用。", 403);
       }
       if (url.pathname !== "/") response.setHeader("Access-Control-Allow-Origin", "*");
@@ -72,14 +78,23 @@ export async function startReceiptServer({
 
       if (url.pathname.startsWith("/api/")) {
         const suppliedHeader = request.headers["x-receipt-session"];
-        const supplied = Array.isArray(suppliedHeader) ? suppliedHeader[0] || "" : suppliedHeader || url.searchParams.get("session") || "";
+        const supplied = Array.isArray(suppliedHeader)
+          ? suppliedHeader[0] || ""
+          : suppliedHeader || url.searchParams.get("session") || "";
         const suppliedBytes = Buffer.from(supplied);
         const sessionBytes = Buffer.from(session);
-        if (suppliedBytes.length !== sessionBytes.length || !timingSafeEqual(suppliedBytes, sessionBytes)) {
+        if (
+          suppliedBytes.length !== sessionBytes.length ||
+          !timingSafeEqual(suppliedBytes, sessionBytes)
+        ) {
           throw fail("页面会话已失效，请重新打开费用小票。", 403);
         }
         if (url.pathname === "/api/events" && request.method === "GET") {
-          response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+          response.writeHead(200, {
+            "Content-Type": "text/event-stream",
+            Connection: "keep-alive",
+            "X-Accel-Buffering": "no",
+          });
           response.write("event: ready\ndata: {}\n\n");
           clients.add(response);
           response.on("close", () => clients.delete(response));
@@ -89,10 +104,23 @@ export async function startReceiptServer({
         return;
       }
 
-      await servePage({ request, response, url, localOrigin, session, pageDirectory, dataDirectory });
+      await servePage({
+        request,
+        response,
+        url,
+        localOrigin,
+        session,
+        pageDirectory,
+        dataDirectory,
+      });
     } catch (caught) {
       const error = serviceError(caught);
-      if (!response.headersSent) sendJson(response, { error: error.code === "ENOENT" ? "文件不存在。" : error.message }, error.status || (error.code === "ENOENT" ? 404 : 500));
+      if (!response.headersSent)
+        sendJson(
+          response,
+          { error: error.code === "ENOENT" ? "文件不存在。" : error.message },
+          error.status || (error.code === "ENOENT" ? 404 : 500),
+        );
       else response.end();
     }
   });
@@ -103,7 +131,8 @@ export async function startReceiptServer({
     server.listen({ port, host: "127.0.0.1" });
   });
   const address = server.address();
-  if (!address || typeof address === "string") throw new Error("Local service address is not available.");
+  if (!address || typeof address === "string")
+    throw new Error("Local service address is not available.");
   localPort = address.port;
   const heartbeat = setInterval(() => {
     for (const client of clients) client.write(": heartbeat\n\n");
@@ -118,7 +147,9 @@ export async function startReceiptServer({
     });
     watcher.unref();
     watcher.on("error", () => {});
-  } catch { /* The page also refreshes periodically when file watching is unavailable. */ }
+  } catch {
+    /* The page also refreshes periodically when file watching is unavailable. */
+  }
 
   return {
     port: localPort,
@@ -128,7 +159,9 @@ export async function startReceiptServer({
       watcher?.close();
       for (const client of clients) client.end();
       server.closeAllConnections();
-      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
     },
   };
 }

@@ -3,28 +3,41 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_OPTIONS, summarizeUsage } from "../web/domain/core.ts";
+import { resolveModules } from "../web/domain/modules.ts";
 import Receipt from "../web/receipt/receipt.tsx";
 
 function renderBill(usage: unknown, currency = "USD") {
-  return renderToStaticMarkup(createElement(Receipt, {
-    options: {
-      ...DEFAULT_OPTIONS, currency, decimals: 2,
-      modules: DEFAULT_OPTIONS.modules.map((module) => ({
-        ...module, enabled: ["cost", "models", "providers"].includes(module.id),
-      })),
-    },
-    summary: summarizeUsage(usage),
-    selection: { period: "all" },
-    extensionData: {}, extensionErrors: {},
-  }));
+  return renderToStaticMarkup(
+    createElement(Receipt, {
+      options: {
+        ...DEFAULT_OPTIONS,
+        currency,
+        decimals: 2,
+        modules: DEFAULT_OPTIONS.modules.map((module) => ({
+          ...module,
+          enabled: ["cost", "models", "providers"].includes(module.id),
+        })),
+      },
+      summary: summarizeUsage(usage),
+      selection: { period: "all" },
+      extensionData: {},
+      extensionErrors: {},
+    }),
+  );
 }
 
 test("receipt excludes zero and displayed-zero rows in the active currency", () => {
   const usage = {
     rate: 7,
     agents: [
-      { name: "ZeroAgent", models: [{ model: "free", provider: "FreeProvider", cost: 0, calls: 9 }] },
-      { name: "TinyAgent", models: [{ model: "tiny", provider: "TinyProvider", cost: .001, calls: 1 }] },
+      {
+        name: "ZeroAgent",
+        models: [{ model: "free", provider: "FreeProvider", cost: 0, calls: 9 }],
+      },
+      {
+        name: "TinyAgent",
+        models: [{ model: "tiny", provider: "TinyProvider", cost: 0.001, calls: 1 }],
+      },
     ],
   };
   const usd = renderBill(usage);
@@ -38,13 +51,22 @@ test("receipt excludes zero and displayed-zero rows in the active currency", () 
 
 test("receipt counts paid hidden rows and upstream omissions without attributing missing costs to providers", () => {
   const models = Array.from({ length: 13 }, (_, index) => ({
-    model: `model-${index}`, provider: `provider-${index}`, cost: 1, calls: 1,
+    model: `model-${index}`,
+    provider: `provider-${index}`,
+    cost: 1,
+    calls: 1,
   }));
   const markup = renderBill({
-    cost: 20, moreAgents: 2,
-    agents: [{ name: "Paid", cost: 16, moreModels: 3, models: [
-      ...models, { model: "free-model", provider: "free-provider", cost: 0, calls: 1 },
-    ] }],
+    cost: 20,
+    moreAgents: 2,
+    agents: [
+      {
+        name: "Paid",
+        cost: 16,
+        moreModels: 3,
+        models: [...models, { model: "free-model", provider: "free-provider", cost: 0, calls: 1 }],
+      },
+    ],
   });
   assert.equal(markup.match(/class="receipt-model-row/g)?.length, 12);
   assert.equal(markup.match(/class="receipt-provider-row/g)?.length, 12);
@@ -56,99 +78,305 @@ test("receipt counts paid hidden rows and upstream omissions without attributing
 });
 
 test("receipt emphasizes the title and keeps short money values unbroken", () => {
-  const markup = renderBill({ rate: 6.5, calls: 1, cost: .2 }, "CNY");
+  const markup = renderBill({ rate: 6.5, calls: 1, cost: 0.2 }, "CNY");
   assert.match(markup, /id="receipt-title-text"[^>]*text-\[76px\][^>]*>全部账单/);
   assert.match(markup, /receipt-period-row[^>]*text-\[18px\]/);
+  assert.match(markup, /currency-mark text-\[\.5em\][^>]*>¥/);
+  assert.match(renderBill({ cost: 12.34 }), /currency-mark text-\[\.5em\][^>]*>\$/);
   assert.match(markup, /whitespace-nowrap" data-fit-number="true">¥1\.30/);
+});
+
+test("token detail appends an input cache hit rate without counting output or duplicating the cache module", () => {
+  const renderTokens = (usage: unknown) =>
+    renderToStaticMarkup(
+      createElement(Receipt, {
+        options: {
+          ...DEFAULT_OPTIONS,
+          tokenFormat: "compact",
+          modules: DEFAULT_OPTIONS.modules.map((module) => ({
+            ...module,
+            enabled: ["tokens", "cache"].includes(module.id),
+          })),
+        },
+        summary: summarizeUsage(usage),
+        selection: { period: "all" },
+      }),
+    );
+  const markup = renderTokens({
+    input: 2_000_000,
+    cacheRead: 22_500_000,
+    cacheWrite: 500_000,
+    output: 5_000_000,
+  });
+  assert.match(
+    markup,
+    /data-fit-number="true">22\.5M<span[^>]*>（<svg[^>]*aria-label="缓存命中率"[^>]*>.*<\/svg>90%）/,
+  );
+  assert.equal(markup.match(/缓存命中率/g)?.length, 1);
+  assert.match(renderTokens({ cacheRead: 1 }).replace(/<[^>]+>/g, ""), /缓存读取1（100%）/);
+  assert.match(
+    renderTokens({ input: 2, cacheRead: 1 }).replace(/<[^>]+>/g, ""),
+    /缓存读取1（33\.33%）/,
+  );
+  assert.doesNotMatch(renderTokens({ input: 12, cacheRead: 0 }), /缓存读取|缓存命中率|NaN/);
+});
+
+test("only image-backed stamps are inverted on dark paper; model vectors inherit receipt ink", () => {
+  const summary = summarizeUsage({
+    agents: [
+      {
+        name: "Codex",
+        icon: "agent",
+        models: [{ model: "deepseek", provider: "Cloud", cost: 1, icon: "provider" }],
+      },
+    ],
+    icons: {
+      agent: { src: "data:image/png;base64,AA==" },
+      provider: { src: "data:image/svg+xml;base64,PHN2Zy8+" },
+    },
+  });
+  const renderPaper = (paper: string) =>
+    renderToStaticMarkup(
+      createElement(Receipt, {
+        options: {
+          ...DEFAULT_OPTIONS,
+          paper,
+          themeId: "custom",
+          modules: DEFAULT_OPTIONS.modules.map((module) => ({
+            ...module,
+            enabled: ["models", "providers"].includes(module.id),
+          })),
+        },
+        summary,
+        selection: { period: "all" },
+      }),
+    );
+  const dark = renderPaper("#191915");
+  assert.match(dark, /--receipt-stamp-image-filter:[^;]*invert\(1\)/);
+  assert.equal(dark.match(/<img[^>]*var\(--receipt-stamp-image-filter\)/g)?.length, 2);
+  assert.match(dark, /receipt-stamp[^>]*text-\(--receipt-ink\)[^>]*><svg[^>]*fill="currentColor"/);
+  assert.doesNotMatch(renderPaper("#fffdf7"), /invert\(1\)/);
+});
+
+test("module DIY controls affect titles, note copy, barcode height, footer copy and export markup", () => {
+  const modules = resolveModules([
+    {
+      id: "note",
+      enabled: true,
+      title: "Private note",
+      noteText: "Printed memo",
+      appearance: {
+        showTitle: false,
+        contentSize: 26,
+        contentWeight: 600,
+        alignment: "center",
+        layout: "stacked",
+        spacing: 18,
+      },
+    },
+    {
+      id: "barcode",
+      enabled: true,
+      title: "Transaction code",
+      barcodeHeight: 200,
+      appearance: { showTitle: true, titleSize: 36 },
+    },
+    {
+      id: "footer",
+      enabled: true,
+      title: "SHOP / RECEIPT",
+      footerSecondary: "Visit again",
+      configurationVersion: 1,
+      appearance: {
+        layout: "stacked",
+        alignment: "center",
+        titleSize: 34,
+        titleWeight: 700,
+        contentSize: 22,
+        contentWeight: 500,
+      },
+    },
+  ]).modules.filter(({ id }) => ["note", "barcode", "footer"].includes(id));
+  const markup = renderToStaticMarkup(
+    createElement(Receipt, {
+      options: { ...DEFAULT_OPTIONS, note: "Legacy global note", modules },
+      summary: summarizeUsage({ calls: 2, cost: 1, date: "2026-12-27", agents: [] }),
+      selection: { period: "all" },
+    }),
+  );
+  assert.match(markup, /module-note[^>]*padding-block:18px/);
+  assert.match(markup, /Printed memo/);
+  assert.doesNotMatch(markup, /Private note|Legacy global note/);
+  assert.match(markup, /id="barcode-svg"[^>]*style="height:200px"/);
+  assert.match(markup, /id="barcode-title"[^>]*font-size:36px[^>]*>Transaction code/);
+  assert.match(markup, /footer-primary[^>]*font-size:34px;font-weight:700[^>]*>SHOP \/ RECEIPT/);
+  assert.match(markup, /footer-secondary[^>]*font-size:22px;font-weight:500[^>]*>Visit again/);
+  assert.match(
+    markup,
+    /data-receipt-module="footer"[^>]*flex-direction:column[^>]*text-align:center/,
+  );
+});
+
+test("module title visibility and alignment override the inherited receipt layout", () => {
+  const modules = resolveModules([
+    {
+      id: "tokens",
+      enabled: true,
+      appearance: {
+        showTitle: false,
+        layout: "stacked",
+        alignment: "right",
+        titleSize: 38,
+        titleWeight: 700,
+        contentSize: 24,
+        contentWeight: 500,
+        spacing: 12,
+      },
+    },
+  ]).modules.filter(({ id }) => id === "tokens");
+  const markup = renderToStaticMarkup(
+    createElement(Receipt, {
+      options: { ...DEFAULT_OPTIONS, layout: "centered", modules },
+      summary: summarizeUsage({ input: 100, output: 25, calls: 1 }),
+      selection: { period: "all" },
+    }),
+  );
+  assert.doesNotMatch(markup, /receipt-section-heading-title/);
+  assert.match(markup, /receipt-line-list[^>]*row-gap:12px/);
+  assert.match(
+    markup,
+    /receipt-line grid[^>]*grid-template-columns:minmax\(0, 1fr\)[^>]*justify-items:end[^>]*text-align:right[^>]*font-size:24px[^>]*font-weight:500/,
+  );
 });
 
 test("optional insights preserve saved modules and render only reported usage", () => {
   const enabledIds = ["quality", "token-mix", "activity", "coverage"];
-  assert.deepEqual(DEFAULT_OPTIONS.modules.filter(({ id }) => enabledIds.includes(id)).map(({ enabled }) => enabled), [false, false, false, false]);
+  assert.deepEqual(
+    DEFAULT_OPTIONS.modules
+      .filter(({ id }) => enabledIds.includes(id))
+      .map(({ enabled }) => enabled),
+    [false, false, false, false],
+  );
   function renderInsights(usage: unknown) {
-    return renderToStaticMarkup(createElement(Receipt, {
-      options: {
-        ...DEFAULT_OPTIONS,
-        modules: DEFAULT_OPTIONS.modules.map((module) => ({ ...module, enabled: enabledIds.includes(module.id) })),
-      },
-      summary: summarizeUsage(usage), selection: { period: "all" },
-      extensionData: {}, extensionErrors: {},
-    }));
+    return renderToStaticMarkup(
+      createElement(Receipt, {
+        options: {
+          ...DEFAULT_OPTIONS,
+          modules: DEFAULT_OPTIONS.modules.map((module) => ({
+            ...module,
+            enabled: enabledIds.includes(module.id),
+          })),
+        },
+        summary: summarizeUsage(usage),
+        selection: { period: "all" },
+        extensionData: {},
+        extensionErrors: {},
+      }),
+    );
   }
   const markup = renderInsights({
-    from: "2026-12-23", date: "2026-12-26", calls: 10, errors: 2, unpriced: 1, moreAgents: 2,
-    input: 600, output: 300, cacheRead: 100, cacheWrite: 0, reasoning: 100,
+    from: "2026-12-23",
+    date: "2026-12-26",
+    calls: 10,
+    errors: 2,
+    unpriced: 1,
+    moreAgents: 2,
+    input: 600,
+    output: 300,
+    cacheRead: 100,
+    cacheWrite: 0,
+    reasoning: 100,
     agents: [{ name: "Local", models: [{ model: "model-one", provider: "Provider" }] }],
     days: [
-      { date: "2026-12-22", calls: 200 }, { date: "2026-12-23", calls: 0 },
-      { date: "2026-12-24", calls: 5 }, { date: "2026-12-24", calls: 2 }, { date: "2026-12-25", calls: 3 },
-      { date: "2026-12-27", calls: 200 }, { date: "bad-date", calls: 300 },
+      { date: "2026-12-22", calls: 200 },
+      { date: "2026-12-23", calls: 0 },
+      { date: "2026-12-24", calls: 5 },
+      { date: "2026-12-24", calls: 2 },
+      { date: "2026-12-25", calls: 3 },
+      { date: "2026-12-27", calls: 200 },
+      { date: "bad-date", calls: 300 },
     ],
   });
-  for (const id of enabledIds) assert.match(markup, new RegExp(`class="receipt-section module-${id}`));
+  for (const id of enabledIds)
+    assert.match(markup, new RegExp(`class="receipt-section module-${id}`));
   const content = markup.replace(/<[^>]+>/g, "");
   assert.match(content, /成功率80%错误率20%/);
   assert.match(content, /输入占比60%输出占比30%缓存读取占比10%/);
   assert.doesNotMatch(content, /缓存写入占比/);
   assert.match(content, /活跃天数2活跃日均调用5单日峰值调用2026-12-247/);
-  assert.match(content, /可见应用1可见模型接口未展开全部模型明细1可识别供应商1未展开应用2未计价调用1/);
+  assert.match(
+    content,
+    /可见应用1可见模型接口未展开全部模型明细1可识别供应商1未展开应用2未计价调用1/,
+  );
   assert.doesNotMatch(renderInsights({}), /module-(quality|token-mix|activity|coverage)/);
-  assert.match(renderInsights({ calls: 1, errors: 2 }).replace(/<[^>]+>/g, ""), /成功率0%错误率100%/);
+  assert.match(
+    renderInsights({ calls: 1, errors: 2 }).replace(/<[^>]+>/g, ""),
+    /成功率0%错误率100%/,
+  );
 });
 
 test("receipt groups app and model rows, shows provider stamps, seconds and omits zero details", () => {
-  const summary = summarizeUsage({
-    from: "2026-12-25",
-    date: "2026-12-25",
-    today: "2026-12-25",
-    capturedAt: new Date("2026-12-25T12:34:56Z").getTime(),
-    zone: "UTC",
-    calls: 2,
-    errors: 1,
-    cost: 0.42,
-    input: 1200,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    agents: [{
-      id: "claude-code",
-      name: "claude code",
-      icon: "agent-icon",
+  const summary = summarizeUsage(
+    {
+      from: "2026-12-25",
+      date: "2026-12-25",
+      today: "2026-12-25",
+      capturedAt: new Date("2026-12-25T12:34:56Z").getTime(),
+      zone: "UTC",
       calls: 2,
+      errors: 1,
       cost: 0.42,
       input: 1200,
       output: 0,
-      models: [{
-        model: "proxy/deepseek-v3",
-        provider: "provider-a",
-        providerName: "DeepSeek",
-        icon: "provider-icon",
-        calls: 2,
-        cost: 0.42,
-        input: 1200,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-      }],
-    }],
-    icons: {
-      "agent-icon": { src: "data:image/png;base64,AA==" },
-      "provider-icon": { src: "data:image/svg+xml;base64,PHN2Zy8+" },
+      cacheRead: 0,
+      cacheWrite: 0,
+      agents: [
+        {
+          id: "claude-code",
+          name: "claude code",
+          icon: "agent-icon",
+          calls: 2,
+          cost: 0.42,
+          input: 1200,
+          output: 0,
+          models: [
+            {
+              model: "proxy/deepseek-v3",
+              provider: "provider-a",
+              providerName: "DeepSeek",
+              icon: "provider-icon",
+              calls: 2,
+              cost: 0.42,
+              input: 1200,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+            },
+          ],
+        },
+      ],
+      icons: {
+        "agent-icon": { src: "data:image/png;base64,AA==" },
+        "provider-icon": { src: "data:image/svg+xml;base64,PHN2Zy8+" },
+      },
     },
-  }, new Date("2026-12-25T12:34:56Z").getTime());
-  const markup = renderToStaticMarkup(createElement(Receipt, {
-    options: {
-      ...DEFAULT_OPTIONS,
-      modules: DEFAULT_OPTIONS.modules.map((module) => ({
-        ...module,
-        enabled: ["models", "providers", "tokens", "calls"].includes(module.id),
-      })),
-    },
-    summary,
-    selection: { period: "all" },
-    extensionData: {},
-    extensionErrors: {},
-  }));
+    new Date("2026-12-25T12:34:56Z").getTime(),
+  );
+  const markup = renderToStaticMarkup(
+    createElement(Receipt, {
+      options: {
+        ...DEFAULT_OPTIONS,
+        modules: DEFAULT_OPTIONS.modules.map((module) => ({
+          ...module,
+          enabled: ["models", "providers", "tokens", "calls"].includes(module.id),
+        })),
+      },
+      summary,
+      selection: { period: "all" },
+      extensionData: {},
+      extensionErrors: {},
+    }),
+  );
 
   assert.match(markup, /class="receipt-section module-models/);
   assert.match(markup, /class="receipt-application/);

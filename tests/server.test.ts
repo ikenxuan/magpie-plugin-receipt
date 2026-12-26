@@ -8,11 +8,19 @@ import type { MetadataPayload, MetadataType, ReceiptServerOptions } from "../src
 import { startReceiptServer as startSourceReceiptServer } from "../src/server.ts";
 
 const artifactDirectory = fileURLToPath(new URL("../dist/", import.meta.url));
-const builtServer = await import(pathToFileURL(path.join(artifactDirectory, "server.mjs")).href) as typeof import("../src/server.ts");
-const builtPlugin = await import(pathToFileURL(path.join(artifactDirectory, "index.mjs")).href) as typeof import("../src/index.ts");
+const builtServer = (await import(
+  pathToFileURL(path.join(artifactDirectory, "server.mjs")).href
+)) as typeof import("../src/server.ts");
+const builtPlugin = (await import(
+  pathToFileURL(path.join(artifactDirectory, "index.mjs")).href
+)) as typeof import("../src/index.ts");
 
-const bridge = "wails://localhost/_magpie/plugin/0123456789abcdef0123456789abcdef/_magpie/bridge.js";
-const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
+const bridge =
+  "wails://localhost/_magpie/plugin/0123456789abcdef0123456789abcdef/_magpie/bridge.js";
+const png = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 async function service(
   t: TestContext,
@@ -45,7 +53,11 @@ async function service(
 
 test("page service serves bundled assets and accepts the Magpie web bridge", async (t) => {
   const { base } = await service(t, {}, builtServer.startReceiptServer);
-  assert.equal(typeof builtPlugin.PageService, "function", "built Magpie package must expose PageService");
+  assert.equal(
+    typeof builtPlugin.PageService,
+    "function",
+    "built Magpie package must expose PageService",
+  );
 
   const startupHTML = await readFile(new URL("../dist/page/index.html", import.meta.url), "utf8");
   assert.match(startupHTML, /src="_magpie\/bridge\.js"/);
@@ -55,7 +67,8 @@ test("page service serves bundled assets and accepts the Magpie web bridge", asy
   assert.match(bootstrap.headers.get("content-type") || "", /javascript/);
   assert.match(await bootstrap.text(), /startup-message/);
 
-  const webBridge = "https://magpie.example/_magpie/plugin/0123456789abcdef0123456789abcdef/_magpie/bridge.js";
+  const webBridge =
+    "https://magpie.example/_magpie/plugin/0123456789abcdef0123456789abcdef/_magpie/bridge.js";
   const web = await fetch(`${base}/?bridge=${encodeURIComponent(webBridge)}`);
   assert.equal(web.status, 200);
   const html = await web.text();
@@ -65,26 +78,42 @@ test("page service serves bundled assets and accepts the Magpie web bridge", asy
     .filter((resource) => resource !== webBridge);
   const stylesheet = resources.find((resource) => resource.endsWith(".css"));
   assert.ok(stylesheet, "missing compiled stylesheet");
-  assert.ok(resources.some((resource) => resource.endsWith(".js")), "missing compiled page script");
+  assert.ok(
+    resources.some((resource) => resource.endsWith(".js")),
+    "missing compiled page script",
+  );
   for (const resource of new Set(resources)) {
     const url = new URL(resource, web.url);
     assert.equal(url.origin, base);
     const response = await fetch(url, { redirect: "error" });
     assert.equal(response.status, 200, `missing page asset ${resource}`);
-    assert.match(response.headers.get("content-type") || "", resource.endsWith(".css") ? /text\/css/ : /javascript/);
+    assert.match(
+      response.headers.get("content-type") || "",
+      resource.endsWith(".css") ? /text\/css/ : /javascript/,
+    );
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.ok((await response.text()).length > 0, `empty page asset ${resource}`);
   }
 
   assert.equal((await fetch(base)).status, 400);
   assert.equal((await fetch(`${base}/api/events`)).status, 403);
-  assert.equal((await fetch(new URL(stylesheet, web.url), { headers: { Origin: "https://unrelated.example" } })).status, 403);
+  assert.equal(
+    (
+      await fetch(new URL(stylesheet, web.url), {
+        headers: { Origin: "https://unrelated.example" },
+      })
+    ).status,
+    403,
+  );
 });
 
 test("metadata API validates sessions, caches catalogs and refreshes on demand", async (t: TestContext) => {
   const calls: MetadataType[] = [];
   const payloads: Record<MetadataType, MetadataPayload> = {
-    vendors: { success: true, data: [{ name: "DeepSeek", description: "", icon: "DeepSeek.Color", status: 1 }] },
+    vendors: {
+      success: true,
+      data: [{ name: "DeepSeek", description: "", icon: "DeepSeek.Color", status: 1 }],
+    },
     models: { success: true, data: [{ model_name: "deepseek-flash", vendor_name: "DeepSeek" }] },
     prices: { success: true, data: { billing_expr: { "deepseek-flash": "p * 0.3 + c * 1.2" } } },
   };
@@ -112,7 +141,13 @@ test("metadata API reports upstream failures and preserves the previous successf
   let failNextRequest = false;
   const metadataFetcher = async (type: MetadataType): Promise<MetadataPayload> => {
     if (failNextRequest) throw Object.assign(new Error("模拟离线"), { status: 502 });
-    return { success: true, data: type === "prices" ? { billing_expr: { model: "p * 0.1" } } : [{ model_name: "model", name: "vendor" }] };
+    return {
+      success: true,
+      data:
+        type === "prices"
+          ? { billing_expr: { model: "p * 0.1" } }
+          : [{ model_name: "model", name: "vendor" }],
+    };
   };
   const { base, headers } = await service(t, { metadataFetcher });
   const cachedResponse = await fetch(`${base}/api/metadata/prices`, { headers });
@@ -127,7 +162,9 @@ test("metadata API reports upstream failures and preserves the previous successf
 });
 
 test("metadata API rejects invalid upstream JSON shape", async (t: TestContext) => {
-  const { base, headers } = await service(t, { metadataFetcher: async () => ({ success: true, data: [] }) });
+  const { base, headers } = await service(t, {
+    metadataFetcher: async () => ({ success: true, data: [] }),
+  });
   const response = await fetch(`${base}/api/metadata/prices`, { headers });
   assert.equal(response.status, 502);
   assert.match((await response.json()).error, /billing_expr/);
@@ -135,29 +172,50 @@ test("metadata API rejects invalid upstream JSON shape", async (t: TestContext) 
 
 test("font uploads work while removed background APIs preserve existing files", async (t: TestContext) => {
   const { base, directory, headers } = await service(t);
-  const font = await readFile(new URL("../web/fonts/ibmplexmono/IBMPlexMono-Regular.ttf", import.meta.url));
+  const font = await readFile(
+    new URL("../web/fonts/ibmplexmono/IBMPlexMono-Regular.ttf", import.meta.url),
+  );
   const existingBackgroundDirectory = path.join(directory, "magpie-plugin-receipt", "backgrounds");
   await mkdir(existingBackgroundDirectory, { recursive: true });
   const existingBackgroundName = `${"a".repeat(64)}.png`;
   const existingBackgroundPath = path.join(existingBackgroundDirectory, existingBackgroundName);
   await writeFile(existingBackgroundPath, png);
 
-  const uploaded = await fetch(`${base}/api/fonts?name=custom.ttf`, { method: "POST", headers, body: Buffer.from(font) });
+  const uploaded = await fetch(`${base}/api/fonts?name=custom.ttf`, {
+    method: "POST",
+    headers,
+    body: Buffer.from(font),
+  });
   assert.equal(uploaded.status, 200);
   const asset = await uploaded.json();
   assert.match(asset.id, /^[a-f0-9]{64}\.ttf$/);
   const stored = await fetch(`${base}/assets/fonts/${asset.id}`);
   assert.deepEqual(Buffer.from(await stored.arrayBuffer()), font);
-  assert.deepEqual(await readFile(path.join(directory, "magpie-plugin-receipt", "fonts", asset.id)), font);
+  assert.deepEqual(
+    await readFile(path.join(directory, "magpie-plugin-receipt", "fonts", asset.id)),
+    font,
+  );
 
-  const removedUpload = await fetch(`${base}/api/backgrounds?name=paper.png`, { method: "POST", headers, body: png });
+  const removedUpload = await fetch(`${base}/api/backgrounds?name=paper.png`, {
+    method: "POST",
+    headers,
+    body: png,
+  });
   assert.equal(removedUpload.status, 404);
   const removedAsset = await fetch(`${base}/assets/backgrounds/${existingBackgroundName}`);
   assert.equal(removedAsset.status, 404);
-  assert.deepEqual(await readFile(existingBackgroundPath), png, "legacy background data should remain untouched");
+  assert.deepEqual(
+    await readFile(existingBackgroundPath),
+    png,
+    "legacy background data should remain untouched",
+  );
   assert.deepEqual(await readdir(existingBackgroundDirectory), [existingBackgroundName]);
 
-  const invalid = await fetch(`${base}/api/fonts?name=invalid.ttf`, { method: "POST", headers, body: "invalid-font" });
+  const invalid = await fetch(`${base}/api/fonts?name=invalid.ttf`, {
+    method: "POST",
+    headers,
+    body: "invalid-font",
+  });
   assert.equal(invalid.status, 400);
 });
 
@@ -167,42 +225,64 @@ test("image exports retain PNG JPEG WebP and SVG signature checks", async (t: Te
     ["png", png],
     ["jpeg", new Uint8Array([0xff, 0xd8, 0xff, 0xd9])],
     ["webp", new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])],
-    ["svg", new TextEncoder().encode("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>")],
+    ["svg", new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')],
   ];
   for (const [format, bytes] of formats) {
-    const response = await fetch(`${base}/api/exports?format=${format}&name=signature`, { method: "POST", headers, body: Buffer.from(bytes) });
+    const response = await fetch(`${base}/api/exports?format=${format}&name=signature`, {
+      method: "POST",
+      headers,
+      body: Buffer.from(bytes),
+    });
     assert.equal(response.status, 200, `${format} export should pass its signature check`);
     const result = await response.json();
     assert.deepEqual(await readFile(result.path), Buffer.from(bytes));
   }
-  const invalid = await fetch(`${base}/api/exports?format=webp&name=invalid`, { method: "POST", headers, body: png });
+  const invalid = await fetch(`${base}/api/exports?format=webp&name=invalid`, {
+    method: "POST",
+    headers,
+    body: png,
+  });
   assert.equal(invalid.status, 400, "image bytes must match the selected export format");
 });
 
 test("concurrent PNG exports create complete, distinct files", async (t: TestContext) => {
   const { base, downloads, headers } = await service(t);
-  const responses = await Promise.all([1, 2, 3].map(() => fetch(`${base}/api/exports?format=png&name=receipt`, { method: "POST", headers, body: new Uint8Array(png) })));
+  const responses = await Promise.all(
+    [1, 2, 3].map(() =>
+      fetch(`${base}/api/exports?format=png&name=receipt`, {
+        method: "POST",
+        headers,
+        body: new Uint8Array(png),
+      }),
+    ),
+  );
   for (const response of responses) assert.equal(response.status, 200);
   const files = await readdir(downloads);
   assert.deepEqual(files.sort(), ["receipt-2.png", "receipt-3.png", "receipt.png"]);
   for (const file of files) assert.deepEqual(await readFile(path.join(downloads, file)), png);
 });
 
-test("usage event stream observes gateway log appends and ignores plugin asset changes", { timeout: 5000 }, async (t: TestContext) => {
-  const { base, directory, session } = await service(t);
-  const controller = new AbortController();
-  t.after(() => controller.abort());
-  const response = await fetch(`${base}/api/events?session=${session}`, { signal: controller.signal });
-  assert.equal(response.status, 200);
-  assert.ok(response.body);
-  const reader = response.body.getReader();
-  const ready = await reader.read();
-  assert.ok(ready.value);
-  assert.match(Buffer.from(ready.value).toString(), /event: ready/);
-  await writeFile(path.join(directory, "unrelated.json"), "{}");
-  await appendFile(path.join(directory, "usage.jsonl"), '{"calls":1}\n');
-  const event = await reader.read();
-  assert.ok(event.value);
-  assert.match(Buffer.from(event.value).toString(), /event: usage/);
-  controller.abort();
-});
+test(
+  "usage event stream observes gateway log appends and ignores plugin asset changes",
+  { timeout: 5000 },
+  async (t: TestContext) => {
+    const { base, directory, session } = await service(t);
+    const controller = new AbortController();
+    t.after(() => controller.abort());
+    const response = await fetch(`${base}/api/events?session=${session}`, {
+      signal: controller.signal,
+    });
+    assert.equal(response.status, 200);
+    assert.ok(response.body);
+    const reader = response.body.getReader();
+    const ready = await reader.read();
+    assert.ok(ready.value);
+    assert.match(Buffer.from(ready.value).toString(), /event: ready/);
+    await writeFile(path.join(directory, "unrelated.json"), "{}");
+    await appendFile(path.join(directory, "usage.jsonl"), '{"calls":1}\n');
+    const event = await reader.read();
+    assert.ok(event.value);
+    assert.match(Buffer.from(event.value).toString(), /event: usage/);
+    controller.abort();
+  },
+);

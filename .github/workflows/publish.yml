@@ -35,7 +35,7 @@ jobs:
         with:
           install-dependencies: true
 
-      - name: ✅ 检查类型、构建双端产物并运行隔离测试
+      - name: ✅ 校验 Oxc、类型与双端产物并运行隔离测试
         env:
           RECEIPT_BROWSER: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: pnpm verify

@@ -7,7 +7,7 @@ export function positive(value: unknown): number {
 
 export function asRecord(value: unknown): UnknownRecord {
   return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as UnknownRecord
+    ? (value as UnknownRecord)
     : {};
 }
 
@@ -17,6 +17,8 @@ export function text(value: unknown): string {
 
 export function records<T extends object = UnknownRecord>(value: unknown): T[] {
   return Array.isArray(value)
-    ? value.filter((item): item is T => item !== null && typeof item === "object" && !Array.isArray(item))
+    ? value.filter(
+        (item): item is T => item !== null && typeof item === "object" && !Array.isArray(item),
+      )
     : [];
 }

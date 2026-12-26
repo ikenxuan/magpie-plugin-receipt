@@ -29,10 +29,18 @@ function checkSignature(bytes: Buffer, extension: string): void {
   }
 }
 
-async function writeUnique(directory: string, name: string, extension: ImageExtension, bytes: Buffer): Promise<string> {
+async function writeUnique(
+  directory: string,
+  name: string,
+  extension: ImageExtension,
+  bytes: Buffer,
+): Promise<string> {
   await mkdir(directory, { recursive: true });
   for (let suffix = 0; ; suffix += 1) {
-    const destination = path.join(directory, `${name}${suffix ? `-${suffix + 1}` : ""}.${extension}`);
+    const destination = path.join(
+      directory,
+      `${name}${suffix ? `-${suffix + 1}` : ""}.${extension}`,
+    );
     try {
       await writeFile(destination, bytes, { flag: "wx" });
       return destination;
@@ -43,7 +51,12 @@ async function writeUnique(directory: string, name: string, extension: ImageExte
   }
 }
 
-export async function storeFont(request: IncomingMessage, response: ServerResponse, url: URL, dataDirectory: string): Promise<void> {
+export async function storeFont(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  dataDirectory: string,
+): Promise<void> {
   const name = String(url.searchParams.get("name") || "").slice(0, 160);
   const extension = path.extname(name).slice(1).toLowerCase() as FontExtension;
   if (!FONT_EXTENSIONS.includes(extension)) throw fail("不支持此文件格式。");
@@ -56,12 +69,19 @@ export async function storeFont(request: IncomingMessage, response: ServerRespon
   sendJson(response, { id, name, type: CONTENT_TYPES[`.${extension}`], size: bytes.length });
 }
 
-export async function saveExport(request: IncomingMessage, response: ServerResponse, url: URL, downloads: string): Promise<void> {
+export async function saveExport(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  downloads: string,
+): Promise<void> {
   const format = url.searchParams.get("format") as ImageExtension | null;
   if (!format || !EXPORT_FORMATS.includes(format)) throw fail("不支持此导出格式。");
   const bytes = await readBody(request, EXPORT_LIMIT);
   checkSignature(bytes, format);
-  const name = String(url.searchParams.get("name") || "magpie-receipt").replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 100);
+  const name = String(url.searchParams.get("name") || "magpie-receipt")
+    .replace(/[^a-zA-Z0-9_-]/g, "-")
+    .slice(0, 100);
   const destination = await writeUnique(downloads, name, format, bytes);
   sendJson(response, { path: destination });
 }

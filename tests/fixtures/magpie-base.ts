@@ -1,4 +1,5 @@
-export const magpieBaseSource = "https://github.com/yetone/magpie/blob/main/internal/gui/pagebridge.js";
+export const magpieBaseSource =
+  "https://github.com/yetone/magpie/blob/main/internal/gui/pagebridge.js";
 
 export const magpieBaseStyles = `
 :where(html) { background: var(--magpie-bg, Canvas); color: var(--magpie-fg, CanvasText); font: 13px/1.45 var(--magpie-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif); -webkit-font-smoothing: antialiased; }

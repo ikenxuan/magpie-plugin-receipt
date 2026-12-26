@@ -1,7 +1,13 @@
 import type { DaySummary, ReceiptOptions } from "../domain/core.ts";
 
 export type UsageRange = { from: string; date: string; tz: string };
-export type UsageData = { today?: string; zone?: string; date?: string; from?: string; [key: string]: unknown };
+export type UsageData = {
+  today?: string;
+  zone?: string;
+  date?: string;
+  from?: string;
+  [key: string]: unknown;
+};
 type Bridge = {
   ready: Promise<unknown>;
   visible?: boolean;
@@ -22,16 +28,25 @@ export const endpoints = {
   models: "https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/models.json",
   prices: "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json",
 };
-export const message = (error: unknown) => error instanceof Error ? error.message : String(error);
-export const asDataURL = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result));
-  reader.onerror = () => reject(new Error("无法读取资源"));
-  reader.readAsDataURL(blob);
-});
+export const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const asDataURL = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error("资源未成功转换为数据 URL"));
+    };
+    reader.onerror = () => reject(new Error("无法读取资源"));
+    reader.readAsDataURL(blob);
+  });
 
 export function dateInZone(zone: string): string {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
 export function sampleUsage(range: UsageRange): UsageData {
@@ -41,23 +56,41 @@ export function sampleUsage(range: UsageRange): UsageData {
   const days: DaySummary[] = [];
   for (let timestamp = Date.parse(from); timestamp <= Date.parse(date); timestamp += 86_400_000) {
     const day = timestamp / 86_400_000;
-    const calls = 8 + Math.floor(Math.abs(Math.sin(day * .17)) * 52);
-    days.push({ date: new Date(timestamp).toISOString().slice(0, 10), calls, tokens: calls * 3080,
-      cost: calls * (.007 + Math.abs(Math.sin(day * .07)) * .021) });
+    const calls = 8 + Math.floor(Math.abs(Math.sin(day * 0.17)) * 52);
+    days.push({
+      date: new Date(timestamp).toISOString().slice(0, 10),
+      calls,
+      tokens: calls * 3080,
+      cost: calls * (0.007 + Math.abs(Math.sin(day * 0.07)) * 0.021),
+    });
   }
   const calls = days.reduce((total, point) => total + point.calls, 0);
   const cost = days.reduce((total, point) => total + point.cost, 0);
-  const usage = (count: number) => ({ calls: count, cost: calls ? cost * count / calls : 0,
-    input: count * 1800, output: count * 620, cacheRead: count * 470, cacheWrite: count * 190 });
-  const first = Math.round(calls * .58);
-  const second = Math.round(calls * .29);
+  const usage = (count: number) => ({
+    calls: count,
+    cost: calls ? (cost * count) / calls : 0,
+    input: count * 1800,
+    output: count * 620,
+    cacheRead: count * 470,
+    cacheWrite: count * 190,
+  });
+  const first = Math.round(calls * 0.58);
+  const second = Math.round(calls * 0.29);
   const models = [
     { model: "deepseek-v4.1-flash", ...usage(first) },
     { model: "vendor/deepseek-v4.1-flash-free", ...usage(second) },
     { model: "claude-sonnet-4-5", ...usage(calls - first - second) },
   ];
-  return { today, date, from, zone: range.tz, days, ...usage(calls), errors: Math.floor(calls * .018),
-    agents: [{ name: "Web 示例", ...usage(calls), models }] };
+  return {
+    today,
+    date,
+    from,
+    zone: range.tz,
+    days,
+    ...usage(calls),
+    errors: Math.floor(calls * 0.018),
+    agents: [{ name: "Web 示例", ...usage(calls), models }],
+  };
 }
 
 const webBridge: Bridge = {
@@ -67,7 +100,8 @@ const webBridge: Bridge = {
     set: async (options) => localStorage.setItem("receipt-options", JSON.stringify(options)),
   },
   read: async (_capability, range) => sampleUsage(range),
-  onVisibility: (listener) => document.addEventListener("visibilitychange", () => listener(!document.hidden)),
+  onVisibility: (listener) =>
+    document.addEventListener("visibilitychange", () => listener(!document.hidden)),
 };
 
 export async function connect(): Promise<Bridge> {
@@ -80,7 +114,9 @@ export async function connect(): Promise<Bridge> {
       const rule = bridgeBase.sheet.cssRules[index];
       const declaration = rule instanceof CSSStyleRule ? rule.style : undefined;
       const selector = declaration ? (rule as CSSStyleRule).selectorText : "";
-      const transparentHostSurface = /data-magpie-(?:wall|panel)/.test(selector) && declaration?.getPropertyValue("background-color") === "transparent";
+      const transparentHostSurface =
+        /data-magpie-(?:wall|panel)/.test(selector) &&
+        declaration?.getPropertyValue("background-color") === "transparent";
       if (!transparentHostSurface) bridgeBase.sheet.deleteRule(index);
     }
   }
@@ -99,7 +135,10 @@ export function watchUsage(refresh: () => void) {
 async function request(path: string, body?: Blob) {
   if (standalone) throw new Error("独立页面不能调用插件服务。");
   const response = await fetch(new URL(path, base), {
-    method: body ? "POST" : "GET", body, headers: { "X-Receipt-Session": session! }, cache: "no-store",
+    method: body ? "POST" : "GET",
+    body,
+    headers: { "X-Receipt-Session": session! },
+    cache: "no-store",
   });
   if (!response.ok) {
     const info = await response.json().catch(() => ({}));
@@ -110,7 +149,12 @@ async function request(path: string, body?: Blob) {
 
 export async function getMetadata(type: keyof typeof endpoints, force: boolean): Promise<unknown> {
   if (!standalone) return request(`api/metadata/${type}${force ? "?refresh=1" : ""}`);
-  const response = await fetch(endpoints[type], { signal: AbortSignal.timeout(10_000), cache: force ? "reload" : "default", credentials: "omit", referrerPolicy: "no-referrer" });
+  const response = await fetch(endpoints[type], {
+    signal: AbortSignal.timeout(10_000),
+    cache: force ? "reload" : "default",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const payload = await response.json();
   if (payload?.success === false) throw new Error("接口未返回有效数据");
@@ -128,7 +172,8 @@ export async function storeAsset(folder: Folder, file: File): Promise<string> {
   if (!allowedExtensions.includes(extension)) throw new Error("不支持此文件格式");
   const limit = 16;
   if (!file.size || file.size > limit * 1024 * 1024) throw new Error(`文件为空或超过 ${limit} MiB`);
-  if (!standalone) return (await request(`api/${folder}?name=${encodeURIComponent(file.name)}`, file)).id;
+  if (!standalone)
+    return (await request(`api/${folder}?name=${encodeURIComponent(file.name)}`, file)).id;
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
   const id = `${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}.${extension}`;
   const cache = await caches.open("receipt-assets");
@@ -138,7 +183,9 @@ export async function storeAsset(folder: Folder, file: File): Promise<string> {
 
 export async function readAsset(_folder: Folder, id: string): Promise<Blob> {
   const url = assetUrl(id);
-  const response = standalone ? await (await caches.open("receipt-assets")).match(url) : await fetch(url);
+  const response = standalone
+    ? await (await caches.open("receipt-assets")).match(url)
+    : await fetch(url);
   if (!response?.ok) throw new Error("无法读取已保存的资源，请重新上传");
   return response.blob();
 }
@@ -153,9 +200,10 @@ export async function saveImage(blob: Blob, name: string, format: string): Promi
     return link.download;
   }
   const bridge = await connect();
-  const saved = format === "png" && blob.size <= 16 * 1024 * 1024 && bridge.image?.save
-    ? await bridge.image.save(blob, name)
-    : await request(`api/exports?format=${format}&name=${encodeURIComponent(name)}`, blob);
+  const saved =
+    format === "png" && blob.size <= 16 * 1024 * 1024 && bridge.image?.save
+      ? await bridge.image.save(blob, name)
+      : await request(`api/exports?format=${format}&name=${encodeURIComponent(name)}`, blob);
   return saved?.path || "";
 }
 

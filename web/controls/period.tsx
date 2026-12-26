@@ -42,9 +42,9 @@ function formatDate(value: CalendarDate): string {
 export type PeriodControlsProps = {
   selection: UsageSelection;
   today: string;
-  onPeriod(period: QuickPeriod): void;
-  onDate(value: string): void;
-  onRange(from: string, to: string): void;
+  onPeriod: (period: QuickPeriod) => void;
+  onDate: (value: string) => void;
+  onRange: (from: string, to: string) => void;
 };
 
 export default function PeriodControls({
@@ -64,7 +64,9 @@ export default function PeriodControls({
         }
       : null;
   const [draftRange, setDraftRange] = useState(selectedRange);
-  const [customMode, setCustomMode] = useState<"date" | "range">(selection.period === "range" ? "range" : "date");
+  const [customMode, setCustomMode] = useState<"date" | "range">(
+    selection.period === "range" ? "range" : "date",
+  );
 
   useEffect(() => {
     setDraftRange(selectedRange);
@@ -85,11 +87,13 @@ export default function PeriodControls({
         aria-label="快捷统计区间"
         disallowEmptySelection
         fullWidth
-        selectedKeys={new Set(
-          selection.period !== "range" && (selection.period !== "day" || selection.date === today)
-            ? [selection.period]
-            : [],
-        )}
+        selectedKeys={
+          new Set(
+            selection.period !== "range" && (selection.period !== "day" || selection.date === today)
+              ? [selection.period]
+              : [],
+          )
+        }
         selectionMode="single"
         size="sm"
         onSelectionChange={(keys) => {
@@ -117,18 +121,30 @@ export default function PeriodControls({
         <Disclosure.Content>
           <Disclosure.Body>
             <div className="grid min-w-0 gap-3">
-              <ToggleButtonGroup aria-label="自定义统计方式" disallowEmptySelection fullWidth selectedKeys={new Set([customMode])} selectionMode="single" size="sm"
+              <ToggleButtonGroup
+                aria-label="自定义统计方式"
+                disallowEmptySelection
+                fullWidth
+                selectedKeys={new Set([customMode])}
+                selectionMode="single"
+                size="sm"
                 onSelectionChange={(keys) => {
                   const [mode] = [...keys];
                   if (mode === "date" || mode === "range") {
                     setCustomMode(mode);
                     setDraftRange(mode === "range" ? selectedRange : null);
                   }
-                }}>
-                <ToggleButton data-period-mode="date" id="date">指定日期</ToggleButton>
-                <ToggleButton data-period-mode="range" id="range">日期区间</ToggleButton>
+                }}
+              >
+                <ToggleButton data-period-mode="date" id="date">
+                  指定日期
+                </ToggleButton>
+                <ToggleButton data-period-mode="range" id="range">
+                  日期区间
+                </ToggleButton>
               </ToggleButtonGroup>
-              {customMode === "date" ? <DatePicker
+              {customMode === "date" ? (
+                <DatePicker
                   maxValue={maxDate}
                   value={selectedDate}
                   onChange={(date) => {
@@ -141,7 +157,9 @@ export default function PeriodControls({
                       {(segment) => <DateField.Segment segment={segment} />}
                     </DateField.Input>
                     <DateField.Suffix>
-                      <DatePicker.Trigger aria-label={`统计日期，当前为 ${formatDate(selectedDate)}`}>
+                      <DatePicker.Trigger
+                        aria-label={`统计日期，当前为 ${formatDate(selectedDate)}`}
+                      >
                         <DatePicker.TriggerIndicator />
                       </DatePicker.Trigger>
                     </DateField.Suffix>
@@ -160,7 +178,9 @@ export default function PeriodControls({
                         <Calendar.GridHeader>
                           {(day) => <Calendar.HeaderCell>{day}</Calendar.HeaderCell>}
                         </Calendar.GridHeader>
-                        <Calendar.GridBody>{(date) => <Calendar.Cell date={date} />}</Calendar.GridBody>
+                        <Calendar.GridBody>
+                          {(date) => <Calendar.Cell date={date} />}
+                        </Calendar.GridBody>
                       </Calendar.Grid>
                       <Calendar.YearPickerGrid>
                         <Calendar.YearPickerGridBody>
@@ -169,7 +189,9 @@ export default function PeriodControls({
                       </Calendar.YearPickerGrid>
                     </Calendar>
                   </DatePicker.Popover>
-                </DatePicker> : <DateRangePicker
+                </DatePicker>
+              ) : (
+                <DateRangePicker
                   aria-label="指定统计日期区间"
                   maxValue={maxDate}
                   value={draftRange}
@@ -204,7 +226,9 @@ export default function PeriodControls({
                         <RangeCalendar.GridHeader>
                           {(day) => <RangeCalendar.HeaderCell>{day}</RangeCalendar.HeaderCell>}
                         </RangeCalendar.GridHeader>
-                        <RangeCalendar.GridBody>{(date) => <RangeCalendar.Cell date={date} />}</RangeCalendar.GridBody>
+                        <RangeCalendar.GridBody>
+                          {(date) => <RangeCalendar.Cell date={date} />}
+                        </RangeCalendar.GridBody>
                       </RangeCalendar.Grid>
                       <RangeCalendar.YearPickerGrid>
                         <RangeCalendar.YearPickerGridBody>
@@ -213,7 +237,8 @@ export default function PeriodControls({
                       </RangeCalendar.YearPickerGrid>
                     </RangeCalendar>
                   </DateRangePicker.Popover>
-                </DateRangePicker>}
+                </DateRangePicker>
+              )}
             </div>
           </Disclosure.Body>
         </Disclosure.Content>

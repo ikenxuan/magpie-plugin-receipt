@@ -24,14 +24,19 @@
     "dev": "vite --host 127.0.0.1",
     "preview": "vite preview --host 127.0.0.1",
     "build": "tsx scripts/build.ts",
+    "lint": "oxlint --deny-warnings --report-unused-disable-directives .",
+    "lint:fix": "pnpm lint --fix",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
     "typecheck": "tsc --noEmit",
+    "test:lint": "tsx scripts/check-lint.ts",
     "test:unit": "tsx --test tests/*.test.ts",
     "test": "pnpm build && pnpm test:unit",
     "test:ui:only": "tsx --test tests/*.browser.ts",
     "test:ui": "pnpm build && pnpm test:ui:only",
     "check:only": "tsx scripts/check.ts",
     "check": "pnpm typecheck && pnpm build && pnpm check:only",
-    "verify": "pnpm typecheck && pnpm build && pnpm test:unit && pnpm test:ui:only && pnpm check:only"
+    "verify": "pnpm lint && pnpm format:check && pnpm test:lint && pnpm typecheck && pnpm build && pnpm test:unit && pnpm test:ui:only && pnpm check:only"
   },
   "engines": {
     "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
@@ -73,6 +78,9 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "gsap": "^3.15.1",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
     "playwright-core": "^1.66.1",
     "react": "^19.3.1",
     "react-aria-components": "^1.23.0",

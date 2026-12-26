@@ -8,7 +8,8 @@ export function bridgeAddress(value: string | null): URL | null {
     if (!value) return null;
     const url = new URL(value);
     if (!/^\/_magpie\/plugin\/[a-f0-9]{32}\/_magpie\/bridge\.js$/.test(url.pathname)) return null;
-    const desktopOrigin = url.protocol === "wails:" && ["localhost", "wails.localhost"].includes(url.hostname);
+    const desktopOrigin =
+      url.protocol === "wails:" && ["localhost", "wails.localhost"].includes(url.hostname);
     const browserOrigin = ["http:", "https:"].includes(url.protocol);
     if (!desktopOrigin && !browserOrigin) return null;
     url.search = "";
@@ -44,18 +45,21 @@ export async function servePage({
     const html = (await readFile(path.join(pageDirectory, "app.html"), "utf8"))
       .replace("_magpie/bridge.js", bridgeURL)
       .replace("__RECEIPT_SESSION__", session);
-    response.setHeader("Content-Security-Policy", [
-      "default-src 'none'",
-      `script-src 'self' ${localOrigin} ${bridge.href}`,
-      `style-src 'self' ${localOrigin} 'unsafe-inline'`,
-      `font-src 'self' ${localOrigin} data:`,
-      `img-src 'self' ${localOrigin} data: blob:`,
-      "frame-src blob:",
-      `connect-src 'self' ${localOrigin} https:`,
-      "base-uri 'none'",
-      "form-action 'none'",
-      "object-src 'none'",
-    ].join("; "));
+    response.setHeader(
+      "Content-Security-Policy",
+      [
+        "default-src 'none'",
+        `script-src 'self' ${localOrigin} ${bridge.href}`,
+        `style-src 'self' ${localOrigin} 'unsafe-inline'`,
+        `font-src 'self' ${localOrigin} data:`,
+        `img-src 'self' ${localOrigin} data: blob:`,
+        "frame-src blob:",
+        `connect-src 'self' ${localOrigin} https:`,
+        "base-uri 'none'",
+        "form-action 'none'",
+        "object-src 'none'",
+      ].join("; "),
+    );
     response.writeHead(200, { "Content-Type": CONTENT_TYPES[".html"] });
     response.end(html);
     return;

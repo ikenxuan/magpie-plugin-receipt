@@ -3,9 +3,30 @@ import { createElement } from "react";
 import { CubeIcon } from "@phosphor-icons/react/dist/csr/Cube";
 import { RobotIcon } from "@phosphor-icons/react/dist/csr/Robot";
 import {
-  SiAlmalinux, SiAlpinelinux, SiAndroid, SiApple, SiArchlinux, SiBun, SiCentos, SiDebian,
-  SiDeepin, SiDeno, SiFedora, SiFreebsd, SiGentoo, SiKalilinux, SiLinux, SiLinuxmint,
-  SiManjaro, SiNixos, SiNodedotjs, SiOpensuse, SiPopos, SiRedhat, SiRockylinux, SiUbuntu,
+  SiAlmalinux,
+  SiAlpinelinux,
+  SiAndroid,
+  SiApple,
+  SiArchlinux,
+  SiBun,
+  SiCentos,
+  SiDebian,
+  SiDeepin,
+  SiDeno,
+  SiFedora,
+  SiFreebsd,
+  SiGentoo,
+  SiKalilinux,
+  SiLinux,
+  SiLinuxmint,
+  SiManjaro,
+  SiNixos,
+  SiNodedotjs,
+  SiOpensuse,
+  SiPopos,
+  SiRedhat,
+  SiRockylinux,
+  SiUbuntu,
 } from "react-icons/si";
 import Windows from "@lobehub/icons/es/Microsoft/components/Mono.js";
 import DeepSeek from "@lobehub/icons/es/DeepSeek/components/Mono.js";
@@ -224,7 +245,10 @@ const tintClasses: Partial<Record<keyof typeof icons, string>> = {
 };
 
 const platforms: Array<[RegExp, BrandResolution]> = [
-  [/^(?:(?:microsoft )?windows(?: nt| server)?|win(?:32|64|10|11))$/, { key: "Windows", Icon: Windows }],
+  [
+    /^(?:(?:microsoft )?windows(?: nt| server)?|win(?:32|64|10|11))$/,
+    { key: "Windows", Icon: Windows },
+  ],
   [/^(?:mac ?os(?: x)?|os x|darwin|ios|ipados)$/, { key: "Apple", Icon: SiApple }],
   [/^android$/, { key: "Android", Icon: SiAndroid }],
   [/^freebsd$/, { key: "FreeBSD", Icon: SiFreebsd }],
@@ -252,9 +276,14 @@ const platforms: Array<[RegExp, BrandResolution]> = [
 ];
 
 function platformBrand(value: string): BrandResolution | undefined {
-  const label = value.slice(value.lastIndexOf("的") + 1).trim().replaceAll("-", " ");
+  const label = value
+    .slice(value.lastIndexOf("的") + 1)
+    .trim()
+    .replaceAll("-", " ");
   const name = normalize(label);
-  const unversioned = normalize(label.replace(/[_ /@]?v?\d+(?:\.\d+)*(?:\s+(?:lts|pro|home|enterprise))?$/i, ""));
+  const unversioned = normalize(
+    label.replace(/[_ /@]?v?\d+(?:\.\d+)*(?:\s+(?:lts|pro|home|enterprise))?$/i, ""),
+  );
   return platforms.find(([pattern]) => pattern.test(name) || pattern.test(unversioned))?.[1];
 }
 
@@ -323,14 +352,24 @@ const providerPatterns: Array<{ key: keyof typeof icons; aliases: string[] }> = 
 ];
 
 function normalize(value: string): string {
-  return value.trim().toLocaleLowerCase().replace(/[\u2010-\u2015_./:@|]+/g, " ").replace(/\s+/g, " ");
+  return value
+    .trim()
+    .toLocaleLowerCase()
+    .replace(/[\u2010-\u2015_./:@|]+/g, " ")
+    .replace(/\s+/g, " ");
 }
 
 function candidates(value: string): string[] {
   const normalized = normalize(value);
-  const parts = value.trim().split(/[\/:@|]+/).map(normalize).filter(Boolean);
+  const parts = value
+    .trim()
+    .split(/[/:@|]+/)
+    .map(normalize)
+    .filter(Boolean);
   const finalPart = parts.at(-1);
-  return [...new Set([...(finalPart ? [finalPart] : []), ...(parts.length === 1 ? [normalized] : [])])];
+  return [
+    ...new Set([...(finalPart ? [finalPart] : []), ...(parts.length === 1 ? [normalized] : [])]),
+  ];
 }
 
 function matches(candidate: string, alias: string): boolean {
@@ -338,11 +377,15 @@ function matches(candidate: string, alias: string): boolean {
   const normalizedAlias = normalize(alias);
   if (normalizedCandidate === normalizedAlias) return true;
   const suffix = normalizedCandidate.slice(normalizedAlias.length);
-  return normalizedCandidate.startsWith(normalizedAlias) && (suffix.startsWith("-") || suffix.startsWith(" ") || /^\d/.test(suffix));
+  return (
+    normalizedCandidate.startsWith(normalizedAlias) &&
+    (suffix.startsWith("-") || suffix.startsWith(" ") || /^\d/.test(suffix))
+  );
 }
 
 function findBrand(kind: BrandKind, values: string[]): keyof typeof icons | undefined {
-  const patterns = kind === "agent" ? agentPatterns : kind === "provider" ? providerPatterns : modelPatterns;
+  const patterns =
+    kind === "agent" ? agentPatterns : kind === "provider" ? providerPatterns : modelPatterns;
   for (const value of values) {
     for (const pattern of patterns) {
       if (pattern.aliases.some((alias) => matches(value, alias))) return pattern.key;
@@ -365,7 +408,10 @@ export function resolveBrand(kind: BrandKind, name: string, hint?: string): Bran
 }
 
 export function CatalogBrandIcon({ brand, size = 20 }: { brand: BrandResolution; size?: number }) {
-  return createElement(colorIcons[brand.key as keyof typeof icons] ?? brand.ColorIcon ?? brand.Icon, { size });
+  return createElement(
+    colorIcons[brand.key as keyof typeof icons] ?? brand.ColorIcon ?? brand.Icon,
+    { size },
+  );
 }
 
 export function catalogBrandTint(brand: BrandResolution): string {
@@ -449,7 +495,10 @@ const catalogVendorNames: Partial<Record<CatalogKey, string>> = {
 };
 
 function catalogWords(value: string): string {
-  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return value
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 }
 
 function catalogMatcher(patterns: typeof catalogModelPatterns) {
@@ -463,7 +512,7 @@ function catalogMatcher(patterns: typeof catalogModelPatterns) {
   const boundary = new RegExp(`(?:^| )(${[...aliases.keys()].join("|")})(?= |\\d|$)`);
   return (value: unknown): CatalogKey | undefined => {
     if (typeof value !== "string" || !value) return undefined;
-    const finalPart = value.split(/[\/:@|]+/).at(-1) || "";
+    const finalPart = value.split(/[/:@|]+/).at(-1) || "";
     const direct = boundary.exec(catalogWords(finalPart));
     if (direct) return aliases.get(direct[1]);
     const folded = finalPart.replace(/([a-z])([A-Z])/g, "$1 $2");
@@ -486,7 +535,13 @@ const matchVendor = catalogMatcher([
 
 function iconHint(hint: unknown): CatalogKey | undefined {
   if (typeof hint !== "string" || !hint) return undefined;
-  return catalogIconKeys.get(hint.trim().replace(/\.(?:color|mono|combine|text|avatar)$/i, "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase());
+  return catalogIconKeys.get(
+    hint
+      .trim()
+      .replace(/\.(?:color|mono|combine|text|avatar)$/i, "")
+      .replace(/[^\p{L}\p{N}]/gu, "")
+      .toLowerCase(),
+  );
 }
 
 export function resolveCatalogBrand(
@@ -499,9 +554,12 @@ export function resolveCatalogBrand(
     if (key) return { key, Icon: icons[key], ColorIcon: colorIcons[key] };
   }
   const vendorHint = iconHint(model?.vendorInfo?.icon);
-  const vendor = (vendorHint && !vendorIcons[vendorHint] ? vendorHint : undefined)
-    ?? matchVendor(model?.vendorInfo?.name) ?? matchVendor(model?.vendor) ?? vendorHint
-    ?? (kind === "provider" ? matchVendor(id) ?? iconHint(model?.icon) : undefined);
+  const vendor =
+    (vendorHint && !vendorIcons[vendorHint] ? vendorHint : undefined) ??
+    matchVendor(model?.vendorInfo?.name) ??
+    matchVendor(model?.vendor) ??
+    vendorHint ??
+    (kind === "provider" ? (matchVendor(id) ?? iconHint(model?.icon)) : undefined);
   if (!vendor) return { key: kind, Icon: fallbackIcons[kind] };
   const key = vendorIcons[vendor] ?? vendor;
   return { key, Icon: icons[key], ColorIcon: colorIcons[key] };

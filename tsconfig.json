@@ -12,5 +12,12 @@
     "skipLibCheck": true,
     "types": ["node", "react", "react-dom", "vite/client"]
   },
-  "include": ["src/**/*.ts", "scripts/**/*.ts", "web/**/*.ts", "web/**/*.tsx", "tests/**/*.ts", "vite.config.ts"]
+  "include": [
+    "src/**/*.ts",
+    "scripts/**/*.ts",
+    "web/**/*.ts",
+    "web/**/*.tsx",
+    "tests/**/*.ts",
+    "vite.config.ts"
+  ]
 }

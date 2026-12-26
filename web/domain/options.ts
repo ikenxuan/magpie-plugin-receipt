@@ -1,5 +1,10 @@
 import type { ReceiptLayout, ThemeMode } from "../appearance/themes.ts";
-import { DEFAULT_FONT_ID, DEFAULT_FONT_REGIONS, type CustomFont, type FontRegionId } from "./fonts.ts";
+import {
+  DEFAULT_FONT_ID,
+  DEFAULT_FONT_REGIONS,
+  type CustomFont,
+  type FontRegionId,
+} from "./fonts.ts";
 import type { ModelMapping } from "./model-catalog.ts";
 import { MODULES, type ReceiptModule } from "./modules.ts";
 import { DEFAULT_RECEIPT_TITLE } from "./period.ts";

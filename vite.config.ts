@@ -19,10 +19,16 @@ export default defineConfig({
       output: {
         chunkFileNames: "chunks/[name]-[hash].js",
         codeSplitting: {
-        minShareCount: 1,
+          minShareCount: 1,
           groups: [
-            { name: "react-vendor", test: /node_modules[/\\](?:react|react-dom|scheduler|use-sync-external-store)[/\\]/ },
-            { name: "heroui-vendor", test: /node_modules[/\\](?:@heroui|react-aria|react-stately|@internationalized|tailwind-variants|clsx)[/\\]/ },
+            {
+              name: "react-vendor",
+              test: /node_modules[/\\](?:react|react-dom|scheduler|use-sync-external-store)[/\\]/,
+            },
+            {
+              name: "heroui-vendor",
+              test: /node_modules[/\\](?:@heroui|react-aria|react-stately|@internationalized|tailwind-variants|clsx)[/\\]/,
+            },
           ],
         },
       },

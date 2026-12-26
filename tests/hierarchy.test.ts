@@ -7,28 +7,51 @@ const providerIcon = "data:image/svg+xml;base64,PHN2Zy8+";
 
 test("usage hierarchy keeps application, model and provider metadata together", () => {
   const capturedAt = 1_735_000_000_000;
-  const summary = summarizeUsage({
-    date: "2026-12-26",
-    from: "2026-12-25",
-    calls: 3,
-    cost: 3,
-    icons: {
-      "app-icon": { src: appIcon },
-      "provider-icon": { src: providerIcon },
-    },
-    agents: [{
-      id: "claude-code",
-      name: "Claude Code",
-      icon: "app-icon",
+  const summary = summarizeUsage(
+    {
+      date: "2026-12-26",
+      from: "2026-12-25",
       calls: 3,
       cost: 3,
-      models: [
-        { model: "magpie/deepseek-chat", provider: "magpie", providerName: "Magpie", icon: "provider-icon", calls: 1, cost: 1, input: 10, output: 4 },
-        { model: "upstream/deepseek-chat", provider: "magpie", providerName: "Magpie", icon: "provider-icon", calls: 2, cost: 2, input: 20, output: 8 },
+      icons: {
+        "app-icon": { src: appIcon },
+        "provider-icon": { src: providerIcon },
+      },
+      agents: [
+        {
+          id: "claude-code",
+          name: "Claude Code",
+          icon: "app-icon",
+          calls: 3,
+          cost: 3,
+          models: [
+            {
+              model: "magpie/deepseek-chat",
+              provider: "magpie",
+              providerName: "Magpie",
+              icon: "provider-icon",
+              calls: 1,
+              cost: 1,
+              input: 10,
+              output: 4,
+            },
+            {
+              model: "upstream/deepseek-chat",
+              provider: "magpie",
+              providerName: "Magpie",
+              icon: "provider-icon",
+              calls: 2,
+              cost: 2,
+              input: 20,
+              output: 8,
+            },
+          ],
+          moreModels: 1,
+        },
       ],
-      moreModels: 1,
-    }],
-  }, capturedAt);
+    },
+    capturedAt,
+  );
 
   assert.equal(summary.capturedAt, capturedAt);
   assert.equal(summary.agents.length, 1);
@@ -49,15 +72,26 @@ test("usage hierarchy keeps application, model and provider metadata together", 
 test("missing application totals are reconstructed from model rows and provider IDs merge", () => {
   const summary = summarizeUsage({
     agents: [
-      { id: "a", name: "App A", models: [{ model: "m", provider: "same", calls: 2, cost: 1, input: 5, output: 2 }] },
-      { id: "b", name: "App B", models: [{ model: "m", provider: "same", calls: 1, cost: 0.5, input: 3, output: 1 }] },
+      {
+        id: "a",
+        name: "App A",
+        models: [{ model: "m", provider: "same", calls: 2, cost: 1, input: 5, output: 2 }],
+      },
+      {
+        id: "b",
+        name: "App B",
+        models: [{ model: "m", provider: "same", calls: 1, cost: 0.5, input: 3, output: 1 }],
+      },
     ],
   });
 
-  assert.deepEqual(summary.agents.map(({ calls, cost, tokens }) => ({ calls, cost, tokens })), [
-    { calls: 2, cost: 1, tokens: 7 },
-    { calls: 1, cost: 0.5, tokens: 4 },
-  ]);
+  assert.deepEqual(
+    summary.agents.map(({ calls, cost, tokens }) => ({ calls, cost, tokens })),
+    [
+      { calls: 2, cost: 1, tokens: 7 },
+      { calls: 1, cost: 0.5, tokens: 4 },
+    ],
+  );
   assert.equal(summary.providers.length, 1);
   assert.equal(summary.providers[0]?.calls, 3);
   assert.equal(summary.providers[0]?.cost, 1.5);
@@ -69,20 +103,42 @@ test("missing application totals are reconstructed from model rows and provider 
 test("pricing a mapped family updates parent, child, global and provider totals", () => {
   const raw = summarizeUsage({
     cost: 3,
-    agents: [{
-      id: "app",
-      name: "Claude Code",
-      calls: 3,
-      cost: 3,
-      models: [
-        { model: "vendor/deepseek-a", provider: "vendor-a", providerName: "Vendor A", calls: 1, cost: 1, input: 1_000_000, output: 0 },
-        { model: "vendor/deepseek-b", provider: "vendor-b", providerName: "Vendor B", calls: 2, cost: 2, input: 2_000_000, output: 0 },
-      ],
-    }],
+    agents: [
+      {
+        id: "app",
+        name: "Claude Code",
+        calls: 3,
+        cost: 3,
+        models: [
+          {
+            model: "vendor/deepseek-a",
+            provider: "vendor-a",
+            providerName: "Vendor A",
+            calls: 1,
+            cost: 1,
+            input: 1_000_000,
+            output: 0,
+          },
+          {
+            model: "vendor/deepseek-b",
+            provider: "vendor-b",
+            providerName: "Vendor B",
+            calls: 2,
+            cost: 2,
+            input: 2_000_000,
+            output: 0,
+          },
+        ],
+      },
+    ],
   });
-  const priced = applyModelPricing(raw, {
-    modelMappings: [{ name: "deepseek-flash", ids: ["vendor/deepseek-a", "vendor/deepseek-b"] }],
-  }, { billing_expr: { "deepseek-flash": "p * 0.15" } });
+  const priced = applyModelPricing(
+    raw,
+    {
+      modelMappings: [{ name: "deepseek-flash", ids: ["vendor/deepseek-a", "vendor/deepseek-b"] }],
+    },
+    { billing_expr: { "deepseek-flash": "p * 0.15" } },
+  );
 
   assert.equal(priced.models.length, 1);
   assert.equal(priced.models[0]?.name, "deepseek-flash");
@@ -102,9 +158,13 @@ test("invalid or oversized icon sources are ignored", () => {
       raw: { src: "data:image/svg+xml,<svg/>" },
       huge: { src: `data:image/png;base64,${"A".repeat(1_000_001)}` },
     },
-    agents: [{ id: "app", icon: "html", models: [
-      { model: "m", provider: "p", icon: "raw", calls: 1, cost: 1 },
-    ] }],
+    agents: [
+      {
+        id: "app",
+        icon: "html",
+        models: [{ model: "m", provider: "p", icon: "raw", calls: 1, cost: 1 }],
+      },
+    ],
   });
   assert.equal(summary.agents[0]?.iconSrc, undefined);
   assert.equal(summary.providers[0]?.iconSrc, undefined);

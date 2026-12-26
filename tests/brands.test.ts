@@ -2,7 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CatalogBrandIcon, catalogBrandTint, catalogVendorName, formatAgentName, resolveBrand, resolveCatalogBrand } from "../web/models/brands.ts";
+import {
+  CatalogBrandIcon,
+  catalogBrandTint,
+  catalogVendorName,
+  formatAgentName,
+  resolveBrand,
+  resolveCatalogBrand,
+} from "../web/models/brands.ts";
 
 test("resolves model brands from ids and hints", () => {
   assert.equal(resolveBrand("model", "deepseek-flash", "deepseek").key, "DeepSeek");
@@ -33,10 +40,21 @@ test("resolves agent and provider brands", () => {
 
 test("matches named devices, OS versions and runtime user agents with monochrome marks", () => {
   for (const [label, key] of [
-    ["炫炫的Windows", "Windows"], ["Windows11", "Windows"], ["Windows 11 Pro", "Windows"], ["win32", "Windows"],
-    ["macOS", "Apple"], ["Ubuntu 24.04 LTS", "Ubuntu"], ["Debian GNU/Linux 12", "Debian"],
-    ["Linux Mint", "LinuxMint"], ["Arch Linux", "ArchLinux"], ["Fedora 42", "Fedora"], ["Linux", "Linux"],
-    ["Bun", "Bun"], ["bun/1.2.3", "Bun"], ["Node.js v24.1.0", "Node.js"], ["deno/2.0", "Deno"],
+    ["炫炫的Windows", "Windows"],
+    ["Windows11", "Windows"],
+    ["Windows 11 Pro", "Windows"],
+    ["win32", "Windows"],
+    ["macOS", "Apple"],
+    ["Ubuntu 24.04 LTS", "Ubuntu"],
+    ["Debian GNU/Linux 12", "Debian"],
+    ["Linux Mint", "LinuxMint"],
+    ["Arch Linux", "ArchLinux"],
+    ["Fedora 42", "Fedora"],
+    ["Linux", "Linux"],
+    ["Bun", "Bun"],
+    ["bun/1.2.3", "Bun"],
+    ["Node.js v24.1.0", "Node.js"],
+    ["deno/2.0", "Deno"],
   ]) {
     const brand = resolveBrand("agent", label);
     assert.equal(brand.key, key, label);
@@ -63,11 +81,17 @@ test("does not infer a brand from an unrelated provider prefix", () => {
 });
 
 test("matches catalog aliases conservatively without changing receipt brand matching", () => {
-  assert.equal(resolveCatalogBrand("model", "opaque-42", { icon: "DeepSeek.Color", vendor: "Unknown" }).key, "DeepSeek");
+  assert.equal(
+    resolveCatalogBrand("model", "opaque-42", { icon: "DeepSeek.Color", vendor: "Unknown" }).key,
+    "DeepSeek",
+  );
   assert.equal(resolveCatalogBrand("model", "opaque-42", { vendor: "Anthropic" }).key, "Anthropic");
   assert.equal(resolveCatalogBrand("model", "opaque-42", { vendor: "DeepSeek" }).key, "DeepSeek");
   assert.equal(resolveCatalogBrand("model", "opaque-42", { vendor: "OpenAI" }).key, "OpenAI");
-  assert.equal(resolveCatalogBrand("model", "opaque-42", { vendor: "MiniMax (minimax.io)" }).key, "Minimax");
+  assert.equal(
+    resolveCatalogBrand("model", "opaque-42", { vendor: "MiniMax (minimax.io)" }).key,
+    "Minimax",
+  );
   assert.equal(resolveCatalogBrand("provider", "Alibaba (China)").key, "Alibaba");
   assert.equal(resolveCatalogBrand("provider", "Tencent TokenHub").key, "Tencent");
   assert.equal(resolveCatalogBrand("provider", "Volcengine Ark Coding Plan").key, "Volcengine");
@@ -98,20 +122,48 @@ test("uses provider logos for price options and model logos for IDs, even with t
     const metadata = { icon, vendor, vendorInfo: { icon, name: vendor } };
     const provider = resolveCatalogBrand("provider", id, metadata);
     assert.equal(provider.key, providerKey, vendor);
-    assert.match(renderToStaticMarkup(createElement(provider.Icon)), /<svg[^>]*fill="currentColor"/);
+    assert.match(
+      renderToStaticMarkup(createElement(provider.Icon)),
+      /<svg[^>]*fill="currentColor"/,
+    );
     assert.equal(resolveCatalogBrand("provider", vendor).key, providerKey, vendor);
     assert.equal(resolveCatalogBrand("model", id, metadata).key, modelKey, id);
     assert.equal(resolveCatalogBrand("model", id, { vendor }).key, modelKey, id);
-    assert.equal(resolveCatalogBrand("model", id, { vendorInfo: { icon: providerKey } }).key, modelKey, id);
+    assert.equal(
+      resolveCatalogBrand("model", id, { vendorInfo: { icon: providerKey } }).key,
+      modelKey,
+      id,
+    );
   }
-  const crossVendor = { icon: "Claude.Color", vendor: "Google", vendorInfo: { icon: "Google.Color" } };
+  const crossVendor = {
+    icon: "Claude.Color",
+    vendor: "Google",
+    vendorInfo: { icon: "Google.Color" },
+  };
   assert.equal(resolveCatalogBrand("model", "vendor/claude-5", crossVendor).key, "Claude");
   assert.equal(resolveCatalogBrand("provider", "vendor/claude-5", crossVendor).key, "Google");
-  assert.equal(resolveCatalogBrand("provider", "claude-5", { icon: "Claude.Color", vendor: "Alibaba" }).key, "Alibaba");
-  assert.equal(resolveCatalogBrand("provider", "claude-5", { vendorInfo: { name: "Google", icon: "Claude.Color" } }).key, "Google");
-  assert.equal(resolveCatalogBrand("model", "qwen3", { icon: "DeepSeek.Color", vendor: "Alibaba" }).key, "DeepSeek");
-  assert.equal(resolveCatalogBrand("model", "proxy__qwen3", { icon: "Unknown", vendor: "Google" }).key, "Qwen");
-  assert.equal(resolveCatalogBrand("model", "opaque", { vendorInfo: { icon: "Anthropic" } }).key, "Anthropic");
+  assert.equal(
+    resolveCatalogBrand("provider", "claude-5", { icon: "Claude.Color", vendor: "Alibaba" }).key,
+    "Alibaba",
+  );
+  assert.equal(
+    resolveCatalogBrand("provider", "claude-5", {
+      vendorInfo: { name: "Google", icon: "Claude.Color" },
+    }).key,
+    "Google",
+  );
+  assert.equal(
+    resolveCatalogBrand("model", "qwen3", { icon: "DeepSeek.Color", vendor: "Alibaba" }).key,
+    "DeepSeek",
+  );
+  assert.equal(
+    resolveCatalogBrand("model", "proxy__qwen3", { icon: "Unknown", vendor: "Google" }).key,
+    "Qwen",
+  );
+  assert.equal(
+    resolveCatalogBrand("model", "opaque", { vendorInfo: { icon: "Anthropic" } }).key,
+    "Anthropic",
+  );
 });
 
 test("matches long unknown model IDs without inferring brands from arbitrary fragments", () => {
@@ -137,27 +189,44 @@ test("uses actual catalog icon hints and canonical vendor labels with monochrome
     ["Hunyuan", "Hunyuan", "Tencent"],
     ["Stepfun", "Stepfun", "StepFun"],
   ]) {
-    const brand = resolveCatalogBrand("model", "opaque-model-id", { icon, vendor: "Unrelated Vendor" });
+    const brand = resolveCatalogBrand("model", "opaque-model-id", {
+      icon,
+      vendor: "Unrelated Vendor",
+    });
     assert.equal(brand.key, key, icon);
     assert.equal(catalogVendorName(brand), vendor, icon);
     const svg = renderToStaticMarkup(createElement(brand.Icon, { size: 24 }));
     assert.match(svg, /<svg[^>]*fill="currentColor"/);
     assert.doesNotMatch(svg, /(?:fill|stroke)="#[\da-f]+"/i);
   }
-  assert.equal(resolveCatalogBrand("model", "opaque", { vendorInfo: { icon: "Cohere.Color" } }).key, "Cohere");
-  assert.equal(resolveCatalogBrand("model", "opaque", { icon: " DeepSeek.Color " }).key, "DeepSeek");
-  assert.equal(resolveCatalogBrand("model", "opaque", { vendorInfo: { name: "Sakana AI" } }).key, "Sakana");
+  assert.equal(
+    resolveCatalogBrand("model", "opaque", { vendorInfo: { icon: "Cohere.Color" } }).key,
+    "Cohere",
+  );
+  assert.equal(
+    resolveCatalogBrand("model", "opaque", { icon: " DeepSeek.Color " }).key,
+    "DeepSeek",
+  );
+  assert.equal(
+    resolveCatalogBrand("model", "opaque", { vendorInfo: { name: "Sakana AI" } }).key,
+    "Sakana",
+  );
   assert.equal(resolveCatalogBrand("provider", "Z.AI").key, "ZAI");
   assert.equal(resolveCatalogBrand("provider", "MiniMax Token Plan (minimax.io)").key, "Minimax");
   assert.equal(catalogVendorName(resolveCatalogBrand("model", "qwen3-coder")), "Alibaba");
   assert.equal(catalogVendorName(resolveCatalogBrand("model", "unknown")), "");
-  assert.equal(catalogVendorName({ key: "constructor", Icon: resolveBrand("model", "unknown").Icon }), "");
+  assert.equal(
+    catalogVendorName({ key: "constructor", Icon: resolveBrand("model", "unknown").Icon }),
+    "",
+  );
 });
 
 test("uses catalog color marks in the control panel and monochrome marks on receipts", () => {
   const brand = resolveCatalogBrand("model", "deepseek-v4.1-flash");
   const controlIcon = renderToStaticMarkup(createElement(CatalogBrandIcon, { brand, size: 20 }));
-  const receiptIcon = renderToStaticMarkup(createElement(resolveBrand("model", "deepseek-v4.1-flash").Icon, { size: 20 }));
+  const receiptIcon = renderToStaticMarkup(
+    createElement(resolveBrand("model", "deepseek-v4.1-flash").Icon, { size: 20 }),
+  );
 
   assert.match(controlIcon, /fill="#4D6BFE"/i);
   assert.match(receiptIcon, /<svg[^>]*fill="currentColor"/);

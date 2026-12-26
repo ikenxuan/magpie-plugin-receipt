@@ -1,8 +1,21 @@
 import { billingIdentifiers, evaluateBillingExpression } from "./billing.ts";
-import { ORIGINAL_PRICE_MODEL, resolvePriceModel, type ModelCatalogEntry, type ModelMapping, type PriceConfig } from "./model-catalog.ts";
+import {
+  ORIGINAL_PRICE_MODEL,
+  resolvePriceModel,
+  type ModelCatalogEntry,
+  type ModelMapping,
+  type PriceConfig,
+} from "./model-catalog.ts";
 import type { ReceiptOptions } from "./options.ts";
 import { records } from "./records.ts";
-import { groupUsage, replaceModelCost, type ModelAdjustment, type ModelSummary, type ModelUsage, type UsageSummary } from "./usage.ts";
+import {
+  groupUsage,
+  replaceModelCost,
+  type ModelAdjustment,
+  type ModelSummary,
+  type ModelUsage,
+  type UsageSummary,
+} from "./usage.ts";
 
 function indexModelMappings(
   mappings: ModelMapping[] | undefined,
@@ -14,9 +27,10 @@ function indexModelMappings(
     const aliases = mapping.ids.map((id) => id.trim()).filter(Boolean);
     const name = mapping.name.trim();
     const selectedPrice = String(mapping.priceModel || "").trim();
-    const priceModel = selectedPrice === ORIGINAL_PRICE_MODEL
-      ? ""
-      : selectedPrice || resolvePriceModel(name, aliases, priceConfig, modelCatalog);
+    const priceModel =
+      selectedPrice === ORIGINAL_PRICE_MODEL
+        ? ""
+        : selectedPrice || resolvePriceModel(name, aliases, priceConfig, modelCatalog);
     for (const id of aliases) {
       if (!index.has(id)) index.set(id, { name: name || id, priceModel });
     }
@@ -24,11 +38,20 @@ function indexModelMappings(
   return index;
 }
 
-export function estimateModelCost(expression: string, models: ModelSummary[], now = new Date()): number | null {
+export function estimateModelCost(
+  expression: string,
+  models: ModelSummary[],
+  now = new Date(),
+): number | null {
   if (!expression || !models.length) return null;
   try {
     const identifiers = billingIdentifiers(expression);
-    if (["param", "header", "hour", "minute", "weekday", "day", "month"].some((name) => identifiers.has(name))) return null;
+    if (
+      ["param", "header", "hour", "minute", "weekday", "day", "month"].some((name) =>
+        identifiers.has(name),
+      )
+    )
+      return null;
     const fixed = identifiers.has("fixed");
     const images = identifiers.has("image_count");
     let total = 0;
@@ -36,17 +59,20 @@ export function estimateModelCost(expression: string, models: ModelSummary[], no
       if (images && model.imageCount === undefined) return null;
       if (fixed && !images && !model.calls) return null;
       if (identifiers.has("len") && model.calls !== 1) return null;
-      if (((identifiers.has("p") || identifiers.has("len")) && model.input === undefined)
-        || (identifiers.has("c") && model.output === undefined)
-        || (identifiers.has("cr") && model.cacheRead === undefined)
-        || (identifiers.has("cc") && model.cacheWrite === undefined)
-        || (identifiers.has("cc1h") && model.cacheWrite1h === undefined)
-        || (identifiers.has("cc12h") && model.cacheWrite12h === undefined)
-        || (identifiers.has("ai") && model.audioInput === undefined)
-        || (identifiers.has("ao") && model.audioOutput === undefined)
-        || (identifiers.has("img") && model.imageInput === undefined)
-        || (identifiers.has("img_cr") && model.imageCacheRead === undefined)
-        || (identifiers.has("img_o") && model.imageOutput === undefined)) return null;
+      if (
+        ((identifiers.has("p") || identifiers.has("len")) && model.input === undefined) ||
+        (identifiers.has("c") && model.output === undefined) ||
+        (identifiers.has("cr") && model.cacheRead === undefined) ||
+        (identifiers.has("cc") && model.cacheWrite === undefined) ||
+        (identifiers.has("cc1h") && model.cacheWrite1h === undefined) ||
+        (identifiers.has("cc12h") && model.cacheWrite12h === undefined) ||
+        (identifiers.has("ai") && model.audioInput === undefined) ||
+        (identifiers.has("ao") && model.audioOutput === undefined) ||
+        (identifiers.has("img") && model.imageInput === undefined) ||
+        (identifiers.has("img_cr") && model.imageCacheRead === undefined) ||
+        (identifiers.has("img_o") && model.imageOutput === undefined)
+      )
+        return null;
       const cost = evaluateBillingExpression(expression, model, now);
       total += fixed && !images ? cost * model.calls : cost;
     }
@@ -64,7 +90,8 @@ export function applyModelPricing(
   modelCatalog: ModelCatalogEntry[] = [],
 ): UsageSummary {
   const config = priceConfig?.data || priceConfig || {};
-  const expressions = config.billing_expr && typeof config.billing_expr === "object" ? config.billing_expr : {};
+  const expressions =
+    config.billing_expr && typeof config.billing_expr === "object" ? config.billing_expr : {};
   const mappings = indexModelMappings(options.modelMappings, priceConfig, modelCatalog);
   const catalogIcons = new Map(modelCatalog.map((item) => [item.id, item.icon || item.vendor]));
   const groups = new Map<string, { entries: ModelUsage[]; priceModel: string }>();
@@ -79,13 +106,18 @@ export function applyModelPricing(
   }
   let priced = false;
   for (const [name, { entries, priceModel }] of groups) {
-    const expression = !summary.modelDetailsIncomplete && priceModel && Object.hasOwn(expressions, priceModel)
-      ? expressions[priceModel] : "";
-    const costs = expression ? entries.map((entry) => estimateModelCost(expression, [entry], now)) : [];
+    const expression =
+      !summary.modelDetailsIncomplete && priceModel && Object.hasOwn(expressions, priceModel)
+        ? expressions[priceModel]
+        : "";
+    const costs = expression
+      ? entries.map((entry) => estimateModelCost(expression, [entry], now))
+      : [];
     const canPrice = costs.length > 0 && costs.every((amount) => amount !== null);
     priced ||= canPrice;
     entries.forEach((entry, index) => {
-      const iconHint = catalogIcons.get(priceModel) || catalogIcons.get(entry.model) || priceModel || entry.model;
+      const iconHint =
+        catalogIcons.get(priceModel) || catalogIcons.get(entry.model) || priceModel || entry.model;
       adjustments.set(entry, { name, iconHint, cost: canPrice ? costs[index] : undefined });
     });
   }

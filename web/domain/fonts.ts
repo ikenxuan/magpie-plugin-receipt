@@ -11,7 +11,15 @@ export type BuiltinFont = {
   description: string;
   files: FontFile[];
 };
-export type FontRegionId = "brand" | "title" | "period" | "total" | "section" | "body" | "values" | "barcode";
+export type FontRegionId =
+  | "brand"
+  | "title"
+  | "period"
+  | "total"
+  | "section"
+  | "body"
+  | "values"
+  | "barcode";
 export type FontRegion = {
   id: FontRegionId;
   label: string;
@@ -56,9 +64,7 @@ export const FONTS: BuiltinFont[] = [
     category: "print",
     family: "IBM Plex Mono",
     description: "经典等宽 · 明细与数字",
-    files: [
-      { path: "ibmplexmono/IBMPlexMono-Regular.ttf", weight: "400", style: "normal" },
-    ],
+    files: [{ path: "ibmplexmono/IBMPlexMono-Regular.ttf", weight: "400", style: "normal" }],
   },
   {
     id: "courier-prime",
@@ -77,9 +83,7 @@ export const FONTS: BuiltinFont[] = [
     category: "print",
     family: "Space Mono",
     description: "现代几何等宽",
-    files: [
-      { path: "spacemono/SpaceMono-Regular.ttf", weight: "400", style: "normal" },
-    ],
+    files: [{ path: "spacemono/SpaceMono-Regular.ttf", weight: "400", style: "normal" }],
   },
   {
     id: "inconsolata",
@@ -119,7 +123,9 @@ export const FONTS: BuiltinFont[] = [
     category: "pixel",
     family: "Fusion Pixel",
     description: "中文全宽、西文半宽 · 适合整张小票",
-    files: [{ path: "fusionpixel/FusionPixel10-Mono-ZH-Hans.woff2", weight: "400", style: "normal" }],
+    files: [
+      { path: "fusionpixel/FusionPixel10-Mono-ZH-Hans.woff2", weight: "400", style: "normal" },
+    ],
   },
   {
     id: "dot-gothic-16",
@@ -143,9 +149,7 @@ export const FONTS: BuiltinFont[] = [
     category: "pixel",
     family: "Press Start 2P",
     description: "8-bit 街机标题",
-    files: [
-      { path: "pressstart2p/PressStart2P-Regular.ttf", weight: "400", style: "normal" },
-    ],
+    files: [{ path: "pressstart2p/PressStart2P-Regular.ttf", weight: "400", style: "normal" }],
   },
   {
     id: "silkscreen",
@@ -153,9 +157,7 @@ export const FONTS: BuiltinFont[] = [
     category: "pixel",
     family: "Silkscreen",
     description: "轻量像素标题",
-    files: [
-      { path: "silkscreen/Silkscreen-Regular.ttf", weight: "400", style: "normal" },
-    ],
+    files: [{ path: "silkscreen/Silkscreen-Regular.ttf", weight: "400", style: "normal" }],
   },
   {
     id: "vt323",
@@ -163,21 +165,49 @@ export const FONTS: BuiltinFont[] = [
     category: "pixel",
     family: "VT323",
     description: "终端屏幕像素字",
-    files: [
-      { path: "vt323/VT323-Regular.ttf", weight: "400", style: "normal" },
-    ],
+    files: [{ path: "vt323/VT323-Regular.ttf", weight: "400", style: "normal" }],
   },
 ];
 
 export const FONT_REGIONS: FontRegion[] = [
   { id: "brand", label: "店面名称", description: "票头品牌与店铺名", defaultFont: "ibm-plex-mono" },
   { id: "title", label: "小票标题", description: "账单主标题", defaultFont: "instrument-sans" },
-  { id: "period", label: "周期与时间", description: "统计日期与账单周期", defaultFont: "ibm-plex-mono" },
-  { id: "total", label: "费用总额", description: "最醒目的金额数字", defaultFont: "instrument-sans" },
-  { id: "section", label: "模块标题", description: "各数据模块的名称", defaultFont: "instrument-sans" },
-  { id: "body", label: "明细正文", description: "指标名称、说明与备注", defaultFont: "instrument-sans" },
-  { id: "values", label: "明细数值", description: "金额、数量、模型 ID 与辅助标签", defaultFont: "ibm-plex-mono" },
-  { id: "barcode", label: "条码与落款", description: "条码编号与底部落款", defaultFont: "ibm-plex-mono" },
+  {
+    id: "period",
+    label: "周期与时间",
+    description: "统计日期与账单周期",
+    defaultFont: "ibm-plex-mono",
+  },
+  {
+    id: "total",
+    label: "费用总额",
+    description: "最醒目的金额数字",
+    defaultFont: "instrument-sans",
+  },
+  {
+    id: "section",
+    label: "模块标题",
+    description: "各数据模块的名称",
+    defaultFont: "instrument-sans",
+  },
+  {
+    id: "body",
+    label: "明细正文",
+    description: "指标名称、说明与备注",
+    defaultFont: "instrument-sans",
+  },
+  {
+    id: "values",
+    label: "明细数值",
+    description: "金额、数量、模型 ID 与辅助标签",
+    defaultFont: "ibm-plex-mono",
+  },
+  {
+    id: "barcode",
+    label: "条码与落款",
+    description: "条码编号与底部落款",
+    defaultFont: "ibm-plex-mono",
+  },
 ];
 
 export const DEFAULT_FONT_REGIONS = Object.fromEntries(
@@ -225,19 +255,16 @@ export function normalizeCustomFonts(saved: unknown, legacy: UnknownRecord = {})
   for (const item of Array.isArray(saved) ? saved : []) {
     if (!item || typeof item !== "object") continue;
     const data = asRecord(item);
-    const assetId = typeof data.assetId === "string"
-      ? data.assetId
-      : typeof data.id === "string" && data.id.startsWith("custom-")
-        ? data.id.slice("custom-".length)
-        : "";
+    const assetId =
+      typeof data.assetId === "string"
+        ? data.assetId
+        : typeof data.id === "string" && data.id.startsWith("custom-")
+          ? data.id.slice("custom-".length)
+          : "";
     add(assetId, data.name, `自定义字体 ${entries.length + 1}`);
   }
 
-  const legacyCandidates = [
-    legacy.assetId,
-    legacy.customFontId,
-    legacy.fontId,
-  ];
+  const legacyCandidates = [legacy.assetId, legacy.customFontId, legacy.fontId];
   for (const candidate of legacyCandidates) {
     if (typeof candidate === "string") {
       add(candidate, legacy.name ?? legacy.customFont, "自定义字体");
@@ -246,13 +273,21 @@ export function normalizeCustomFonts(saved: unknown, legacy: UnknownRecord = {})
   return entries;
 }
 
-export function normalizeFontRegions(saved: unknown, availableFontIds: string[] = []): Record<FontRegionId, string> {
+export function normalizeFontRegions(
+  saved: unknown,
+  availableFontIds: string[] = [],
+): Record<FontRegionId, string> {
   const source = asRecord(saved);
   const allowed = new Set([...BUILTIN_FONT_IDS, ...availableFontIds, "inherit"]);
-  const result = Object.fromEntries(FONT_REGIONS.map((region) => {
-    const value = source[region.id];
-    return [region.id, typeof value === "string" && allowed.has(value) ? value : region.defaultFont];
-  }));
+  const result = Object.fromEntries(
+    FONT_REGIONS.map((region) => {
+      const value = source[region.id];
+      return [
+        region.id,
+        typeof value === "string" && allowed.has(value) ? value : region.defaultFont,
+      ];
+    }),
+  );
   return result as Record<FontRegionId, string>;
 }
 

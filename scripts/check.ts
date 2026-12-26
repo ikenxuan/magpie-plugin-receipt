@@ -24,9 +24,16 @@ async function checkPage(directory: string, entry: "app.html" | "index.html"): P
   }
 
   const checkAsset = async (referrer: string, reference: string) => {
-    assert.doesNotMatch(reference, /^(?:[a-z]+:|[/\\])/i, `Expected a relative asset in ${referrer}: ${reference}`);
+    assert.doesNotMatch(
+      reference,
+      /^(?:[a-z]+:|[/\\])/i,
+      `Expected a relative asset in ${referrer}: ${reference}`,
+    );
     const file = fileURLToPath(new URL(reference, pathToFileURL(referrer)));
-    assert.ok(file.startsWith(`${directory}${path.sep}`), `Asset outside ${directory}: ${reference}`);
+    assert.ok(
+      file.startsWith(`${directory}${path.sep}`),
+      `Asset outside ${directory}: ${reference}`,
+    );
     await requireFile(file);
     return file;
   };
@@ -36,7 +43,9 @@ async function checkPage(directory: string, entry: "app.html" | "index.html"): P
   assert.match(moduleSource, /-[\w-]+\.js$/);
   const script = await checkAsset(source, moduleSource);
   const code = await readFile(script, "utf8");
-  const chunks = new Set([...code.matchAll(/\b(?:from|import)\s*\(?\s*["']([^"']+\.js)["']/g)].map((match) => match[1]));
+  const chunks = new Set(
+    [...code.matchAll(/\b(?:from|import)\s*\(?\s*["']([^"']+\.js)["']/g)].map((match) => match[1]),
+  );
   assert.ok(chunks.size > 0, `${script} must import split JavaScript chunks`);
   for (const reference of chunks) await checkAsset(script, reference);
 
@@ -47,12 +56,17 @@ async function checkPage(directory: string, entry: "app.html" | "index.html"): P
     if (!file.endsWith(".css")) continue;
     const css = await readFile(file, "utf8");
     for (const [, resource] of css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) {
-      if (!resource.startsWith("data:") && !resource.startsWith("#")) await checkAsset(file, resource);
+      if (!resource.startsWith("data:") && !resource.startsWith("#"))
+        await checkAsset(file, resource);
     }
     styles += css;
   }
   for (const component of ["button", "card", "chip", "tabs", "grid"]) {
-    assert.match(styles, new RegExp(`\\.${component}\\s*[,\\{]`), `Missing HeroUI or Tailwind style .${component} in ${source}`);
+    assert.match(
+      styles,
+      new RegExp(`\\.${component}\\s*[,\\{]`),
+      `Missing HeroUI or Tailwind style .${component} in ${source}`,
+    );
   }
 
   await requireFile(path.join(directory, "icon.svg"));
@@ -64,7 +78,11 @@ async function checkPage(directory: string, entry: "app.html" | "index.html"): P
     }
   }
   for (const file of await readdir(directory, { recursive: true })) {
-    assert.doesNotMatch(file, /\.(?:mjs|ts|tsx)$/, `Uncompiled page source in ${directory}: ${file}`);
+    assert.doesNotMatch(
+      file,
+      /\.(?:mjs|ts|tsx)$/,
+      `Uncompiled page source in ${directory}: ${file}`,
+    );
   }
   console.log(`Verified ${source} and ${chunks.size} imported chunks.`);
 }
@@ -78,7 +96,11 @@ const pkg = packageManifest as Record<string, unknown>;
 assert.equal(pkg.type, "module");
 assert.equal(pkg.main, "index.mjs");
 assert.equal(pkg.dependencies, undefined, "Built plugin must not have runtime dependencies.");
-assert.equal(pkg.devDependencies, undefined, "Built plugin must not expose development dependencies.");
+assert.equal(
+  pkg.devDependencies,
+  undefined,
+  "Built plugin must not expose development dependencies.",
+);
 assert.equal(pkg.scripts, undefined, "Built plugin must not expose source build scripts.");
 assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.includes("magpie-page"));
 
@@ -94,9 +116,19 @@ assert.equal(page.file, "page/index.html");
 assert.equal(page.icon, "page/icon.svg");
 assert.deepEqual(page.service, { port: 46137, option: "servicePort" });
 
-const requiredFiles = ["index.mjs", "server.mjs", "page/index.html", "page/bootstrap.js", "README.md", "LICENSE"];
+const requiredFiles = [
+  "index.mjs",
+  "server.mjs",
+  "page/index.html",
+  "page/bootstrap.js",
+  "README.md",
+  "LICENSE",
+];
 await Promise.all(requiredFiles.map((file) => requireFile(path.join(outputDirectory, file))));
 await checkPage(path.join(outputDirectory, "page"), "app.html");
 await checkPage(path.join(root, "dist-web"), "index.html");
-const entry = await import(pathToFileURL(path.join(outputDirectory, "index.mjs")).href) as Record<string, unknown>;
+const entry = (await import(pathToFileURL(path.join(outputDirectory, "index.mjs")).href)) as Record<
+  string,
+  unknown
+>;
 assert.equal(typeof entry.PageService, "function");

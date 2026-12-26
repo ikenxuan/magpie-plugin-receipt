@@ -18,7 +18,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function validateMetadata(type: MetadataType, payload: unknown): asserts payload is MetadataPayload {
+function validateMetadata(
+  type: MetadataType,
+  payload: unknown,
+): asserts payload is MetadataPayload {
   if (!isRecord(payload) || payload.success !== true) {
     throw fail("上游返回了无效的模型数据。", 502);
   }
@@ -29,7 +32,10 @@ function validateMetadata(type: MetadataType, payload: unknown): asserts payload
     return;
   }
   const key = type === "models" ? "model_name" : "name";
-  if (!Array.isArray(payload.data) || payload.data.some((item: unknown) => !isRecord(item) || typeof item[key] !== "string")) {
+  if (
+    !Array.isArray(payload.data) ||
+    payload.data.some((item: unknown) => !isRecord(item) || typeof item[key] !== "string")
+  ) {
     throw fail(`${type === "models" ? "模型目录" : "供应商目录"}结构无效。`, 502);
   }
 }
@@ -38,17 +44,23 @@ async function fetchMetadata(type: MetadataType): Promise<unknown> {
   const signal = AbortSignal.timeout(METADATA_TIMEOUT_MS);
   let response: Response;
   try {
-    response = await fetch(METADATA_ENDPOINTS[type], { redirect: "error", signal, headers: { Accept: "application/json" } });
+    response = await fetch(METADATA_ENDPOINTS[type], {
+      redirect: "error",
+      signal,
+      headers: { Accept: "application/json" },
+    });
   } catch (caught) {
     const error = serviceError(caught);
-    if (error.name === "TimeoutError" || error.name === "AbortError") throw fail("模型数据接口请求超时，请稍后重试。", 504);
+    if (error.name === "TimeoutError" || error.name === "AbortError")
+      throw fail("模型数据接口请求超时，请稍后重试。", 504);
     throw fail("无法连接模型数据接口，请检查网络后重试。", 502);
   }
   if (!response.ok) throw fail(`模型数据接口返回 HTTP ${response.status}，请稍后重试。`, 502);
   const contentType = response.headers.get("content-type") || "";
   if (contentType && !/\bjson\b/i.test(contentType)) throw fail("模型数据接口未返回 JSON。", 502);
   const declaredLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > METADATA_RESPONSE_LIMIT) throw fail("模型数据响应超过大小限制。", 502);
+  if (Number.isFinite(declaredLength) && declaredLength > METADATA_RESPONSE_LIMIT)
+    throw fail("模型数据响应超过大小限制。", 502);
   const chunks: Buffer[] = [];
   let responseBytes = 0;
   try {
@@ -67,7 +79,8 @@ async function fetchMetadata(type: MetadataType): Promise<unknown> {
   } catch (caught) {
     const error = serviceError(caught);
     if (error.status) throw error;
-    if (error.name === "TimeoutError" || error.name === "AbortError") throw fail("模型数据接口请求超时，请稍后重试。", 504);
+    if (error.name === "TimeoutError" || error.name === "AbortError")
+      throw fail("模型数据接口请求超时，请稍后重试。", 504);
     throw fail("读取模型数据响应失败，请稍后重试。", 502);
   }
   try {
@@ -81,19 +94,23 @@ export function createMetadataLoader(fetcher = fetchMetadata) {
   const cache = new Map<MetadataType, MetadataPayload>();
   const pending = new Map<MetadataType, Promise<MetadataPayload>>();
   return async (url: URL): Promise<MetadataPayload> => {
-    const type = (Object.keys(METADATA_ENDPOINTS) as MetadataType[]).find((key) => url.pathname === `/api/metadata/${key}`);
+    const type = (Object.keys(METADATA_ENDPOINTS) as MetadataType[]).find(
+      (key) => url.pathname === `/api/metadata/${key}`,
+    );
     if (!type) throw fail("接口不存在。", 404);
     if (url.searchParams.get("refresh") !== "1") {
       const existing = cache.get(type) ?? pending.get(type);
       if (existing) return existing;
     }
-    const request = fetcher(type).then((payload) => {
-      validateMetadata(type, payload);
-      cache.set(type, payload);
-      return payload;
-    }).finally(() => {
-      if (pending.get(type) === request) pending.delete(type);
-    });
+    const request = fetcher(type)
+      .then((payload) => {
+        validateMetadata(type, payload);
+        cache.set(type, payload);
+        return payload;
+      })
+      .finally(() => {
+        if (pending.get(type) === request) pending.delete(type);
+      });
     pending.set(type, request);
     return request;
   };

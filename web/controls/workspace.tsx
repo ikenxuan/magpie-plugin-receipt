@@ -1,208 +1,33 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
-import { useGSAP } from "@gsap/react";
-import { gsap } from "gsap";
 import { FileTrigger } from "react-aria-components";
-import {
-  Alert, Button, Card, Description, Input, I18nProvider, Label, Link,
-  EmptyState, ListBox, Meter, Modal, ScrollShadow, Select, Spinner, Tabs, TextField,
-} from "@heroui/react";
+import { Button, Card, I18nProvider, Link, Modal, ScrollShadow, Spinner } from "@heroui/react";
 import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
-import { ClipboardTextIcon } from "@phosphor-icons/react/dist/csr/ClipboardText";
-import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { MoonStarsIcon } from "@phosphor-icons/react/dist/csr/MoonStars";
 import { ReceiptIcon } from "@phosphor-icons/react/dist/csr/Receipt";
 import { SunIcon } from "@phosphor-icons/react/dist/csr/Sun";
 import {
-  RECEIPT_BASE_WIDTH, getReceiptTheme,
-  type ModelCatalogEntry, type ModelMapping, type PriceConfig,
-  type QuickPeriod, type UsageSelection, type UsageSummary,
+  RECEIPT_BASE_WIDTH,
+  getReceiptTheme,
+  type ModelCatalogEntry,
+  type ModelMapping,
+  type PriceConfig,
+  type UsageSummary,
 } from "../domain/core.ts";
-import AppearanceControls from "../appearance/appearance-controls.tsx";
-import ModelConfig, { type ModelConfigProps } from "../models/config.tsx";
-import ModuleControls from "./modules.tsx";
-import PeriodControls from "./period.tsx";
-import ReceiptPreview, { formatTokens } from "../receipt/receipt.tsx";
-import { copyReceipt } from "../platform/clipboard.ts";
-import { copyImageToBridge, message, standalone } from "../platform/runtime.ts";
+import { useExportPanel } from "./export.tsx";
+import SettingsTabs from "./settings-tabs.tsx";
+import PeriodControls, { type PeriodControlsProps } from "./period.tsx";
+import ReceiptPreview from "../receipt/receipt.tsx";
+import type { ReceiptExporter } from "../receipt/export.ts";
+import { message, standalone } from "../platform/runtime.ts";
 import { type Options, type Update } from "../platform/settings.ts";
 
-gsap.registerPlugin(useGSAP);
 const Receipt = memo(ReceiptPreview);
 
-const SETTINGS = [{ id: "overview", label: "概览" }, { id: "models", label: "模型" }, { id: "content", label: "内容" }, { id: "appearance", label: "外观" }, { id: "modules", label: "模块" }, { id: "export", label: "导出" }];
-const CURRENCIES = [{ id: "auto", label: "自动 · Magpie" }, { id: "USD", label: "USD · 美元" }, { id: "CNY", label: "CNY · 人民币" }];
-const TOKEN_FORMATS = [{ id: "grouped", label: "分组数字 · 1,234" }, { id: "compact", label: "紧凑单位 · 1.2K" }, { id: "full", label: "完整单位 · 1,234 tokens" }];
-const TOKEN_UNITS = [{ id: "auto", label: "自动 · K / M / B" }, { id: "tokens", label: "Token" }, { id: "thousands", label: "千 Token" }, { id: "millions", label: "百万 Token" }, { id: "billions", label: "十亿 Token" }];
-const EXPORT_FORMATS = [{ id: "png", label: "PNG · 透明背景" }, { id: "jpeg", label: "JPEG · 白色背景" }, { id: "webp", label: "WebP · 小体积" }, { id: "svg", label: "SVG · 矢量" }];
-const EXPORT_SCALES = [1, 2, 3, 4].map((scale) => ({ id: String(scale), label: `${scale}× · ${scale * RECEIPT_BASE_WIDTH} px` }));
 const RECEIPT_SCALE = RECEIPT_BASE_WIDTH;
 
-function OverviewPanel({ summary, selection, options, money }: {
-  summary: UsageSummary | null;
-  selection: UsageSelection;
-  options: Options;
-  money: (usd: number) => string;
-}): JSX.Element {
-  if (!summary) {
-    return <div aria-label="账单概览" className="grid min-w-0 gap-4">
-      <div className="grid gap-1"><h2 className="m-0 text-base font-semibold">账单概览</h2><p className="m-0 text-xs text-muted">选定周期的费用、调用与 Token 汇总。</p></div>
-      <EmptyState>等待账单数据。连接数据源后，此处会显示选定周期的关键指标。</EmptyState>
-    </div>;
-  }
-
-  const succeeded = Math.max(0, summary.calls - summary.errors);
-  const successRate = summary.calls > 0 ? (succeeded / summary.calls) * 100 : 0;
-  const leaders = summary.agents.slice(0, 4);
-  const periodLabel = selection.period === "all"
-    ? "全部历史"
-    : selection.period === "range" && selection.from && selection.to
-      ? `${selection.from} — ${selection.to}`
-      : selection.period === "day"
-        ? (selection.date || summary.date)
-        : selection.period === "week" ? "近 7 日" : "近 30 日";
-  const metrics = [
-    { label: "总费用", value: money(summary.cost), detail: `${summary.calls.toLocaleString("zh-CN")} 次调用` },
-    { label: "Token 合计", value: formatTokens(summary.totalTokens, options), detail: `输入 ${formatTokens(summary.input, options)} · 输出 ${formatTokens(summary.output, options)}` },
-    { label: "成功调用", value: succeeded.toLocaleString("zh-CN"), detail: summary.calls ? `${successRate.toFixed(1)}% 成功率` : "当前区间暂无调用" },
-    { label: "错误调用", value: summary.errors.toLocaleString("zh-CN"), detail: summary.unpriced ? `${summary.unpriced.toLocaleString("zh-CN")} 次未计价` : "未发现缺价调用" },
-  ];
-
-  return <section aria-label="账单概览" className="grid min-w-0 gap-5">
-    <header className="grid gap-1">
-      <h2 className="m-0 text-base font-semibold">账单概览</h2>
-      <p className="m-0 truncate text-xs text-muted" title={periodLabel}>{periodLabel} · 数据更新于 {new Date(summary.capturedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</p>
-    </header>
-    {summary.errors > 0 ? <Alert status="warning"><Alert.Indicator /><Alert.Content><Alert.Title>{summary.errors.toLocaleString("zh-CN")} 次错误调用</Alert.Title><Alert.Description>费用统计按当前上游返回记录计算。</Alert.Description></Alert.Content></Alert> : null}
-    <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-5">
-      {metrics.map((metric) => <div className="grid min-w-0 gap-1" key={metric.label}>
-        <span className="text-xs text-muted">{metric.label}</span>
-        <strong className="truncate text-lg font-semibold tabular-nums text-foreground" title={metric.value}>{metric.value}</strong>
-        <span className="truncate text-xs text-muted" title={metric.detail}>{metric.detail}</span>
-      </div>)}
-    </div>
-    {summary.calls > 0 && <Meter aria-label="调用成功率" color={summary.errors ? "warning" : "success"} maxValue={100} minValue={0} value={successRate}>
-      <div className="flex items-center justify-between gap-3"><Label>调用成功率</Label><Meter.Output /></div>
-      <Meter.Track><Meter.Fill /></Meter.Track>
-    </Meter>}
-    <div className="grid min-w-0 gap-3">
-      <div className="flex items-center justify-between gap-3"><h3 className="m-0 text-sm font-semibold">应用费用</h3><span className="text-xs text-muted">前 {leaders.length} 项</span></div>
-      {leaders.length ? <ul className="m-0 grid min-w-0 gap-3 p-0" aria-label="应用费用排行">
-        {leaders.map((agent) => <li className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1" key={agent.id}>
-          <span className="truncate text-sm font-medium" title={agent.name}>{agent.name}</span>
-          <span className="text-right font-mono text-sm tabular-nums">{money(agent.cost)}</span>
-          <div className="col-span-2"><Meter aria-label={`${agent.name} 费用占比`} maxValue={summary.cost > 0 ? summary.cost : 1} minValue={0} value={summary.cost > 0 ? Math.min(summary.cost, agent.cost) : 0}>
-            <Meter.Track><Meter.Fill /></Meter.Track>
-          </Meter></div>
-        </li>)}
-      </ul> : <p className="m-0 text-sm text-muted">当前周期暂无应用分项。</p>}
-    </div>
-    {summary.models.length ? <p className="m-0 truncate text-xs text-muted" title={summary.models.map((model) => model.name || model.model).join("、")}>
-      涉及 {summary.models.length} 个模型 · 共 {summary.providers.length} 个供应商
-    </p> : null}
-  </section>;
-}
-
-function SettingsPager({ section, onSection, pages }: {
-  section: string; onSection(value: string): void; pages: Record<string, JSX.Element>;
-}) {
-  const stage = useRef<HTMLDivElement>(null);
-  const [slide, setSlide] = useState<{ from: string; offset: number } | null>(null);
-  const select = (next: string) => {
-    if (next === section) return;
-    const current = stage.current?.querySelector<HTMLElement>(`[data-settings-page="${section}"]`);
-    const scroller = stage.current?.closest<HTMLElement>('[data-slot="scroll-shadow"]');
-    const tabs = stage.current?.parentElement;
-    if (tabs && scroller) {
-      const hidden = scroller.getBoundingClientRect().top - tabs.getBoundingClientRect().top;
-      if (hidden > 0) scroller.scrollTop -= hidden;
-    }
-    const offset = slide?.from === next && current ? Number(gsap.getProperty(current, "xPercent")) : 0;
-    setSlide({ from: section, offset });
-    onSection(next);
-  };
-
-  useGSAP(() => {
-    if (!slide) return;
-    const index = (id: string) => SETTINGS.findIndex((item) => item.id === id);
-    const distance = index(section) > index(slide.from) ? 100 : -100;
-    const media = gsap.matchMedia();
-    media.add({ reduce: "(prefers-reduced-motion: reduce)", motion: "(prefers-reduced-motion: no-preference)" }, (context) => {
-      if (context.conditions?.reduce) {
-        setSlide(null);
-        return;
-      }
-      const previous = stage.current?.querySelector(`[data-settings-page="${slide.from}"]`);
-      const next = stage.current?.querySelector(`[data-settings-page="${section}"]`);
-      if (!previous || !next) return;
-      gsap.timeline({ defaults: { ease: "power2.inOut", duration: 0.36 }, onComplete: () => setSlide(null) })
-        .fromTo(previous, { xPercent: slide.offset }, { xPercent: -distance }, 0)
-        .fromTo(next, { xPercent: slide.offset + distance }, { xPercent: 0 }, 0);
-    });
-    return () => media.revert();
-  }, { scope: stage, dependencies: [section, slide], revertOnUpdate: true });
-
-  return <Tabs selectedKey={section} onSelectionChange={(key) => select(String(key))}>
-    <div className="sticky top-0 z-20 min-w-0 bg-background">
-      <Tabs.ListContainer>
-        <Tabs.List aria-label="工作台设置分类">
-          {SETTINGS.map((item) => <Tabs.Tab key={item.id} id={item.id} data-settings-tab={item.id}>{item.label}<Tabs.Indicator /></Tabs.Tab>)}
-        </Tabs.List>
-      </Tabs.ListContainer>
-    </div>
-    <div ref={stage} data-settings-pages className="grid min-w-0 grid-cols-1 items-start overflow-clip">
-      {SETTINGS.filter(({ id }) => id === section || id === slide?.from).map(({ id }) => (
-        <div key={id} data-settings-page={id} className="col-start-1 row-start-1 min-w-0">
-          <Tabs.Panel id={id} shouldForceMount={id !== section}>{pages[id]}</Tabs.Panel>
-        </div>
-      ))}
-    </div>
-  </Tabs>;
-}
-
-function SettingsTabs({ section, onSection, options, update, onFont, removeFont, fontStatus, setApplyUploadedFont, applyUploadedFont, fontError, busy, summary, selection, money, format, setFormat, scale, setScale, exportStatus, onExport, onCopy, modelProps }: {
-  section: string; onSection(value: string): void; options: Options; update: Update;
-  onFont(file?: File): void; removeFont(id: string): void; fontStatus: string;
-  setApplyUploadedFont(value: boolean): void; applyUploadedFont: boolean;
-  fontError: string;
-  busy: boolean; summary: UsageSummary | null; selection: UsageSelection; money(usd: number): string; format: string; setFormat(value: string): void;
-  scale: number; setScale(value: number): void; exportStatus: string; onExport(): void; onCopy(): void;
-  modelProps: ModelConfigProps;
-}) {
-  const pages = {
-    overview: <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5"><OverviewPanel money={money} options={options} selection={selection} summary={summary} /></div>,
-    models: <div className="settings-panel grid min-w-0 content-start gap-4 p-4 sm:p-5"><ModelConfig {...modelProps} /></div>,
-    content: <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5">
-      <section aria-label="票头文案" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">票头文案</h2><div className="grid min-w-0 gap-4"><TextField fullWidth><Label>店面名称</Label><Input id="brand-name" fullWidth aria-label="店面名称" value={options.brand} maxLength={40} onChange={(event) => update({ brand: event.currentTarget.value })} /></TextField><TextField fullWidth><Label>小票标题</Label><Input fullWidth aria-label="小票标题" value={options.receiptTitle} maxLength={40} onChange={(event) => update({ receiptTitle: event.currentTarget.value })} /><Description>留空则按日、周、月或全部历史自动命名</Description></TextField><TextField fullWidth><Label>自定义备注</Label><Input fullWidth aria-label="自定义备注" value={options.note} maxLength={100} onChange={(event) => update({ note: event.currentTarget.value })} /></TextField></div></section>
-      <section aria-label="金额和 Token" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">金额和 Token</h2><div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">{[
-        { label: "显示货币", value: options.currency, items: CURRENCIES, change: (value: string) => update({ currency: value }) },
-        { label: "金额小数位", value: String(options.decimals), items: [2, 3, 4, 6].map((digits) => ({ id: String(digits), label: `${digits} 位小数` })), change: (value: string) => update({ decimals: Number(value) }) },
-        { label: "Token 显示格式", value: options.tokenFormat, items: TOKEN_FORMATS, change: (value: string) => update({ tokenFormat: value }) },
-        { label: "Token 单位换算", value: options.tokenUnit, items: TOKEN_UNITS, change: (value: string) => update({ tokenUnit: value }) },
-      ].map((choice) => <Select key={choice.label} fullWidth selectedKey={choice.value} onSelectionChange={(key) => { if (key !== null) choice.change(String(key)); }}>
-        <Label>{choice.label}</Label><Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
-        <Select.Popover><ListBox>{choice.items.map((item) => <ListBox.Item key={item.id} id={item.id} textValue={item.label}><span className="block min-w-0 truncate" title={item.label}>{item.label}</span><ListBox.ItemIndicator /></ListBox.Item>)}</ListBox></Select.Popover>
-      </Select>)}</div></section>
-    </div>,
-    appearance: <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5"><AppearanceControls options={options} update={update} onFont={onFont} removeFont={removeFont} fontStatus={fontStatus} setApplyUploadedFont={setApplyUploadedFont} applyUploadedFont={applyUploadedFont} fontError={fontError} /></div>,
-    modules: <div className="settings-panel grid min-w-0 content-start gap-4 p-4 sm:p-5">
-      <ModuleControls options={options} update={update} />
-    </div>,
-    export: <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5">
-      <div className="grid gap-1"><h2 className="m-0 text-base font-semibold">复制与导出</h2><p className="m-0 text-xs text-muted">使用未缩放的 720 px 排版渲染；复制为 PNG，可直接粘贴渲染结果。</p></div>
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">{[{ label: "图片格式", value: format, items: EXPORT_FORMATS, change: setFormat }, { label: "清晰度", value: String(scale), items: EXPORT_SCALES, change: (value: string) => setScale(Number(value)) }].map((choice) => <Select key={choice.label} fullWidth selectedKey={choice.value} onSelectionChange={(key) => { if (key !== null) choice.change(String(key)); }}><Label>{choice.label}</Label><Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger><Select.Popover><ListBox>{choice.items.map((item) => <ListBox.Item key={item.id} id={item.id} textValue={item.label}><span className="block min-w-0 truncate" title={item.label}>{item.label}</span><ListBox.ItemIndicator /></ListBox.Item>)}</ListBox></Select.Popover></Select>)}</div>
-      <Button isDisabled={!summary || busy} variant="primary" onPress={onExport}><DownloadSimpleIcon aria-hidden="true" size={16} weight="fill" />{busy ? "正在渲染…" : `${format.toUpperCase()} 导出小票`}</Button>
-      <Button isDisabled={!summary || busy} variant="secondary" onPress={onCopy}><ClipboardTextIcon aria-hidden="true" size={16} weight="fill" />复制渲染图片</Button>
-      <p className="m-0 text-sm text-muted" role="status" aria-live="polite">{exportStatus}</p>
-      {standalone && <p className="m-0 rounded-xl bg-surface-secondary px-3 py-2 text-xs text-muted">独立 Web 将文件下载至浏览器默认下载目录。</p>}
-    </div>,
-  };
-  return <SettingsPager section={section} onSection={onSection} pages={pages} />;
-}
-
-export type WorkspaceProps = {
+export type WorkspaceProps = Omit<PeriodControlsProps, "today"> & {
   options: Options;
   update: Update;
-  selection: UsageSelection;
   summary: UsageSummary | null;
   rawSummary: UsageSummary | null;
   catalogs: ModelCatalogEntry[];
@@ -218,28 +43,65 @@ export type WorkspaceProps = {
   refreshStatus: string;
   refreshing: boolean;
   refreshAvailable: boolean;
-  onPeriod(period: QuickPeriod): void;
-  onDate(value: string): void;
-  onRange(from: string, to: string): void;
-  onRefresh(): Promise<void>;
-  onImport(file?: File): void;
-  onRestoreSample(): void;
-  onReloadPrice(): void;
-  onExport(format: string, scale: number): void;
-  onCopy(scale: number): Promise<Blob>;
-  money(usd: number): string;
-  onFont(file?: File): Promise<string>;
+  onRefresh: () => Promise<void>;
+  onImport: (file?: File) => void;
+  onRestoreSample: () => void;
+  onReloadPrice: () => void;
+  exporter: ReceiptExporter;
+  money: (usd: number) => string;
+  onFont: (file: File) => Promise<string>;
 };
 
-export default function Workspace({ options, update, selection, summary, rawSummary, catalogs, priceConfig, priceError, catalogError, loadingPrice, refreshAvailable, saveStatus, assets, usageStatus, importStatus, usageLoading, refreshStatus, refreshing, onPeriod, onDate, onRange, onRefresh, onImport, onRestoreSample, onReloadPrice, onExport, onCopy, money, onFont }: WorkspaceProps): JSX.Element {
+export default function Workspace({
+  options,
+  update,
+  selection,
+  summary,
+  rawSummary,
+  catalogs,
+  priceConfig,
+  priceError,
+  catalogError,
+  loadingPrice,
+  refreshAvailable,
+  saveStatus,
+  assets,
+  usageStatus,
+  importStatus,
+  usageLoading,
+  refreshStatus,
+  refreshing,
+  onPeriod,
+  onDate,
+  onRange,
+  onRefresh,
+  onImport,
+  onRestoreSample,
+  onReloadPrice,
+  exporter,
+  money,
+  onFont,
+}: WorkspaceProps): JSX.Element {
   const [section, setSection] = useState("overview");
-  const [status, setStatus] = useState("");
-  const [format, setFormat] = useState("png");
-  const [scale, setScale] = useState(2);
-  const [busy, setBusy] = useState(false);
   const [copyPreview, setCopyPreview] = useState("");
-  const dataStatus = usageStatus || refreshStatus || importStatus || (usageLoading ? "正在读取用量…" : summary ? standalone ? "Web 示例账单 · 当前区间" : "网关数据已更新" : "等待账单数据");
-  useEffect(() => () => { if (copyPreview) URL.revokeObjectURL(copyPreview); }, [copyPreview]);
+  const exportPanel = useExportPanel(exporter, Boolean(summary), setCopyPreview);
+  const dataStatus =
+    usageStatus ||
+    refreshStatus ||
+    importStatus ||
+    (usageLoading
+      ? "正在读取用量…"
+      : summary
+        ? standalone
+          ? "Web 示例账单 · 当前区间"
+          : "网关数据已更新"
+        : "等待账单数据");
+  useEffect(
+    () => () => {
+      if (copyPreview) URL.revokeObjectURL(copyPreview);
+    },
+    [copyPreview],
+  );
   const [fontStatus, setFontStatus] = useState("");
   const [applyUploadedFont, setApplyUploadedFont] = useState(true);
   const previewFrame = useRef<HTMLDivElement>(null);
@@ -252,7 +114,9 @@ export default function Workspace({ options, update, selection, summary, rawSumm
     }
   });
   const today = summary?.today || new Intl.DateTimeFormat("sv-SE").format(new Date());
-  useEffect(() => { document.documentElement.classList.toggle("dark", dark); }, [dark]);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+  }, [dark]);
   useLayoutEffect(() => {
     const frame = previewFrame.current;
     const root = frame?.querySelector<HTMLElement>("#receipt-root");
@@ -277,63 +141,287 @@ export default function Workspace({ options, update, selection, summary, rawSumm
     };
   }, [options, summary]);
   const saveRule = (modelMappings: ModelMapping[]) => update({ modelMappings });
-  const uploadFont = async (file?: File) => { if (!file) return; setFontStatus("正在载入字体…"); try { const assetId = await onFont(file); const mime = file.type || (file.name.endsWith(".woff2") ? "font/woff2" : file.name.endsWith(".woff") ? "font/woff" : file.name.endsWith(".otf") ? "font/otf" : "font/ttf"); const font = { id: `custom-${assetId}`, name: file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "自定义字体", assetId, format: mime }; update({ customFonts: [...options.customFonts.filter((item) => item.id !== font.id), font], ...(applyUploadedFont ? { fontId: font.id } : {}), customFont: font.name, customFontId: assetId }); setFontStatus(`已添加 ${font.name}`); } catch (error) { setFontStatus(`上传失败：${message(error)}`); } };
-  const onFontChange = (file?: File) => { void uploadFont(file); };
-  const onExportClick = async () => { setBusy(true); setStatus("正在渲染小票…"); try { await onExport(format, scale); setStatus(`${format.toUpperCase()} 已生成。`); } catch (error) { setStatus(`导出失败：${message(error)}`); } finally { setBusy(false); } };
-  const onCopyClick = async () => {
-    setBusy(true);
-    setStatus("正在复制小票…");
+  const uploadFont = async (file?: File) => {
+    if (!file) return;
+    setFontStatus("正在载入字体…");
     try {
-      const preview = await copyReceipt(onCopy(scale), copyImageToBridge);
-      if (preview) {
-        setCopyPreview(URL.createObjectURL(preview));
-        setStatus("浏览器未允许自动复制，请在图片上右键或长按复制。");
-      } else {
-        setStatus("图片已复制，可以直接粘贴。");
-      }
+      const assetId = await onFont(file);
+      const mime =
+        file.type ||
+        (file.name.endsWith(".woff2")
+          ? "font/woff2"
+          : file.name.endsWith(".woff")
+            ? "font/woff"
+            : file.name.endsWith(".otf")
+              ? "font/otf"
+              : "font/ttf");
+      const font = {
+        id: `custom-${assetId}`,
+        name: file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "自定义字体",
+        assetId,
+        format: mime,
+      };
+      update({
+        customFonts: [...options.customFonts.filter((item) => item.id !== font.id), font],
+        ...(applyUploadedFont ? { fontId: font.id } : {}),
+        customFont: font.name,
+        customFontId: assetId,
+      });
+      setFontStatus(`已添加 ${font.name}`);
     } catch (error) {
-      setStatus(`复制失败：${message(error)}`);
-    } finally {
-      setBusy(false);
+      setFontStatus(`上传失败：${message(error)}`);
     }
   };
-  return <div className="workspace-shell min-h-dvh w-full bg-background text-foreground">
-    <header className="sticky top-0 z-40 flex min-h-16 w-full items-center justify-between gap-3 bg-background/95 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
-      <Link href="#receipt-preview" aria-label="转到小票预览"><ReceiptIcon aria-hidden="true" className="size-9 shrink-0" weight="fill" /><span className="grid min-w-0 gap-0.5"><span className="font-mono text-[10px] font-semibold tracking-[.14em] text-muted">MAGPIE GATEWAY</span><span className="truncate text-lg font-semibold tracking-tight">费用工作台</span></span></Link>
-      <div className="flex shrink-0 items-center gap-2"><span aria-live="polite" className={`hidden items-center gap-2 text-xs sm:flex ${dataStatus.includes("失败") ? "text-danger" : "text-muted"}`}><span className={`size-2 rounded-full ${dataStatus.includes("失败") ? "bg-danger" : summary ? "bg-success" : "bg-warning"}`} />{dataStatus.includes("失败") ? "读取异常" : summary ? "数据已载入" : "正在连接"}</span><Button isIconOnly aria-label={dark ? "切换浅色模式" : "切换深色模式"} onPress={() => { setDark((value) => { const next = !value; try { localStorage.setItem("receipt-theme", next ? "dark" : "light"); } catch {} return next; }); }} variant="tertiary">{dark ? <SunIcon aria-hidden="true" size={16} weight="fill" /> : <MoonStarsIcon aria-hidden="true" size={16} weight="fill" />}</Button><span aria-busy={refreshing || usageLoading || loadingPrice}><Button isIconOnly aria-label={!refreshAvailable ? "导入数据模式下无法刷新用量" : refreshing || usageLoading || loadingPrice ? "正在刷新用量和模型目录" : "刷新用量和模型目录"} isDisabled={!refreshAvailable || refreshing || usageLoading || loadingPrice} onPress={onRefresh} variant="tertiary">{refreshing || usageLoading || loadingPrice ? <Spinner size="sm" /> : <ArrowClockwiseIcon aria-hidden="true" size={16} weight="fill" />}</Button></span></div>
-    </header>
-    {standalone && <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 bg-accent-soft px-4 py-2 text-xs text-accent-soft-foreground sm:px-6 lg:px-8"><span className="flex items-center gap-2"><ReceiptIcon aria-hidden="true" className="size-4 shrink-0" weight="fill" />独立 Web · 示例账单可用，设置和上传资源保存在此浏览器。</span><Button variant="secondary" onPress={onRestoreSample}>恢复示例账单</Button></div>}
-    <main id="workspace" className="grid w-full grid-cols-1 items-start gap-5 px-3 py-5 sm:gap-8 sm:px-6 sm:py-7 min-[1200px]:grid-cols-[minmax(400px,35rem)_minmax(0,1fr)] 2xl:px-8">
-      <aside id="editor" className="sidebar grid min-w-0 grid-rows-[minmax(0,1fr)] min-[1200px]:sticky min-[1200px]:top-20 min-[1200px]:max-h-[calc(100dvh-5rem)]" aria-label="统计和小票控制面板">
-        <ScrollShadow hideScrollBar orientation="vertical" visibility="none">
-        <div className="grid min-w-0 content-start gap-4">
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]"><Card variant="transparent">
-          <Card.Header><div className="grid min-w-0 gap-1"><Card.Title>统计区间</Card.Title><Card.Description id="last-updated"><span className="block min-w-0 break-words" title={dataStatus}>{dataStatus}</span></Card.Description></div></Card.Header>
-          <Card.Content><div className="grid min-w-0 gap-4"><I18nProvider locale="zh-CN"><PeriodControls selection={selection} today={today} onPeriod={onPeriod} onDate={onDate} onRange={onRange} /></I18nProvider>
-            {standalone && <div className="grid min-w-0 gap-2"><div className="flex flex-wrap items-center justify-between gap-2"><p className="m-0 text-sm font-medium">导入 usage:day JSON</p><Button variant="tertiary" onPress={onRestoreSample}>使用示例数据</Button></div><FileTrigger aria-label="导入 usage:day JSON" acceptedFileTypes={["application/json"]} onSelect={(files) => onImport(files?.[0])}><Button variant="secondary">选择 JSON 文件</Button></FileTrigger><p className="m-0 text-xs leading-relaxed text-muted">选择一份 Magpie usage:day 响应 JSON 文件；不会上传，内容仅保存在本地浏览器会话。</p>{!refreshAvailable && <p className="m-0 text-xs text-muted">当前用量来自导入文件，已停用实时刷新；选择日期或切换区间可返回示例数据。</p>}</div>}
-          </div></Card.Content>
-        </Card></div>
-
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]"><Card variant="transparent"><SettingsTabs section={section} onSection={setSection} options={options} update={update} onFont={onFontChange} removeFont={(id) => update({ customFonts: options.customFonts.filter((font) => font.id !== id), fontId: options.fontId === id ? getReceiptTheme(options.themeId)?.fontId || "instrument-sans" : options.fontId })} fontStatus={fontStatus} setApplyUploadedFont={setApplyUploadedFont} applyUploadedFont={applyUploadedFont} fontError={assets.fontError} busy={busy} summary={summary} selection={selection} money={money} format={format} setFormat={setFormat} scale={scale} setScale={setScale} exportStatus={status} onExport={onExportClick} onCopy={onCopyClick} modelProps={{ catalog: catalogs, priceConfig, loading: loadingPrice, priceError, catalogError, rawSummary, mappings: options.modelMappings, onMappingsChange: saveRule, onReload: onReloadPrice, money }} /></Card></div>
-        <p className="m-0 px-1 text-sm text-muted" role="status" aria-live="polite">{saveStatus}</p>
+  const onFontChange = (file?: File) => {
+    void uploadFont(file);
+  };
+  return (
+    <div className="workspace-shell min-h-dvh w-full bg-background text-foreground">
+      <header className="sticky top-0 z-40 flex min-h-16 w-full items-center justify-between gap-3 bg-background/95 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+        <Link href="#receipt-preview" aria-label="转到小票预览">
+          <ReceiptIcon aria-hidden="true" className="size-9 shrink-0" weight="fill" />
+          <span className="grid min-w-0 gap-0.5">
+            <span className="font-mono text-[10px] font-semibold tracking-[.14em] text-muted">
+              MAGPIE GATEWAY
+            </span>
+            <span className="truncate text-lg font-semibold tracking-tight">费用工作台</span>
+          </span>
+        </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          <span
+            aria-live="polite"
+            className={`hidden items-center gap-2 text-xs sm:flex ${dataStatus.includes("失败") ? "text-danger" : "text-muted"}`}
+          >
+            <span
+              className={`size-2 rounded-full ${dataStatus.includes("失败") ? "bg-danger" : summary ? "bg-success" : "bg-warning"}`}
+            />
+            {dataStatus.includes("失败") ? "读取异常" : summary ? "数据已载入" : "正在连接"}
+          </span>
+          <Button
+            isIconOnly
+            aria-label={dark ? "切换浅色模式" : "切换深色模式"}
+            onPress={() => {
+              setDark((value) => {
+                const next = !value;
+                try {
+                  localStorage.setItem("receipt-theme", next ? "dark" : "light");
+                } catch {}
+                return next;
+              });
+            }}
+            variant="tertiary"
+          >
+            {dark ? (
+              <SunIcon aria-hidden="true" size={16} weight="fill" />
+            ) : (
+              <MoonStarsIcon aria-hidden="true" size={16} weight="fill" />
+            )}
+          </Button>
+          <span aria-busy={refreshing || usageLoading || loadingPrice}>
+            <Button
+              isIconOnly
+              aria-label={
+                !refreshAvailable
+                  ? "导入数据模式下无法刷新用量"
+                  : refreshing || usageLoading || loadingPrice
+                    ? "正在刷新用量和模型目录"
+                    : "刷新用量和模型目录"
+              }
+              isDisabled={!refreshAvailable || refreshing || usageLoading || loadingPrice}
+              onPress={onRefresh}
+              variant="tertiary"
+            >
+              {refreshing || usageLoading || loadingPrice ? (
+                <Spinner size="sm" />
+              ) : (
+                <ArrowClockwiseIcon aria-hidden="true" size={16} weight="fill" />
+              )}
+            </Button>
+          </span>
         </div>
-        </ScrollShadow>
-      </aside>
+      </header>
+      {standalone && (
+        <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 bg-accent-soft px-4 py-2 text-xs text-accent-soft-foreground sm:px-6 lg:px-8">
+          <span className="flex items-center gap-2">
+            <ReceiptIcon aria-hidden="true" className="size-4 shrink-0" weight="fill" />
+            独立 Web · 示例账单可用，设置和上传资源保存在此浏览器。
+          </span>
+          <Button variant="secondary" onPress={onRestoreSample}>
+            恢复示例账单
+          </Button>
+        </div>
+      )}
+      <main
+        id="workspace"
+        className="grid w-full grid-cols-1 items-start gap-5 px-3 py-5 sm:gap-8 sm:px-6 sm:py-7 min-[1200px]:grid-cols-[minmax(400px,35rem)_minmax(0,1fr)] 2xl:px-8"
+      >
+        <aside
+          id="editor"
+          className="sidebar grid min-w-0 grid-rows-[minmax(0,1fr)] min-[1200px]:sticky min-[1200px]:top-20 min-[1200px]:max-h-[calc(100dvh-5rem)]"
+          aria-label="统计和小票控制面板"
+        >
+          <ScrollShadow hideScrollBar orientation="vertical" visibility="none">
+            <div className="grid min-w-0 content-start gap-4">
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
+                <Card variant="transparent">
+                  <Card.Header>
+                    <div className="grid min-w-0 gap-1">
+                      <Card.Title>统计区间</Card.Title>
+                      <Card.Description id="last-updated">
+                        <span className="block min-w-0 break-words" title={dataStatus}>
+                          {dataStatus}
+                        </span>
+                      </Card.Description>
+                    </div>
+                  </Card.Header>
+                  <Card.Content>
+                    <div className="grid min-w-0 gap-4">
+                      <I18nProvider locale="zh-CN">
+                        <PeriodControls
+                          selection={selection}
+                          today={today}
+                          onPeriod={onPeriod}
+                          onDate={onDate}
+                          onRange={onRange}
+                        />
+                      </I18nProvider>
+                      {standalone && (
+                        <div className="grid min-w-0 gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="m-0 text-sm font-medium">导入 usage:day JSON</p>
+                            <Button variant="tertiary" onPress={onRestoreSample}>
+                              使用示例数据
+                            </Button>
+                          </div>
+                          <FileTrigger
+                            aria-label="导入 usage:day JSON"
+                            acceptedFileTypes={["application/json"]}
+                            onSelect={(files) => onImport(files?.[0])}
+                          >
+                            <Button variant="secondary">选择 JSON 文件</Button>
+                          </FileTrigger>
+                          <p className="m-0 text-xs leading-relaxed text-muted">
+                            选择一份 Magpie usage:day 响应 JSON
+                            文件；不会上传，内容仅保存在本地浏览器会话。
+                          </p>
+                          {!refreshAvailable && (
+                            <p className="m-0 text-xs text-muted">
+                              当前用量来自导入文件，已停用实时刷新；选择日期或切换区间可返回示例数据。
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </Card.Content>
+                </Card>
+              </div>
 
-      <section id="receipt-preview" className="receipt-column grid min-w-0 content-start gap-3" aria-label="小票预览"><div className="flex min-w-0 flex-wrap items-end justify-between gap-2 px-1"><div className="grid gap-0.5"><span className="font-mono text-[10px] font-semibold tracking-[.14em] text-muted">LIVE PREVIEW</span><h1 className="m-0 text-xl font-semibold tracking-tight">小票预览</h1></div><span className="text-xs tabular-nums text-muted">720 px · 等比缩放</span></div><div id="receipt-frame" ref={previewFrame} className="receipt-frame relative min-w-0 w-full overflow-hidden rounded-sm bg-surface-secondary shadow-xl"><div id="receipt-root"><Receipt options={options} summary={summary} selection={selection} priceConfigError={priceError} loadError={usageStatus.includes("读取失败") ? usageStatus : ""} /></div></div></section>
-    </main>
-    <Modal.Backdrop isOpen={Boolean(copyPreview)} onOpenChange={(open) => { if (!open) setCopyPreview(""); }}>
-      <Modal.Container scroll="inside">
-        <Modal.Dialog>
-          <Modal.CloseTrigger />
-          <Modal.Header><Modal.Heading>复制小票图片</Modal.Heading></Modal.Header>
-          <Modal.Body>
-            <p className="text-sm text-muted">浏览器未允许自动复制。请右键或长按下方小票，选择「复制图片」。</p>
-            {copyPreview && <img className="h-auto w-full" src={copyPreview} alt="已渲染的 PNG 小票" />}
-          </Modal.Body>
-          <Modal.Footer><Button slot="close" variant="secondary">关闭</Button></Modal.Footer>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
-  </div>;
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
+                <Card variant="transparent">
+                  <SettingsTabs
+                    section={section}
+                    onSection={setSection}
+                    options={options}
+                    update={update}
+                    onFont={onFontChange}
+                    removeFont={(id) =>
+                      update({
+                        customFonts: options.customFonts.filter((font) => font.id !== id),
+                        fontId:
+                          options.fontId === id
+                            ? getReceiptTheme(options.themeId)?.fontId || "instrument-sans"
+                            : options.fontId,
+                      })
+                    }
+                    fontStatus={fontStatus}
+                    setApplyUploadedFont={setApplyUploadedFont}
+                    applyUploadedFont={applyUploadedFont}
+                    fontError={assets.fontError}
+                    summary={summary}
+                    selection={selection}
+                    money={money}
+                    exportPanel={exportPanel}
+                    modelProps={{
+                      catalog: catalogs,
+                      priceConfig,
+                      loading: loadingPrice,
+                      priceError,
+                      catalogError,
+                      rawSummary,
+                      mappings: options.modelMappings,
+                      onMappingsChange: saveRule,
+                      onReload: onReloadPrice,
+                      money,
+                    }}
+                  />
+                </Card>
+              </div>
+              <p className="m-0 px-1 text-sm text-muted" role="status" aria-live="polite">
+                {saveStatus}
+              </p>
+            </div>
+          </ScrollShadow>
+        </aside>
+
+        <section
+          id="receipt-preview"
+          className="receipt-column grid min-w-0 content-start gap-3"
+          aria-label="小票预览"
+        >
+          <div className="flex min-w-0 flex-wrap items-end justify-between gap-2 px-1">
+            <div className="grid gap-0.5">
+              <span className="font-mono text-[10px] font-semibold tracking-[.14em] text-muted">
+                LIVE PREVIEW
+              </span>
+              <h1 className="m-0 text-xl font-semibold tracking-tight">小票预览</h1>
+            </div>
+            <span className="text-xs tabular-nums text-muted">720 px · 等比缩放</span>
+          </div>
+          <div
+            id="receipt-frame"
+            ref={previewFrame}
+            className="receipt-frame relative min-w-0 w-full overflow-hidden rounded-sm bg-surface-secondary shadow-xl"
+          >
+            <div id="receipt-root">
+              <Receipt
+                options={options}
+                summary={summary}
+                selection={selection}
+                priceConfigError={priceError}
+                loadError={usageStatus.includes("读取失败") ? usageStatus : ""}
+              />
+            </div>
+          </div>
+        </section>
+      </main>
+      <Modal.Backdrop
+        isOpen={Boolean(copyPreview)}
+        onOpenChange={(open) => {
+          if (!open) setCopyPreview("");
+        }}
+      >
+        <Modal.Container scroll="inside">
+          <Modal.Dialog>
+            <Modal.CloseTrigger />
+            <Modal.Header>
+              <Modal.Heading>复制小票图片</Modal.Heading>
+            </Modal.Header>
+            <Modal.Body>
+              <p className="text-sm text-muted">
+                浏览器未允许自动复制。请右键或长按下方小票，选择「复制图片」。
+              </p>
+              {copyPreview && (
+                <img className="h-auto w-full" src={copyPreview} alt="已渲染的 PNG 小票" />
+              )}
+            </Modal.Body>
+            <Modal.Footer>
+              <Button slot="close" variant="secondary">
+                关闭
+              </Button>
+            </Modal.Footer>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </div>
+  );
 }

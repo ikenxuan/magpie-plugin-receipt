@@ -23,7 +23,7 @@ export function fail(message: string, status = 400): ServiceError {
 }
 
 export function serviceError(error: unknown): ServiceError {
-  return error instanceof Error ? error as ServiceError : new Error(String(error));
+  return error instanceof Error ? (error as ServiceError) : new Error(String(error));
 }
 
 export function sendJson(response: ServerResponse, value: unknown, status = 200): void {

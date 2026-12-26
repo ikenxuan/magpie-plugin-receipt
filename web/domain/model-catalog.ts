@@ -22,23 +22,31 @@ export type PriceConfig = PriceConfigData & { data?: PriceConfigData };
 export function normalizeModelCatalog(payload: unknown): ModelCatalogEntry[] {
   const source = asRecord(payload);
   const rows = records<UnknownRecord>(source.data || source.models || payload);
-  return rows.map((item): ModelCatalogEntry | null => {
-    const modelId = typeof item.model_name === "string" ? item.model_name.trim() : "";
-    if (!modelId) return null;
-    return {
-      id: modelId,
-      name: modelId,
-      vendor: typeof item.vendor_name === "string" ? item.vendor_name.trim() : "",
-      description: typeof item.description === "string" ? item.description.trim() : "",
-      icon: typeof item.icon === "string" ? item.icon.trim() : "",
-      tags: typeof item.tags === "string"
-        ? item.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean)
-        : Array.isArray(item.tags) ? item.tags.map((tag: unknown) => String(tag).trim()).filter(Boolean) : [],
-      endpoints: Array.isArray(item.endpoints) ? item.endpoints : [],
-      status: Number(item.status) || 0,
-      nameRule: Number(item.name_rule) || 0,
-    };
-  }).filter((item): item is ModelCatalogEntry => item !== null);
+  return rows
+    .map((item): ModelCatalogEntry | null => {
+      const modelId = typeof item.model_name === "string" ? item.model_name.trim() : "";
+      if (!modelId) return null;
+      return {
+        id: modelId,
+        name: modelId,
+        vendor: typeof item.vendor_name === "string" ? item.vendor_name.trim() : "",
+        description: typeof item.description === "string" ? item.description.trim() : "",
+        icon: typeof item.icon === "string" ? item.icon.trim() : "",
+        tags:
+          typeof item.tags === "string"
+            ? item.tags
+                .split(/[,，]/)
+                .map((tag) => tag.trim())
+                .filter(Boolean)
+            : Array.isArray(item.tags)
+              ? item.tags.map((tag: unknown) => String(tag).trim()).filter(Boolean)
+              : [],
+        endpoints: Array.isArray(item.endpoints) ? item.endpoints : [],
+        status: Number(item.status) || 0,
+        nameRule: Number(item.name_rule) || 0,
+      };
+    })
+    .filter((item): item is ModelCatalogEntry => item !== null);
 }
 
 export function findCatalogModel(catalog: unknown, modelId: string): ModelCatalogEntry | null {
@@ -53,7 +61,9 @@ export function findCatalogModel(catalog: unknown, modelId: string): ModelCatalo
 }
 
 function normalizedModelKey(value: string): string {
-  return String(value || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 export function resolvePriceModel(
@@ -63,7 +73,8 @@ export function resolvePriceModel(
   modelCatalog: ModelCatalogEntry[] = [],
 ): string {
   const config = priceConfig?.data || priceConfig || {};
-  const expressions = config.billing_expr && typeof config.billing_expr === "object" ? config.billing_expr : {};
+  const expressions =
+    config.billing_expr && typeof config.billing_expr === "object" ? config.billing_expr : {};
   const groupName = String(name || "").trim();
   if (groupName && Object.hasOwn(expressions, groupName)) return groupName;
   const group = normalizedModelKey(groupName);
@@ -81,13 +92,18 @@ export function resolvePriceModel(
   const match = folded.get(group);
   if (match && Object.hasOwn(expressions, match)) return match;
   if (group) {
-    const available = models.filter((item) => normalizedModelKey(item.vendor) === group
-      && Object.hasOwn(expressions, item.id)
-      && !item.tags?.some((tag) => /已弃用|deprecated/i.test(tag)));
+    const available = models.filter(
+      (item) =>
+        normalizedModelKey(item.vendor) === group &&
+        Object.hasOwn(expressions, item.id) &&
+        !item.tags?.some((tag) => /已弃用|deprecated/i.test(tag)),
+    );
     if (available.length === 1) return available[0].id;
   }
 
-  const candidates = (Array.isArray(modelIds) ? modelIds : []).map((id) => String(id || "").trim()).filter(Boolean);
+  const candidates = (Array.isArray(modelIds) ? modelIds : [])
+    .map((id) => String(id || "").trim())
+    .filter(Boolean);
   for (const candidate of candidates) {
     if (Object.hasOwn(expressions, candidate)) return candidate;
   }

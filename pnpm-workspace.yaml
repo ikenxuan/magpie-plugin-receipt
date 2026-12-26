@@ -3,7 +3,7 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - tailwind-variants@4.2.1
 packageExtensions:
-  '@lobehub/icons':
+  "@lobehub/icons":
     peerDependenciesMeta:
-      '@lobehub/ui':
+      "@lobehub/ui":
         optional: true

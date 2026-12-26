@@ -35,17 +35,40 @@ function billingTokens(source: string): BillingToken[] {
   while (index < source.length) {
     const rest = source.slice(index);
     const whitespace = rest.match(/^\s+/);
-    if (whitespace) { index += whitespace[0].length; continue; }
+    if (whitespace) {
+      index += whitespace[0].length;
+      continue;
+    }
     const number = rest.match(/^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i);
-    if (number) { tokens.push({ type: "number", value: Number(number[0]) }); index += number[0].length; continue; }
+    if (number) {
+      tokens.push({ type: "number", value: Number(number[0]) });
+      index += number[0].length;
+      continue;
+    }
     const string = rest.match(/^"([^"\\]*(?:\\.[^"\\]*)*)"/);
-    if (string) { tokens.push({ type: "string", value: string[1].replace(/\\(["\\])/g, "$1") }); index += string[0].length; continue; }
+    if (string) {
+      tokens.push({ type: "string", value: string[1].replace(/\\(["\\])/g, "$1") });
+      index += string[0].length;
+      continue;
+    }
     const identifier = rest.match(/^[A-Za-z_][A-Za-z0-9_]*/);
-    if (identifier) { tokens.push({ type: "identifier", value: identifier[0] }); index += identifier[0].length; continue; }
+    if (identifier) {
+      tokens.push({ type: "identifier", value: identifier[0] });
+      index += identifier[0].length;
+      continue;
+    }
     const operator = ["<=", ">=", "==", "!=", "&&", "||"].find((value) => rest.startsWith(value));
-    if (operator) { tokens.push({ type: "operator", value: operator }); index += operator.length; continue; }
+    if (operator) {
+      tokens.push({ type: "operator", value: operator });
+      index += operator.length;
+      continue;
+    }
     const character = rest[0];
-    if (character && "+-*/%<>()?,:!".includes(character)) { tokens.push({ type: "operator", value: character }); index += 1; continue; }
+    if (character && "+-*/%<>()?,:!".includes(character)) {
+      tokens.push({ type: "operator", value: character });
+      index += 1;
+      continue;
+    }
     throw new Error(`Unsupported billing expression token near ${rest.slice(0, 16)}`);
   }
   tokens.push({ type: "eof", value: "" });
@@ -53,26 +76,34 @@ function billingTokens(source: string): BillingToken[] {
 }
 
 export function billingIdentifiers(expression: string): Set<string> {
-  return new Set(billingTokens(expression).filter((token) => token.type === "identifier").map((token) => String(token.value)));
+  return new Set(
+    billingTokens(expression)
+      .filter((token) => token.type === "identifier")
+      .map((token) => String(token.value)),
+  );
 }
 
 function billingValue(value: BillingValue): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("Invalid numeric billing value");
+  if (typeof value !== "number" || !Number.isFinite(value))
+    throw new Error("Invalid numeric billing value");
   return value;
 }
 
 function zonedTimeParts(date: Date, zone: string): Record<string, string> {
-  const format = (timeZone: string): Record<string, string> => Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      weekday: "short",
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
-      minute: "numeric",
-      hourCycle: "h23",
-    }).formatToParts(date).map((part) => [part.type, part.value]),
-  );
+  const format = (timeZone: string): Record<string, string> =>
+    Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        weekday: "short",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        hourCycle: "h23",
+      })
+        .formatToParts(date)
+        .map((part) => [part.type, part.value]),
+    );
   try {
     return format(zone.trim() || "UTC");
   } catch {
@@ -81,15 +112,31 @@ function zonedTimeParts(date: Date, zone: string): Record<string, string> {
 }
 
 const WEEKDAY_INDEX: Record<string, number> = {
-  Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6,
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
 };
 
-export function evaluateBillingExpression(expression: string, usage: BillingUsage = {}, at: Date = new Date()): number {
-  if (typeof expression !== "string" || !expression.trim()) throw new Error("Billing expression is empty");
+export function evaluateBillingExpression(
+  expression: string,
+  usage: BillingUsage = {},
+  at: Date = new Date(),
+): number {
+  if (typeof expression !== "string" || !expression.trim())
+    throw new Error("Billing expression is empty");
   const tokens = billingTokens(expression.trim().replace(/^v1:/, ""));
-  const identifiers = new Set(tokens.filter((token) => token.type === "identifier").map((token) => token.value));
-  if (identifiers.has("image_count") && usage.imageCount !== undefined
-      && (!Number.isInteger(usage.imageCount) || usage.imageCount < 1 || usage.imageCount > 128)) {
+  const identifiers = new Set(
+    tokens.filter((token) => token.type === "identifier").map((token) => token.value),
+  );
+  if (
+    identifiers.has("image_count") &&
+    usage.imageCount !== undefined &&
+    (!Number.isInteger(usage.imageCount) || usage.imageCount < 1 || usage.imageCount > 128)
+  ) {
     throw new Error("Invalid image count");
   }
   let cursor = 0;
@@ -104,20 +151,36 @@ export function evaluateBillingExpression(expression: string, usage: BillingUsag
   const shortWrite = Math.max(0, positive(usage.cacheWrite) - write1h - write12h);
   const imageInput = positive(usage.imageInput);
   const imageCache = positive(usage.imageCacheRead);
-  const imageSplit = identifiers.has("img_cr") && imageCache <= cacheRead && imageCache <= imageInput ? imageCache : 0;
-  const billableWrite = shortWrite + (identifiers.has("cc1h") ? 0 : write1h * 1.6)
-    + (identifiers.has("cc12h") ? 0 : write12h * 2);
+  const imageSplit =
+    identifiers.has("img_cr") && imageCache <= cacheRead && imageCache <= imageInput
+      ? imageCache
+      : 0;
+  const billableWrite =
+    shortWrite +
+    (identifiers.has("cc1h") ? 0 : write1h * 1.6) +
+    (identifiers.has("cc12h") ? 0 : write12h * 2);
   const separateCache = usage.input !== undefined || usage.promptTokens === undefined;
   const input = positive(usage.input ?? usage.promptTokens);
   const len = separateCache ? input + cacheRead + shortWrite + write1h + write12h : input;
   const vars = {
-    p: Math.max(0, len - cacheRead - shortWrite - write1h - write12h
-      + (identifiers.has("cr") ? 0 : cacheRead - imageSplit) + (identifiers.has("cc") ? 0 : billableWrite)
-      - (identifiers.has("ai") ? positive(usage.audioInput) : 0)
-      - (identifiers.has("img") ? imageInput - imageSplit : 0)),
-    c: Math.max(0, positive(usage.output ?? usage.completionTokens)
-      - (identifiers.has("ao") ? positive(usage.audioOutput) : 0)
-      - (identifiers.has("img_o") ? positive(usage.imageOutput) : 0)),
+    p: Math.max(
+      0,
+      len -
+        cacheRead -
+        shortWrite -
+        write1h -
+        write12h +
+        (identifiers.has("cr") ? 0 : cacheRead - imageSplit) +
+        (identifiers.has("cc") ? 0 : billableWrite) -
+        (identifiers.has("ai") ? positive(usage.audioInput) : 0) -
+        (identifiers.has("img") ? imageInput - imageSplit : 0),
+    ),
+    c: Math.max(
+      0,
+      positive(usage.output ?? usage.completionTokens) -
+        (identifiers.has("ao") ? positive(usage.audioOutput) : 0) -
+        (identifiers.has("img_o") ? positive(usage.imageOutput) : 0),
+    ),
     cr: cacheRead - imageSplit,
     cc: billableWrite,
     cc1h: write1h,
@@ -130,45 +193,76 @@ export function evaluateBillingExpression(expression: string, usage: BillingUsag
     img_o: positive(usage.imageOutput),
     image_count: usage.imageCount === undefined ? 1 : positive(usage.imageCount),
   };
-  const parameters = usage.params && typeof usage.params === "object"
-    ? usage.params
-    : (usage.parameters && typeof usage.parameters === "object" ? usage.parameters : {});
+  const parameters =
+    usage.params && typeof usage.params === "object"
+      ? usage.params
+      : usage.parameters && typeof usage.parameters === "object"
+        ? usage.parameters
+        : {};
   const date = at instanceof Date && Number.isFinite(at.getTime()) ? at : new Date();
   const zones = new Map<string, Record<string, string>>();
   const call = (name: string, args: BillingValue[]): BillingValue => {
     const arity = ["tier", "has", "max", "min"].includes(name) ? 2 : 1;
     if (args.length !== arity) throw new Error(`Invalid billing arguments: ${name}`);
     switch (name) {
-      case "tier": return billingValue(args[1]);
-      case "fixed": return billingValue(args[0]) * 1_000_000;
+      case "tier":
+        return billingValue(args[1]);
+      case "fixed":
+        return billingValue(args[0]) * 1_000_000;
       case "param": {
         const key = String(args[0] ?? "").trim();
         return Object.hasOwn(parameters, key) ? parameters[key] : null;
       }
       case "header": {
-        const key = String(args[0] ?? "").trim().toLocaleLowerCase();
-        const value = Object.entries(usage.headers || {}).find(([name]) => name.trim().toLocaleLowerCase() === key)?.[1];
+        const key = String(args[0] ?? "")
+          .trim()
+          .toLocaleLowerCase();
+        const value = Object.entries(usage.headers || {}).find(
+          ([name]) => name.trim().toLocaleLowerCase() === key,
+        )?.[1];
         return value ?? "";
       }
-      case "has": return args[0] !== null && args[1] !== null && String(args[1]) !== "" && String(args[0]).includes(String(args[1]));
-      case "hour": case "minute": case "weekday": case "month": case "day": {
+      case "has":
+        return (
+          args[0] !== null &&
+          args[1] !== null &&
+          String(args[1]) !== "" &&
+          String(args[0]).includes(String(args[1]))
+        );
+      case "hour":
+      case "minute":
+      case "weekday":
+      case "month":
+      case "day": {
         const zone = String(args[0] ?? "UTC");
         const parts = zones.get(zone) ?? zonedTimeParts(date, zone);
         zones.set(zone, parts);
         return name === "weekday" ? WEEKDAY_INDEX[parts.weekday] : Number(parts[name]);
       }
-      case "max": return Math.max(billingValue(args[0]), billingValue(args[1]));
-      case "min": return Math.min(billingValue(args[0]), billingValue(args[1]));
-      case "abs": return Math.abs(billingValue(args[0]));
-      case "ceil": return Math.ceil(billingValue(args[0]));
-      case "floor": return Math.floor(billingValue(args[0]));
-      default: throw new Error(`Unsupported billing function: ${name}`);
+      case "max":
+        return Math.max(billingValue(args[0]), billingValue(args[1]));
+      case "min":
+        return Math.min(billingValue(args[0]), billingValue(args[1]));
+      case "abs":
+        return Math.abs(billingValue(args[0]));
+      case "ceil":
+        return Math.ceil(billingValue(args[0]));
+      case "floor":
+        return Math.floor(billingValue(args[0]));
+      default:
+        throw new Error(`Unsupported billing function: ${name}`);
     }
   };
   const primary = (): BillingValue => {
     const token = peek();
-    if (token.type === "number") { take(); return token.value; }
-    if (token.type === "string") { take(); return token.value; }
+    if (token.type === "number") {
+      take();
+      return token.value;
+    }
+    if (token.type === "string") {
+      take();
+      return token.value;
+    }
     if (token.type === "identifier") {
       take();
       if (peek().value !== "(") {
@@ -180,36 +274,73 @@ export function evaluateBillingExpression(expression: string, usage: BillingUsag
       }
       take("(");
       const args: BillingValue[] = [];
-      if (peek().value !== ")") { do { args.push(expressionPart(0)); } while (peek().value === "," && (take(","), true)); }
+      if (peek().value !== ")") {
+        do {
+          args.push(expressionPart(0));
+        } while (peek().value === "," && (take(","), true));
+      }
       take(")");
       return call(token.value, args);
     }
-    if (token.value === "(") { take(); const value = expressionPart(0); take(")"); return value; }
+    if (token.value === "(") {
+      take();
+      const value = expressionPart(0);
+      take(")");
+      return value;
+    }
     if (token.value === "+" || token.value === "-" || token.value === "!") {
       take();
       const value = primary();
-      if (token.value === "!") return !Boolean(value);
+      if (token.value === "!") return !value;
       return token.value === "-" ? -billingValue(value) : billingValue(value);
     }
     throw new Error("Expected billing expression value");
   };
-  const precedence: Record<string, number> = { "||": 1, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6 };
+  const precedence: Record<string, number> = {
+    "||": 1,
+    "&&": 2,
+    "==": 3,
+    "!=": 3,
+    "<": 4,
+    "<=": 4,
+    ">": 4,
+    ">=": 4,
+    "+": 5,
+    "-": 5,
+    "*": 6,
+    "/": 6,
+    "%": 6,
+  };
   const apply = (operator: string, left: BillingValue, right: BillingValue): BillingValue => {
     switch (operator) {
-      case "||": return Boolean(left) || Boolean(right);
-      case "&&": return Boolean(left) && Boolean(right);
-      case "==": return left === right;
-      case "!=": return left !== right;
-      case "<": return Number(left) < Number(right);
-      case "<=": return Number(left) <= Number(right);
-      case ">": return Number(left) > Number(right);
-      case ">=": return Number(left) >= Number(right);
-      case "+": return billingValue(left) + billingValue(right);
-      case "-": return billingValue(left) - billingValue(right);
-      case "*": return billingValue(left) * billingValue(right);
-      case "/": return billingValue(left) / billingValue(right);
-      case "%": return billingValue(left) % billingValue(right);
-      default: throw new Error(`Unsupported billing operator: ${operator}`);
+      case "||":
+        return Boolean(left) || Boolean(right);
+      case "&&":
+        return Boolean(left) && Boolean(right);
+      case "==":
+        return left === right;
+      case "!=":
+        return left !== right;
+      case "<":
+        return Number(left) < Number(right);
+      case "<=":
+        return Number(left) <= Number(right);
+      case ">":
+        return Number(left) > Number(right);
+      case ">=":
+        return Number(left) >= Number(right);
+      case "+":
+        return billingValue(left) + billingValue(right);
+      case "-":
+        return billingValue(left) - billingValue(right);
+      case "*":
+        return billingValue(left) * billingValue(right);
+      case "/":
+        return billingValue(left) / billingValue(right);
+      case "%":
+        return billingValue(left) % billingValue(right);
+      default:
+        throw new Error(`Unsupported billing operator: ${operator}`);
     }
   };
   function expressionPart(minPrecedence: number): BillingValue {
@@ -217,7 +348,12 @@ export function evaluateBillingExpression(expression: string, usage: BillingUsag
     while (true) {
       const operator = peek().value;
       if (operator === "?" && minPrecedence <= 0) {
-        take("?"); const yes = expressionPart(0); take(":"); const no = expressionPart(0); left = Boolean(left) ? yes : no; continue;
+        take("?");
+        const yes = expressionPart(0);
+        take(":");
+        const no = expressionPart(0);
+        left = left ? yes : no;
+        continue;
       }
       const current = precedence[String(operator)];
       if (!current || current < minPrecedence) break;

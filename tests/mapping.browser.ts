@@ -11,13 +11,20 @@ import { magpieBaseStyles } from "./fixtures/magpie-base.ts";
 const ids = ["deepseek-v4.1-flash", "vendor/deepseek-v4.1-flash-free"];
 const longCatalogId = `deepseek-${"upstream-id-".repeat(16)}flash`;
 const longPriceId = `price-${"provider-specific-".repeat(16)}flash`;
-const longModelDescription = "DeepSeek provider-specific compatibility model with a deliberately long model interface description for narrow popover regression checks. ".repeat(2);
+const longModelDescription =
+  "DeepSeek provider-specific compatibility model with a deliberately long model interface description for narrow popover regression checks. ".repeat(
+    2,
+  );
 const expandedCatalog = Array.from({ length: 1200 }, (_, index) => ({
   model_name: `catalog-${index % 2 ? "deepseek" : "minimax"}-model-${String(index).padStart(3, "0")}`,
   vendor_name: index % 2 ? "DeepSeek" : "MiniMax",
   description: `Official model interface ${index} · ${index % 2 ? "DeepSeek" : "MiniMax"}`,
 }));
-expandedCatalog.push({ model_name: longCatalogId, vendor_name: "DeepSeek", description: longModelDescription });
+expandedCatalog.push({
+  model_name: longCatalogId,
+  vendor_name: "DeepSeek",
+  description: longModelDescription,
+});
 const expandedPrices = Object.fromEntries([
   ...expandedCatalog.map((model, index) => [model.model_name, `p * ${0.05 + (index % 5) / 100}`]),
   [longPriceId, "p * 0.33"],
@@ -26,27 +33,74 @@ const metadata = {
   vendors: [{ name: "DeepSeek" }, { name: "MiniMax" }],
   models: [
     { model_name: "DeepSeek-Flash", vendor_name: "MiniMax" },
-    { model_name: "deepseek-flash", vendor_name: "DeepSeek", description: "DeepSeek V4.1 Flash", tags: "工具,推理" },
+    {
+      model_name: "deepseek-flash",
+      vendor_name: "DeepSeek",
+      description: "DeepSeek V4.1 Flash",
+      tags: "工具,推理",
+    },
     { model_name: ids[0], vendor_name: "DeepSeek", description: "Official directory overlap" },
     ...expandedCatalog,
   ],
-  prices: { billing_expr: {
-    "DeepSeek-Flash": "p * 0.9",
-    "deepseek-flash": 'tier("standard", p * 0.15 + cr * 0.003 + c * 0.6)',
-    [ids[0]]: "p * 0.2",
-    ...expandedPrices,
-  } },
+  prices: {
+    billing_expr: {
+      "DeepSeek-Flash": "p * 0.9",
+      "deepseek-flash": 'tier("standard", p * 0.15 + cr * 0.003 + c * 0.6)',
+      [ids[0]]: "p * 0.2",
+      ...expandedPrices,
+    },
+  },
 };
 const observedModels = [
-  { model: ids[0], providerId: "deepseek", providerName: "DeepSeek", calls: 1, cost: 2, input: 500_000, output: 100_000, cacheRead: 150_000 },
-  { model: ids[0], providerId: "relay", providerName: "备用网关", calls: 0, cost: 0, input: 0, output: 0, cacheRead: 0 },
-  { model: ids[1], providerId: "minimax", providerName: "MiniMax", calls: 1, cost: 2, input: 500_000, output: 100_000, cacheRead: 150_000 },
-  { model: "relay/customClaudeV5", providerId: "relay", providerName: "备用网关", calls: 0, cost: 0, input: 0, output: 0, cacheRead: 0 },
+  {
+    model: ids[0],
+    providerId: "deepseek",
+    providerName: "DeepSeek",
+    calls: 1,
+    cost: 2,
+    input: 500_000,
+    output: 100_000,
+    cacheRead: 150_000,
+  },
+  {
+    model: ids[0],
+    providerId: "relay",
+    providerName: "备用网关",
+    calls: 0,
+    cost: 0,
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+  },
+  {
+    model: ids[1],
+    providerId: "minimax",
+    providerName: "MiniMax",
+    calls: 1,
+    cost: 2,
+    input: 500_000,
+    output: 100_000,
+    cacheRead: 150_000,
+  },
+  {
+    model: "relay/customClaudeV5",
+    providerId: "relay",
+    providerName: "备用网关",
+    calls: 0,
+    cost: 0,
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+  },
 ];
 
 async function isolatedPlugin(context: TestContext) {
   const directory = await mkdtemp(path.join(tmpdir(), "receipt-ui-"));
-  const service = await startReceiptServer({ directory, pageDirectory: fileURLToPath(new URL("../dist/page/", import.meta.url)), port: 0, downloads: directory,
+  const service = await startReceiptServer({
+    directory,
+    pageDirectory: fileURLToPath(new URL("../dist/page/", import.meta.url)),
+    port: 0,
+    downloads: directory,
     metadataFetcher: async (type) => ({ success: true, data: metadata[type] }),
   });
   context.after(async () => {
@@ -56,11 +110,16 @@ async function isolatedPlugin(context: TestContext) {
   });
   const base = `http://127.0.0.1:${service.port}`;
   const bridge = `${base}/_magpie/plugin/${"a".repeat(32)}/_magpie/bridge.js`;
-  const browser = await chromium.launch(process.env.RECEIPT_BROWSER
-    ? { executablePath: process.env.RECEIPT_BROWSER }
-    : { channel: "chrome" });
+  const browser = await chromium.launch(
+    process.env.RECEIPT_BROWSER
+      ? { executablePath: process.env.RECEIPT_BROWSER }
+      : { channel: "chrome" },
+  );
   context.after(() => browser.close());
-  const browserContext = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: "block" });
+  const browserContext = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    serviceWorkers: "block",
+  });
   await browserContext.route("**/*", async (route) => {
     const url = route.request().url();
     const { origin, pathname, search } = new URL(url);
@@ -69,10 +128,14 @@ async function isolatedPlugin(context: TestContext) {
       if (origin === base) return route.continue();
       if (pathname === "/api/events") return route.fulfill({ status: 204 });
       const session = route.request().headers()["x-receipt-session"];
-      const response = await browserContext.request.get(`${base}${pathname}${search}`, { headers: session ? { "x-receipt-session": session } : {} });
+      const response = await browserContext.request.get(`${base}${pathname}${search}`, {
+        headers: session ? { "x-receipt-session": session } : {},
+      });
       return route.fulfill({ response });
     }
-    return route.fulfill({ contentType: "text/javascript", body: `
+    return route.fulfill({
+      contentType: "text/javascript",
+      body: `
       const base = document.createElement('style');
       base.dataset.magpie = 'base';
       base.textContent = ${JSON.stringify(magpieBaseStyles)};
@@ -98,7 +161,8 @@ async function isolatedPlugin(context: TestContext) {
         return { from: range.from, date, today: '2026-12-25', calls: 2, cost: 4, input: 1000000, output: 200000, cacheRead: 300000, days,
           agents: [{ models: ${JSON.stringify(observedModels)} }] };
       }
-    };` });
+    };`,
+    });
   });
   return { browserContext, base, bridge, directory };
 }
@@ -113,20 +177,42 @@ test("retains Magpie wall and panel transparency while removing base control def
       const bridgeStyle = document.querySelector<HTMLStyleElement>('style[data-magpie="base"]')!;
       return {
         disabled: bridgeStyle.sheet?.disabled,
-        selectors: [...(bridgeStyle.sheet?.cssRules || [])].map((rule) => (rule as CSSStyleRule).selectorText),
-        backgrounds: ["html", "body", ".workspace-shell"].map((selector) =>
-          getComputedStyle(document.querySelector(selector)!).backgroundColor),
-        bodySpacing: [getComputedStyle(document.body).margin, getComputedStyle(document.body).padding],
+        selectors: [...(bridgeStyle.sheet?.cssRules || [])].map(
+          (rule) => (rule as CSSStyleRule).selectorText,
+        ),
+        backgrounds: ["html", "body", ".workspace-shell"].map(
+          (selector) => getComputedStyle(document.querySelector(selector)!).backgroundColor,
+        ),
+        bodySpacing: [
+          getComputedStyle(document.body).margin,
+          getComputedStyle(document.body).padding,
+        ],
       };
     });
     assert.equal(styles.disabled, false, `${mode} should keep the bridge stylesheet active`);
-    assert.ok(styles.selectors.some((selector) => selector.includes(mode.startsWith("wall") ? "data-magpie-wall" : "data-magpie-panel")),
-      `${mode} should keep the matching Magpie transparency rule`);
-    assert.ok(styles.selectors.every((selector) => selector.includes("data-magpie-wall") || selector.includes("data-magpie-panel")),
-      `${mode} should remove generic host control rules`);
-    assert.deepEqual(styles.backgrounds, ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"],
-      `${mode} should expose the host wallpaper or panel surface`);
-    assert.deepEqual(styles.bodySpacing, ["0px", "0px"], `${mode} should retain the app's full-width body layout`);
+    assert.ok(
+      styles.selectors.some((selector) =>
+        selector.includes(mode.startsWith("wall") ? "data-magpie-wall" : "data-magpie-panel"),
+      ),
+      `${mode} should keep the matching Magpie transparency rule`,
+    );
+    assert.ok(
+      styles.selectors.every(
+        (selector) =>
+          selector.includes("data-magpie-wall") || selector.includes("data-magpie-panel"),
+      ),
+      `${mode} should remove generic host control rules`,
+    );
+    assert.deepEqual(
+      styles.backgrounds,
+      ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"],
+      `${mode} should expose the host wallpaper or panel surface`,
+    );
+    assert.deepEqual(
+      styles.bodySpacing,
+      ["0px", "0px"],
+      `${mode} should retain the app's full-width body layout`,
+    );
   }
   await page.close();
 });
@@ -150,66 +236,169 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
   const modelTab = page.locator('[role="tab"][data-settings-tab="models"]');
   await modelTab.click();
-  await page.waitForFunction(() => document.querySelector('[data-settings-tab="models"]')?.getAttribute("aria-selected") === "true");
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-settings-tab="models"]')?.getAttribute("aria-selected") ===
+      "true",
+  );
   await page.locator("#model-config-root").waitFor({ state: "visible" });
-  const indicatorStyle = await page.locator('[data-slot="autocomplete-indicator-button"]').first().evaluate((button) => {
-    const style = getComputedStyle(button);
-    const icon = button.querySelector("svg")!.getBoundingClientRect();
-    return { border: style.borderWidth, padding: style.padding, background: style.backgroundColor, iconWidth: icon.width, iconHeight: icon.height };
-  });
-  assert.equal(indicatorStyle.border, "0px", "Magpie bridge defaults must not add an extra border to the HeroUI indicator");
-  assert.equal(indicatorStyle.padding, "0px", "Magpie bridge defaults must not pad or crop the HeroUI indicator");
-  assert.equal(indicatorStyle.background, "rgba(0, 0, 0, 0)", "HeroUI indicator must not become a separate white button");
+  const indicatorStyle = await page
+    .locator('[data-slot="autocomplete-indicator-button"]')
+    .first()
+    .evaluate((button) => {
+      const style = getComputedStyle(button);
+      const icon = button.querySelector("svg")!.getBoundingClientRect();
+      return {
+        border: style.borderWidth,
+        padding: style.padding,
+        background: style.backgroundColor,
+        iconWidth: icon.width,
+        iconHeight: icon.height,
+      };
+    });
+  assert.equal(
+    indicatorStyle.border,
+    "0px",
+    "Magpie bridge defaults must not add an extra border to the HeroUI indicator",
+  );
+  assert.equal(
+    indicatorStyle.padding,
+    "0px",
+    "Magpie bridge defaults must not pad or crop the HeroUI indicator",
+  );
+  assert.equal(
+    indicatorStyle.background,
+    "rgba(0, 0, 0, 0)",
+    "HeroUI indicator must not become a separate white button",
+  );
   assert.equal(indicatorStyle.iconWidth, 16);
   assert.equal(indicatorStyle.iconHeight, 16);
   const assertSvgInsideButton = async (button: Locator, label: string) => {
     const bounds = await button.evaluate((node) => {
       const buttonBounds = node.getBoundingClientRect();
       const iconRect = node.querySelector("svg")?.getBoundingClientRect();
-      return iconRect && {
-        button: { left: buttonBounds.left, right: buttonBounds.right, top: buttonBounds.top, bottom: buttonBounds.bottom },
-        icon: { left: iconRect.left, right: iconRect.right, top: iconRect.top, bottom: iconRect.bottom, width: iconRect.width, height: iconRect.height },
-      };
+      return (
+        iconRect && {
+          button: {
+            left: buttonBounds.left,
+            right: buttonBounds.right,
+            top: buttonBounds.top,
+            bottom: buttonBounds.bottom,
+          },
+          icon: {
+            left: iconRect.left,
+            right: iconRect.right,
+            top: iconRect.top,
+            bottom: iconRect.bottom,
+            width: iconRect.width,
+            height: iconRect.height,
+          },
+        }
+      );
     });
     if (!bounds) throw new Error(`${label} button should contain an SVG`);
-    assert.ok(bounds.icon.width > 0 && bounds.icon.height > 0, `${label} SVG should have a visible size`);
-    assert.ok(bounds.icon.left >= bounds.button.left - 1 && bounds.icon.right <= bounds.button.right + 1,
-      `${label} SVG should fit horizontally inside its button`);
-    assert.ok(bounds.icon.top >= bounds.button.top - 1 && bounds.icon.bottom <= bounds.button.bottom + 1,
-      `${label} SVG should fit vertically inside its button`);
+    assert.ok(
+      bounds.icon.width > 0 && bounds.icon.height > 0,
+      `${label} SVG should have a visible size`,
+    );
+    assert.ok(
+      bounds.icon.left >= bounds.button.left - 1 && bounds.icon.right <= bounds.button.right + 1,
+      `${label} SVG should fit horizontally inside its button`,
+    );
+    assert.ok(
+      bounds.icon.top >= bounds.button.top - 1 && bounds.icon.bottom <= bounds.button.bottom + 1,
+      `${label} SVG should fit vertically inside its button`,
+    );
   };
   const assertFieldInputDefaults = async (input: Locator, label: string) => {
     const style = await input.evaluate((node) => {
       const computed = getComputedStyle(node);
-      return { borderWidth: computed.borderWidth, borderRadius: computed.borderRadius, background: computed.backgroundColor };
+      return {
+        borderWidth: computed.borderWidth,
+        borderRadius: computed.borderRadius,
+        background: computed.backgroundColor,
+      };
     });
     assert.equal(style.borderWidth, "0px", `${label} should not get a host border`);
-    assert.equal(style.borderRadius, "0px", `${label} should follow the HeroUI compound field shape`);
-    assert.equal(style.background, "rgba(0, 0, 0, 0)", `${label} should keep its HeroUI transparent fill`);
+    assert.equal(
+      style.borderRadius,
+      "0px",
+      `${label} should follow the HeroUI compound field shape`,
+    );
+    assert.equal(
+      style.background,
+      "rgba(0, 0, 0, 0)",
+      `${label} should keep its HeroUI transparent fill`,
+    );
   };
   const screenshotDirectory = process.env.RECEIPT_SCREENSHOTS;
   if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
   const screenshot = async (name: string, fullPage = true) => {
     if (!screenshotDirectory) return;
     if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: path.join(screenshotDirectory, name), fullPage, animations: "disabled" });
+    await page.screenshot({
+      path: path.join(screenshotDirectory, name),
+      fullPage,
+      animations: "disabled",
+    });
   };
   const draft = page.getByTestId("new-rule");
+  const draftName = draft.getByRole("textbox", { name: "归并显示名称" });
   const modelPicker = draft.getByTestId("model-ids");
-  const expectedPriceCount = Object.keys(metadata.prices.billing_expr).length.toLocaleString("zh-CN");
-  await page.locator("#model-price-source-status").filter({ hasText: `${expectedPriceCount} 个官方价格` }).waitFor();
+  const expectedPriceCount = Object.keys(metadata.prices.billing_expr).length.toLocaleString(
+    "zh-CN",
+  );
+  await page
+    .locator("#model-price-source-status")
+    .filter({ hasText: `${expectedPriceCount} 个官方价格` })
+    .waitFor();
+  await draft.getByPlaceholder(`例如 ${ids[1]}`, { exact: true }).waitFor();
   const refreshPrices = page.getByRole("button", { name: "重新读取价格和模型目录" });
   await refreshPrices.hover();
-  const tooltip = page.getByRole("tooltip");
-  await tooltip.waitFor();
-  assert.match(await tooltip.innerText(), /供应商目录[\s\S]*vendors\.json[\s\S]*模型目录[\s\S]*models\.json[\s\S]*价格表[\s\S]*ratio_config-v1-base\.json/);
+  const sourcesTooltip = page.getByRole("tooltip");
+  await sourcesTooltip.waitFor();
+  assert.match(
+    await sourcesTooltip.innerText(),
+    /供应商目录[\s\S]*vendors\.json[\s\S]*模型目录[\s\S]*models\.json[\s\S]*价格表[\s\S]*ratio_config-v1-base\.json/,
+  );
   await screenshot("receipt-price-sources.png", false);
+  await page.getByRole("button", { name: "查看数据源链接" }).click();
+  const sourcesPopover = page.getByRole("dialog");
+  await sourcesPopover.waitFor();
+  const links = sourcesPopover.getByRole("link");
+  assert.deepEqual(
+    await links.evaluateAll((nodes) =>
+      nodes.map((node) => [node.getAttribute("href"), node.getAttribute("target")]),
+    ),
+    [
+      ["https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/vendors.json", "_blank"],
+      ["https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/models.json", "_blank"],
+      ["https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json", "_blank"],
+    ],
+  );
+  await browserContext.route("https://basellm.github.io/**", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: "{}",
+    }),
+  );
+  const popupPromise = page.waitForEvent("popup");
+  await links.last().click();
+  const sourcePage = await popupPromise;
+  assert.equal(
+    sourcePage.url(),
+    "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json",
+  );
+  await sourcePage.close();
   await page.mouse.move(0, 0);
   const modelTrigger = modelPicker.locator('[data-slot="autocomplete-trigger"]');
   const popover = page.locator('[data-slot="autocomplete-popover"]:visible');
-  const searchModels = popover.locator('input');
-  assert.equal(await modelPicker.locator('[data-slot="autocomplete-trigger"]').count(), 1,
-    "upstream model IDs must use HeroUI Autocomplete");
+  const searchModels = popover.locator("input");
+  assert.equal(
+    await modelPicker.locator('[data-slot="autocomplete-trigger"]').count(),
+    1,
+    "upstream model IDs must use HeroUI Autocomplete",
+  );
   const addModel = async (id: string) => {
     await modelTrigger.click();
     await searchModels.fill(id);
@@ -217,13 +406,31 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await option.waitFor();
     const layout = await popover.evaluate((node) => {
       const rect = node.getBoundingClientRect();
-      const trigger = document.querySelector('[data-testid="model-ids"] [data-slot="autocomplete-trigger"]')?.getBoundingClientRect();
+      const trigger = document
+        .querySelector('[data-testid="model-ids"] [data-slot="autocomplete-trigger"]')
+        ?.getBoundingClientRect();
       const list = node.querySelector<HTMLElement>('[data-slot="list-box"]');
-      return { left: rect.left, right: rect.right, width: rect.width, listHeight: list?.clientHeight ?? 0, triggerWidth: trigger?.width ?? 0, viewport: window.innerWidth };
+      return {
+        left: rect.left,
+        right: rect.right,
+        width: rect.width,
+        listHeight: list?.clientHeight ?? 0,
+        triggerWidth: trigger?.width ?? 0,
+        viewport: window.innerWidth,
+      };
     });
-    assert.ok(layout.width <= layout.triggerWidth + 1, `model autocomplete should match trigger width (${layout.width} > ${layout.triggerWidth})`);
-    assert.ok(layout.right <= layout.viewport + 1, `model autocomplete should stay inside viewport (${layout.right} > ${layout.viewport})`);
-    assert.ok(layout.listHeight <= 320, `model options should remain in the bounded HeroUI list (${layout.listHeight})`);
+    assert.ok(
+      layout.width <= layout.triggerWidth + 1,
+      `model autocomplete should match trigger width (${layout.width} > ${layout.triggerWidth})`,
+    );
+    assert.ok(
+      layout.right <= layout.viewport + 1,
+      `model autocomplete should stay inside viewport (${layout.right} > ${layout.viewport})`,
+    );
+    assert.ok(
+      layout.listHeight <= 320,
+      `model options should remain in the bounded HeroUI list (${layout.listHeight})`,
+    );
     await option.click();
     await draft.locator(`[aria-label="移除模型 ID ${id}"]`).waitFor();
     await page.keyboard.press("Escape");
@@ -231,56 +438,104 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await popover.waitFor({ state: "hidden" });
   };
   await modelPicker.locator('[data-slot="autocomplete-trigger"]').click();
-  const initialPopover = page.locator('[data-slot="autocomplete-popover"]').filter({ visible: true }).first();
+  const initialPopover = page
+    .locator('[data-slot="autocomplete-popover"]')
+    .filter({ visible: true })
+    .first();
   await initialPopover.getByText("上游供应商", { exact: true }).waitFor();
   await initialPopover.getByText("模型接口", { exact: true }).waitFor();
-  assert.ok((await initialPopover.innerText()).includes("DeepSeek"), "model directory should show vendor names");
-  assert.ok((await initialPopover.innerText()).includes("MiniMax"), "model interface section should show its vendor names");
+  assert.ok(
+    (await initialPopover.innerText()).includes("DeepSeek"),
+    "model directory should show vendor names",
+  );
+  assert.ok(
+    (await initialPopover.innerText()).includes("MiniMax"),
+    "model interface section should show its vendor names",
+  );
   const checkVirtualList = async (lastId: string) => {
     const list = popover.locator('[data-slot="list-box"]');
     const options = list.getByRole("option");
     await options.first().waitFor();
-    assert.ok(await options.count() < 80, "large directories must only mount a small window of options");
-    await list.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    assert.ok(
+      (await options.count()) < 80,
+      "large directories must only mount a small window of options",
+    );
+    await list.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
     await options.filter({ hasText: lastId }).waitFor();
-    assert.ok(await options.count() < 80, "scrolling must recycle options");
-    await list.evaluate((node) => { node.scrollTop = 0; });
+    assert.ok((await options.count()) < 80, "scrolling must recycle options");
+    await list.evaluate((node) => {
+      node.scrollTop = 0;
+    });
   };
   await screenshot("receipt-model-choices.png", false);
   await initialPopover.locator('[data-brand="Claude"] svg').first().waitFor();
   await checkVirtualList("catalog-minimax-model-998");
   const unfilteredMetrics = await initialPopover.evaluate((node) => {
     const list = node.querySelector<HTMLElement>('[data-slot="list-box"]');
-    return { height: node.getBoundingClientRect().height, listHeight: list?.clientHeight ?? 0, listScrollHeight: list?.scrollHeight ?? 0 };
+    return {
+      height: node.getBoundingClientRect().height,
+      listHeight: list?.clientHeight ?? 0,
+      listScrollHeight: list?.scrollHeight ?? 0,
+    };
   });
-  assert.ok(unfilteredMetrics.height <= 390, `model popover height should remain bounded (${unfilteredMetrics.height}px)`);
-  assert.ok(unfilteredMetrics.listHeight <= 320, `model results list should use HeroUI's height limit (${unfilteredMetrics.listHeight}px)`);
-  assert.ok(unfilteredMetrics.listScrollHeight > unfilteredMetrics.listHeight, "a long model directory should scroll inside the HeroUI list");
-  await assertFieldInputDefaults(initialPopover.locator('[data-slot="search-field-input"]'), "model SearchField input");
-  await assertSvgInsideButton(modelPicker.locator('[data-slot="autocomplete-indicator-button"]'), "model Autocomplete indicator");
+  assert.ok(
+    unfilteredMetrics.height <= 390,
+    `model popover height should remain bounded (${unfilteredMetrics.height}px)`,
+  );
+  assert.ok(
+    unfilteredMetrics.listHeight <= 320,
+    `model results list should use HeroUI's height limit (${unfilteredMetrics.listHeight}px)`,
+  );
+  assert.ok(
+    unfilteredMetrics.listScrollHeight > unfilteredMetrics.listHeight,
+    "a long model directory should scroll inside the HeroUI list",
+  );
+  await assertFieldInputDefaults(
+    initialPopover.locator('[data-slot="search-field-input"]'),
+    "model SearchField input",
+  );
+  await assertSvgInsideButton(
+    modelPicker.locator('[data-slot="autocomplete-indicator-button"]'),
+    "model Autocomplete indicator",
+  );
   await searchModels.fill(ids[0]);
   const sharedProviderChoice = page.getByRole("option").filter({ hasText: ids[0] }).first();
   await sharedProviderChoice.waitFor();
   assert.match(await sharedProviderChoice.innerText(), /DeepSeek.*备用网关.*官方模型接口已收录/);
   assert.equal(await sharedProviderChoice.locator('[data-brand="DeepSeek"] svg').count(), 1);
-  assert.ok(await sharedProviderChoice.locator('[data-brand="DeepSeek"] svg').evaluate((svg) => /(?:fill|stroke)="#(?:[\da-f]{3,8})"/i.test(svg.outerHTML)),
-    "the DeepSeek model selector should use a color logo in the control panel");
+  assert.ok(
+    await sharedProviderChoice
+      .locator('[data-brand="DeepSeek"] svg')
+      .evaluate((svg) => /(?:fill|stroke)="#(?:[\da-f]{3,8})"/i.test(svg.outerHTML)),
+    "the DeepSeek model selector should use a color logo in the control panel",
+  );
   await searchModels.fill(longCatalogId);
   const longModelChoice = page.getByRole("option").filter({ hasText: longCatalogId }).first();
   await longModelChoice.waitFor();
-  const truncatedId = await longModelChoice.locator(`span[title="${longCatalogId}"]`).evaluate((node) => ({
-    clientWidth: node.clientWidth,
-    scrollWidth: node.scrollWidth,
-  }));
-  assert.ok(truncatedId.clientWidth < truncatedId.scrollWidth, "long model IDs should be clipped inside their option");
+  const truncatedId = await longModelChoice
+    .locator(`span[title="${longCatalogId}"]`)
+    .evaluate((node) => ({
+      clientWidth: node.clientWidth,
+      scrollWidth: node.scrollWidth,
+    }));
+  assert.ok(
+    truncatedId.clientWidth < truncatedId.scrollWidth,
+    "long model IDs should be clipped inside their option",
+  );
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await popover.waitFor({ state: "hidden" });
   await addModel(ids[0]);
-  const draftName = draft.locator('[aria-label="归并显示名称"]');
   assert.equal(await draftName.inputValue(), "deepseek");
   await addModel(ids[1]);
-  assert.match(await draft.locator('[data-testid="price-model"] [data-slot="autocomplete-trigger"]').innerText(), /DeepSeek.*deepseek-flash.*DeepSeek V4\.1 Flash/);
+  assert.match(
+    await draft
+      .locator('[data-testid="price-model"] [data-slot="autocomplete-trigger"]')
+      .innerText(),
+    /^deepseek-flash\s*自动匹配$/,
+  );
   const choosePrice = async (picker: Locator, id: string) => {
     await picker.locator('[data-slot="autocomplete-trigger"]').click();
     const visiblePricePopover = page.locator('[data-slot="autocomplete-popover"]:visible').last();
@@ -291,23 +546,45 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await option.click();
     await visiblePricePopover.waitFor({ state: "hidden" });
   };
-  const assertLongPriceLayout = async (picker: Locator, minVisibleWidth = 0, maxVisibleWidth = 192) => {
-    const layout = await picker.locator('[data-slot="autocomplete-trigger"]').evaluate((trigger) => {
-      const value = trigger.querySelector<HTMLElement>("span[title]")!;
-      const triggerBounds = trigger.getBoundingClientRect();
-      const sidebarBounds = trigger.closest<HTMLElement>(".sidebar")!.getBoundingClientRect();
-      const shadow = trigger.closest<HTMLElement>(".sidebar")!.querySelector<HTMLElement>(':scope > [data-slot="scroll-shadow"][data-orientation="vertical"]')!;
-      return {
-        triggerFits: triggerBounds.left >= sidebarBounds.left - 1 && triggerBounds.right <= sidebarBounds.right + 1,
-        visibleValueWidth: value.clientWidth,
-        fullValueWidth: value.scrollWidth,
-        horizontalOverflow: shadow.scrollWidth - shadow.clientWidth,
-      };
-    });
-    assert.ok(layout.triggerFits, `price trigger should fit in the sidebar: ${JSON.stringify(layout)}`);
-    assert.ok(layout.visibleValueWidth > minVisibleWidth && layout.visibleValueWidth <= maxVisibleWidth && layout.fullValueWidth > layout.visibleValueWidth,
-      `selected long price should use an ellipsized value: ${JSON.stringify(layout)}`);
-    assert.ok(layout.horizontalOverflow <= 1, `long prices must not widen the internal sidebar scroller: ${JSON.stringify(layout)}`);
+  const assertLongPriceLayout = async (
+    picker: Locator,
+    minVisibleWidth = 0,
+    maxVisibleWidth = 192,
+  ) => {
+    const layout = await picker
+      .locator('[data-slot="autocomplete-trigger"]')
+      .evaluate((trigger) => {
+        const value = trigger.querySelector<HTMLElement>("span[title]")!;
+        const triggerBounds = trigger.getBoundingClientRect();
+        const sidebarBounds = trigger.closest<HTMLElement>(".sidebar")!.getBoundingClientRect();
+        const shadow = trigger
+          .closest<HTMLElement>(".sidebar")!
+          .querySelector<HTMLElement>(
+            ':scope > [data-slot="scroll-shadow"][data-orientation="vertical"]',
+          )!;
+        return {
+          triggerFits:
+            triggerBounds.left >= sidebarBounds.left - 1 &&
+            triggerBounds.right <= sidebarBounds.right + 1,
+          visibleValueWidth: value.clientWidth,
+          fullValueWidth: value.scrollWidth,
+          horizontalOverflow: shadow.scrollWidth - shadow.clientWidth,
+        };
+      });
+    assert.ok(
+      layout.triggerFits,
+      `price trigger should fit in the sidebar: ${JSON.stringify(layout)}`,
+    );
+    assert.ok(
+      layout.visibleValueWidth > minVisibleWidth &&
+        layout.visibleValueWidth <= maxVisibleWidth &&
+        layout.fullValueWidth > layout.visibleValueWidth,
+      `selected long price should use an ellipsized value: ${JSON.stringify(layout)}`,
+    );
+    assert.ok(
+      layout.horizontalOverflow <= 1,
+      `long prices must not widen the internal sidebar scroller: ${JSON.stringify(layout)}`,
+    );
   };
   const draftPricePicker = draft.locator('[data-testid="price-model"]');
   await draftPricePicker.locator('[data-slot="autocomplete-trigger"]').click();
@@ -319,8 +596,12 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   const priceOption = popover.getByRole("option").filter({ hasText: "DeepSeek V4.1 Flash" });
   await priceOption.waitFor();
   assert.equal(await priceOption.locator('[data-brand="DeepSeek"] svg').count(), 1);
-  assert.ok(await priceOption.locator('[data-brand="DeepSeek"] svg').evaluate((svg) => /(?:fill|stroke)="#(?:[\da-f]{3,8})"/i.test(svg.outerHTML)),
-    "the DeepSeek price selector should use a color logo in the control panel");
+  assert.ok(
+    await priceOption
+      .locator('[data-brand="DeepSeek"] svg')
+      .evaluate((svg) => /(?:fill|stroke)="#(?:[\da-f]{3,8})"/i.test(svg.outerHTML)),
+    "the DeepSeek price selector should use a color logo in the control panel",
+  );
   await popover.getByTitle("MiniMax", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -332,12 +613,26 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await assertLongPriceLayout(draftPricePicker, 192, 560);
   await choosePrice(draftPricePicker, "自动匹配");
   await draftName.click();
-  const compactModelOptions = await modelPicker.locator("select option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value).filter(Boolean));
-  const compactPriceOptions = await draftPricePicker.locator("select option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value).filter(Boolean));
-  assert.equal(compactModelOptions.length, 2,
-    "a closed, unfocused model picker should only retain its selected collection items");
-  assert.equal(compactPriceOptions.length, 1,
-    "a closed, unfocused price picker should only retain its selected collection item");
+  const compactModelOptions = await modelPicker
+    .locator("select option")
+    .evaluateAll((options) =>
+      options.map((option) => (option as HTMLOptionElement).value).filter(Boolean),
+    );
+  const compactPriceOptions = await draftPricePicker
+    .locator("select option")
+    .evaluateAll((options) =>
+      options.map((option) => (option as HTMLOptionElement).value).filter(Boolean),
+    );
+  assert.equal(
+    compactModelOptions.length,
+    2,
+    "a closed, unfocused model picker should only retain its selected collection items",
+  );
+  assert.equal(
+    compactPriceOptions.length,
+    1,
+    "a closed, unfocused price picker should only retain its selected collection item",
+  );
   const draftIds = page.locator('[aria-label="待归并模型 ID"]');
   assert.equal(await draftIds.locator('button[aria-label^="移除模型 ID "]').count(), 2);
   await draftIds.locator(`[aria-label="移除模型 ID ${ids[1]}"]`).click();
@@ -346,7 +641,12 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   assert.equal(await draftIds.locator('button[aria-label^="移除模型 ID "]').count(), 2);
   await draft.getByRole("button", { name: "添加归并规则" }).click();
   assert.deepEqual(errors, []);
-  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings?.some((mapping: { ids: string[] }) => mapping.ids.length === 2));
+  await page.waitForFunction(() =>
+    JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings?.some(
+      (mapping: { ids: string[] }) => mapping.ids.length === 2,
+    ),
+  );
+  assert.equal(await draftName.getAttribute("placeholder"), "例如 relay/customClaudeV5");
   await page.reload();
   await modelTab.click();
   const savedRules = page.locator('[aria-labelledby="saved-model-heading"]');
@@ -357,65 +657,137 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await button.hover();
     const radii = await button.evaluate((trigger) => {
       const style = getComputedStyle(trigger);
-      return [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius];
+      return [
+        style.borderTopLeftRadius,
+        style.borderTopRightRadius,
+        style.borderBottomRightRadius,
+        style.borderBottomLeftRadius,
+      ];
     });
-    assert.ok(radii.every((radius) => parseFloat(radius) > 0), `expected rounded hover edges: ${radii}`);
+    assert.ok(
+      radii.every((radius) => parseFloat(radius) > 0),
+      `expected rounded hover edges: ${radii.join(", ")}`,
+    );
   };
   await checkRuleHover(savedTrigger);
   const expandDeepseek = async () => {
-    if (await savedTrigger.getAttribute("aria-expanded") !== "true") await savedTrigger.click();
+    if ((await savedTrigger.getAttribute("aria-expanded")) !== "true") await savedTrigger.click();
     await deepseekRule.getByTestId("edit-rule").waitFor();
   };
   assert.equal(await savedRules.getByTestId("edit-rule").count(), 0);
   await expandDeepseek();
   await deepseekRule.getByText(/当前区间估算 \$0\.2709/).waitFor();
-  const reloaded = ["prices", "models", "vendors"].map((endpoint) => page.waitForResponse((response) => response.url().includes(`/api/metadata/${endpoint}?refresh=1`) && response.ok()));
+  const reloaded = ["prices", "models", "vendors"].map((endpoint) =>
+    page.waitForResponse(
+      (response) => response.url().includes(`/api/metadata/${endpoint}?refresh=1`) && response.ok(),
+    ),
+  );
+  await refreshPrices.hover();
+  await sourcesTooltip.waitFor();
   await refreshPrices.click();
   await Promise.all(reloaded);
-  await page.locator("#model-price-source-status").filter({ hasText: new RegExp(`${expectedPriceCount} 个官方价格`) }).waitFor();
-  assert.match(await page.innerText("#model-price-source-status"), new RegExp(`${expectedPriceCount} 个官方价格`));
-  assert.match(await deepseekRule.locator('[data-testid="price-model"] [data-slot="autocomplete-trigger"]').innerText(), /DeepSeek.*deepseek-flash/);
+  await page.mouse.move(0, 0);
+  await sourcesTooltip.waitFor({ state: "hidden" });
+  await page
+    .locator("#model-price-source-status")
+    .filter({ hasText: new RegExp(`${expectedPriceCount} 个官方价格`) })
+    .waitFor();
+  assert.match(
+    await page.innerText("#model-price-source-status"),
+    new RegExp(`${expectedPriceCount} 个官方价格`),
+  );
+  assert.match(
+    await deepseekRule
+      .locator('[data-testid="price-model"] [data-slot="autocomplete-trigger"]')
+      .innerText(),
+    /^deepseek-flash\s*自动匹配$/,
+  );
   assert.match(await page.innerText("#model-config-root"), /当前区间估算 \$0\.2709/);
   const savedPricePicker = deepseekRule.locator('[data-testid="price-model"]');
   const savedName = deepseekRule.locator('[aria-label="归并显示名称"]');
+  const saveRule = deepseekRule.getByRole("button", { name: "保存规则" });
+  const cancelRule = deepseekRule.getByRole("button", { name: "取消编辑" });
+  assert.ok((await saveRule.isDisabled()) && (await cancelRule.isDisabled()));
+  await modelTrigger.click();
+  await searchModels.fill(ids[0]);
+  await popover.getByText("没有匹配的模型。").waitFor();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await popover.waitFor({ state: "hidden" });
+  await deepseekRule.getByTestId("model-ids").locator('[data-slot="autocomplete-trigger"]').click();
+  await popover.getByText("已选模型", { exact: true }).waitFor();
+  assert.match(await popover.innerText(), /已选模型[\s\S]*上游供应商[\s\S]*模型接口/);
+  for (const id of ids) assert.equal(await popover.getByTitle(id, { exact: true }).count(), 1);
+  await page.keyboard.press("Escape");
+  await popover.waitFor({ state: "hidden" });
   await draftName.fill("另一条规则");
   await savedName.fill("修改中");
+  assert.ok((await saveRule.isEnabled()) && (await cancelRule.isEnabled()));
   await deepseekRule.locator(`[aria-label="移除模型 ID ${ids[0]}"]`).click();
   await deepseekRule.getByRole("button", { name: "取消编辑" }).click();
   assert.equal(await savedName.inputValue(), "deepseek");
+  assert.ok((await saveRule.isDisabled()) && (await cancelRule.isDisabled()));
   assert.equal(await deepseekRule.locator('button[aria-label^="移除模型 ID "]').count(), 2);
   await choosePrice(savedPricePicker, longPriceId);
   await page.setViewportSize({ width: 320, height: 900 });
   await assertLongPriceLayout(savedPricePicker);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await deepseekRule.getByRole("button", { name: "保存规则" }).click();
-  await page.waitForFunction((priceId) => JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings[0].priceModel === priceId, longPriceId);
-  assert.equal(await draftName.inputValue(), "另一条规则", "saving an existing rule must leave the add form intact");
+  const total = page.locator("#receipt .total-cost");
+  assert.equal(await total.textContent(), "$0.2709");
+  await saveRule.click();
+  await page.waitForFunction(
+    () => document.querySelector("#receipt .total-cost")?.textContent === "$0.4290",
+  );
+  assert.equal(await total.textContent(), "$0.4290");
+  assert.ok((await saveRule.isDisabled()) && (await cancelRule.isDisabled()));
+  await page.waitForFunction(
+    (priceId) =>
+      JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings[0].priceModel === priceId,
+    longPriceId,
+  );
+  assert.equal(
+    await draftName.inputValue(),
+    "另一条规则",
+    "saving an existing rule must leave the add form intact",
+  );
   await choosePrice(savedPricePicker, "自动匹配");
-  await deepseekRule.getByRole("button", { name: "保存规则" }).click();
-  await page.waitForFunction(() => !JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings[0].priceModel);
+  await saveRule.click();
+  await page.waitForFunction(
+    () => document.querySelector("#receipt .total-cost")?.textContent === "$0.2709",
+  );
+  assert.equal(await total.textContent(), "$0.2709");
+  await page.waitForFunction(
+    () => !JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings[0].priceModel,
+  );
   await draftName.fill("");
   assert.match(await deepseekRule.innerText(), /当前区间估算 \$0\.2709/);
   await savedName.scrollIntoViewIfNeeded();
   await screenshot("receipt-rule-inline.png", false);
 
-  const assertLayout = async (width: number, { dark = false, screenshotName }: { dark?: boolean; screenshotName?: string } = {}) => {
+  const assertLayout = async (
+    width: number,
+    { dark = false, screenshotName }: { dark?: boolean; screenshotName?: string } = {},
+  ) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
     await modelTab.click();
     await expandDeepseek();
     await page.locator('[aria-label="deepseek 上游模型 ID"]').waitFor();
     if (screenshotName) await screenshot(screenshotName);
-    assert.equal(await page.locator(".settings-panel:visible").count(), 1,
-      `${width}px should render only the selected settings panel`);
+    assert.equal(
+      await page.locator(".settings-panel:visible").count(),
+      1,
+      `${width}px should render only the selected settings panel`,
+    );
     const layout = await page.evaluate(() => {
       const frame = document.querySelector("#receipt-frame")?.getBoundingClientRect();
       const controls = document.querySelector(".sidebar")?.getBoundingClientRect();
       const viewport = window.innerWidth;
-      const scrollWidth = document.scrollingElement?.scrollWidth || document.documentElement.scrollWidth;
+      const scrollWidth =
+        document.scrollingElement?.scrollWidth || document.documentElement.scrollWidth;
       const overflowing = [...document.querySelectorAll<HTMLElement>("body *")]
         .map((node) => ({ node, rect: node.getBoundingClientRect() }))
-        .filter(({ node, rect }) => rect.width && (rect.left < -1 || rect.right > viewport + 1))
+        .filter(({ rect }) => rect.width && (rect.left < -1 || rect.right > viewport + 1))
         .slice(0, 24)
         .map(({ node, rect }) => {
           const styles = getComputedStyle(node);
@@ -425,20 +797,42 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       return {
         viewport,
         scrollWidth,
-        frame: frame && { left: frame.left, right: frame.right, width: frame.width, top: frame.top },
-        controls: controls && { left: controls.left, right: controls.right, width: controls.width, top: controls.top },
+        frame: frame && {
+          left: frame.left,
+          right: frame.right,
+          width: frame.width,
+          top: frame.top,
+        },
+        controls: controls && {
+          left: controls.left,
+          right: controls.right,
+          width: controls.width,
+          top: controls.top,
+        },
         overflowing,
       };
     });
-    assert.ok(layout.scrollWidth <= layout.viewport + 1, `${width}px page overflows horizontally: ${layout.overflowing.join(" | ")}`);
+    assert.ok(
+      layout.scrollWidth <= layout.viewport + 1,
+      `${width}px page overflows horizontally: ${layout.overflowing.join(" | ")}`,
+    );
     assert.ok(layout.frame, `receipt-frame is visible at ${width}px`);
     assert.ok(layout.controls, `controls are visible at ${width}px`);
-    assert.ok(layout.frame.left >= -1 && layout.frame.right <= layout.viewport + 1, `receipt-frame exceeds ${width}px viewport`);
-    assert.ok(layout.controls.left >= -1 && layout.controls.right <= layout.viewport + 1, `controls exceed ${width}px viewport`);
-    if (width >= 1440) assert.ok(layout.controls.width >= 400, "desktop settings panel should remain usable");
+    assert.ok(
+      layout.frame.left >= -1 && layout.frame.right <= layout.viewport + 1,
+      `receipt-frame exceeds ${width}px viewport`,
+    );
+    assert.ok(
+      layout.controls.left >= -1 && layout.controls.right <= layout.viewport + 1,
+      `controls exceed ${width}px viewport`,
+    );
+    if (width >= 1440)
+      assert.ok(layout.controls.width >= 400, "desktop settings panel should remain usable");
     if (width <= 1360) {
-      assert.ok(layout.controls.top <= layout.frame.top + 1,
-        `${width}px settings should precede preview (${layout.controls.top} vs ${layout.frame.top})`);
+      assert.ok(
+        layout.controls.top <= layout.frame.top + 1,
+        `${width}px settings should precede preview (${layout.controls.top} vs ${layout.frame.top})`,
+      );
     }
     const modelSelect = await modelTrigger.boundingBox();
     const periodLabels = await page.locator('[data-period="month"]').evaluate((node) => ({
@@ -447,46 +841,67 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     }));
     assert.equal(periodLabels.label !== "none", width > 520);
     assert.equal(periodLabels.compact !== "none", width <= 520);
-    assert.ok(modelSelect && modelSelect.width >= 150,
-      `model selector is too narrow at ${width}px (${modelSelect?.width ?? "missing"})`);
+    assert.ok(
+      modelSelect && modelSelect.width >= 150,
+      `model selector is too narrow at ${width}px (${modelSelect?.width ?? "missing"})`,
+    );
     assert.equal(await page.getByRole("textbox", { name: "价格接口" }).count(), 0);
     const refresh = await refreshPrices.boundingBox();
-    assert.ok(refresh && refresh.x >= layout.controls.left && refresh.x + refresh.width <= layout.controls.right,
-      `price refresh button should fit in the sidebar at ${width}px`);
-    const tabIds = await page.locator('[role="tab"][data-settings-tab]').evaluateAll((tabs) => (
-      tabs.map((tab) => (tab as HTMLElement).dataset.settingsTab || "")
-    ));
+    assert.ok(
+      refresh &&
+        refresh.x >= layout.controls.left &&
+        refresh.x + refresh.width <= layout.controls.right,
+      `price refresh button should fit in the sidebar at ${width}px`,
+    );
+    const tabIds = await page
+      .locator('[role="tab"][data-settings-tab]')
+      .evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).dataset.settingsTab || ""));
     const tabLayout = await page.locator('[role="tab"][data-settings-tab]').evaluateAll((tabs) => {
       const list = tabs[0]?.parentElement?.getBoundingClientRect();
       return tabs.map((tab) => {
         const rect = tab.getBoundingClientRect();
-        return { visible: rect.width > 0 && rect.height > 0, left: rect.left, right: rect.right, listLeft: list?.left, listRight: list?.right };
+        return {
+          visible: rect.width > 0 && rect.height > 0,
+          left: rect.left,
+          right: rect.right,
+          listLeft: list?.left,
+          listRight: list?.right,
+        };
       });
     });
-    assert.equal(tabLayout.length, 6, "all settings tabs should be present");
+    assert.deepEqual(
+      tabIds,
+      ["overview", "modules", "appearance", "models", "export"],
+      "settings tabs should follow the requested order",
+    );
     for (const tab of tabLayout) {
       assert.ok(tab.visible, `settings tab should remain visible at ${width}px`);
-      assert.ok(tab.left >= (tab.listLeft || 0) - 1 && tab.right <= (tab.listRight || width) + 1,
-        `settings tab should fit inside its HeroUI list at ${width}px`);
+      assert.ok(
+        tab.left >= (tab.listLeft || 0) - 1 && tab.right <= (tab.listRight || width) + 1,
+        `settings tab should fit inside its HeroUI list at ${width}px`,
+      );
     }
-    const tabLabels = new Map([
-      ["overview", "概览"],
-      ["export", "导出"],
-      ["content", "内容"],
-      ["fonts", "字体"],
-      ["appearance", "外观"],
-      ["modules", "模块"],
-      ["models", "模型"],
-    ]);
     for (const tabId of tabIds) {
       await page.locator(`[role="tab"][data-settings-tab="${tabId}"]`).click();
-      assert.equal(await page.locator(".settings-panel:visible").count(), 1,
-        `${tabId} should display only its own settings`);
-      const selectedTabId = await page.locator(`[role="tab"][data-settings-tab="${tabId}"]`).getAttribute("id");
-      const panelTabId = await page.locator('[role="tabpanel"]:visible').getAttribute("aria-labelledby");
-      assert.ok(tabLabels.has(tabId), `Unexpected settings key: ${tabId}`);
-      assert.equal(panelTabId, selectedTabId, `${tabId} should activate its matching settings panel`);
-      const tabScrollWidth = await page.evaluate(() => document.scrollingElement?.scrollWidth || document.documentElement.scrollWidth);
+      assert.equal(
+        await page.locator(".settings-panel:visible").count(),
+        1,
+        `${tabId} should display only its own settings`,
+      );
+      const selectedTabId = await page
+        .locator(`[role="tab"][data-settings-tab="${tabId}"]`)
+        .getAttribute("id");
+      const panelTabId = await page
+        .locator('[role="tabpanel"]:visible')
+        .getAttribute("aria-labelledby");
+      assert.equal(
+        panelTabId,
+        selectedTabId,
+        `${tabId} should activate its matching settings panel`,
+      );
+      const tabScrollWidth = await page.evaluate(
+        () => document.scrollingElement?.scrollWidth || document.documentElement.scrollWidth,
+      );
       assert.ok(tabScrollWidth <= width + 1, `${tabId} overflows horizontally at ${width}px`);
     }
     await modelTab.click();
@@ -494,36 +909,68 @@ test("add and restore a priced rule in an isolated receipt page", async (context
 
   await screenshot("receipt-model-1440.png");
   for (const width of [1600, 1440, 1024, 768, 390, 320]) {
-    await assertLayout(width, { screenshotName: width === 1024 ? "receipt-model-1024.png" : width === 390 ? "receipt-model-390.png" : undefined });
+    await assertLayout(width, {
+      screenshotName:
+        width === 1024
+          ? "receipt-model-1024.png"
+          : width === 390
+            ? "receipt-model-390.png"
+            : undefined,
+    });
   }
   await assertLayout(1440, { dark: true });
   await page.emulateMedia({ colorScheme: "light" });
   await page.evaluate(() => {
     const options = JSON.parse(sessionStorage.getItem("options") || "{}");
     options.modules = (options.modules || []).map((module: { id: string; enabled: boolean }) =>
-      module.id === "barcode" ? { ...module, enabled: true } : module);
+      module.id === "barcode" ? { ...module, enabled: true } : module,
+    );
     sessionStorage.setItem("options", JSON.stringify(options));
   });
   await page.reload();
   await page.locator('[role="tab"][data-settings-tab="modules"]').click();
-  const barcodeHeight = page.locator('[data-slot="number-field-input"]');
+  const barcodeCard = page.locator('[data-module-id="barcode"]');
+  await barcodeCard.getByRole("button", { name: "高级 DIY" }).click();
+  const barcodeField = barcodeCard
+    .locator('[data-slot="number-field"]')
+    .filter({ hasText: "条形码高度" });
+  const barcodeHeight = barcodeField.locator('[data-slot="number-field-input"]');
   await barcodeHeight.waitFor();
   const initialBarcodeHeight = Number(await barcodeHeight.inputValue());
-  await page.locator('[data-slot="number-field-increment-button"]').click();
-  await page.waitForFunction((expected) => Number((document.querySelector('[data-slot="number-field-input"]') as HTMLInputElement | null)?.value) === expected,
-    initialBarcodeHeight + 1);
-  assert.equal(await barcodeHeight.inputValue(), String(initialBarcodeHeight + 1), "HeroUI NumberField increment should update barcode height");
-  await page.locator('[data-slot="number-field-decrement-button"]').click();
-  await page.waitForFunction((expected) => Number((document.querySelector('[data-slot="number-field-input"]') as HTMLInputElement | null)?.value) === expected,
-    initialBarcodeHeight);
-  assert.equal(await barcodeHeight.inputValue(), String(initialBarcodeHeight), "HeroUI NumberField decrement should update barcode height");
-  await assertFieldInputDefaults(page.locator('[data-slot="number-field-input"]'), "barcode NumberField input");
+  await barcodeField.locator('[data-slot="number-field-increment-button"]').click();
+  await page.waitForFunction(
+    (expected) =>
+      document.querySelector<SVGElement>("#barcode-svg")?.style.height === `${expected}px`,
+    initialBarcodeHeight + 1,
+  );
+  assert.equal(
+    await barcodeHeight.inputValue(),
+    String(initialBarcodeHeight + 1),
+    "HeroUI NumberField increment should update barcode height",
+  );
+  await barcodeField.locator('[data-slot="number-field-decrement-button"]').click();
+  await page.waitForFunction(
+    (expected) =>
+      document.querySelector<SVGElement>("#barcode-svg")?.style.height === `${expected}px`,
+    initialBarcodeHeight,
+  );
+  assert.equal(
+    await barcodeHeight.inputValue(),
+    String(initialBarcodeHeight),
+    "HeroUI NumberField decrement should update barcode height",
+  );
+  await assertFieldInputDefaults(barcodeHeight, "barcode NumberField input");
   await screenshot("receipt-modules-1440.png");
   await page.setViewportSize({ width: 320, height: 900 });
-  await assertSvgInsideButton(page.locator('[data-slot="number-field-increment-button"]'), "barcode increment control");
-  if (screenshotDirectory) await page.locator('[data-slot="number-field"]').screenshot({
-    path: path.join(screenshotDirectory, "receipt-number-field-320.png"), animations: "disabled",
-  });
+  await assertSvgInsideButton(
+    barcodeField.locator('[data-slot="number-field-increment-button"]'),
+    "barcode increment control",
+  );
+  if (screenshotDirectory)
+    await barcodeField.screenshot({
+      path: path.join(screenshotDirectory, "receipt-number-field-320.png"),
+      animations: "disabled",
+    });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[role="tab"][data-settings-tab="overview"]').click();
   await page.getByRole("button", { name: "指定日期或日期区间" }).click();
@@ -531,8 +978,16 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   const rangeMode = page.locator('[data-period-mode="range"]');
   await dateMode.waitFor();
   assert.equal(await dateMode.getAttribute("data-selected"), "true");
-  assert.equal(await page.locator('[data-slot="date-picker"]').count(), 1, "date mode should render only a single-date picker");
-  assert.equal(await page.locator('[data-slot="date-range-picker"]').count(), 0, "date mode should not retain an active date-range picker");
+  assert.equal(
+    await page.locator('[data-slot="date-picker"]').count(),
+    1,
+    "date mode should render only a single-date picker",
+  );
+  assert.equal(
+    await page.locator('[data-slot="date-range-picker"]').count(),
+    0,
+    "date mode should not retain an active date-range picker",
+  );
   const openDateCalendar = async () => {
     await page.locator('[data-slot="date-picker-trigger"]').click();
     const calendarPopover = page.locator('[data-slot="date-picker-popover"]:visible');
@@ -540,56 +995,120 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     return calendarPopover;
   };
   const assertCalendarHeader = async (header: Locator, label: string) => {
-    const cells = await header.locator("th").evaluateAll((nodes) => nodes.map((node) => {
-      const style = getComputedStyle(node);
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const text = node.textContent?.trim() || "";
-      const bounds = node.getBoundingClientRect();
-      const textBounds = range.getBoundingClientRect();
-      return {
-        text,
-        lines: range.getClientRects().length,
-        visible: bounds.width > 0 && bounds.height > 0,
-        textFits: textBounds.left >= bounds.left - 1 && textBounds.right <= bounds.right + 1 &&
-          textBounds.top >= bounds.top - 1 && textBounds.bottom <= bounds.bottom + 1,
-        paddingLeft: style.paddingLeft,
-        paddingRight: style.paddingRight,
-        borderBottomWidth: style.borderBottomWidth,
-      };
-    }));
+    const cells = await header.locator("th").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const text = node.textContent?.trim() || "";
+        const bounds = node.getBoundingClientRect();
+        const textBounds = range.getBoundingClientRect();
+        return {
+          text,
+          lines: range.getClientRects().length,
+          visible: bounds.width > 0 && bounds.height > 0,
+          textFits:
+            textBounds.left >= bounds.left - 1 &&
+            textBounds.right <= bounds.right + 1 &&
+            textBounds.top >= bounds.top - 1 &&
+            textBounds.bottom <= bounds.bottom + 1,
+          paddingLeft: style.paddingLeft,
+          paddingRight: style.paddingRight,
+          borderBottomWidth: style.borderBottomWidth,
+        };
+      }),
+    );
     assert.equal(cells.length, 7, `${label} should show all seven weekdays`);
-    assert.ok(cells.every((cell) => cell.text.length > 0 && cell.lines === 1 && cell.visible && cell.textFits),
-      `${label} localized weekdays should stay on one visible, unclipped line: ${JSON.stringify(cells)}`);
-    assert.ok(cells.every((cell) => cell.paddingLeft === "0px" && cell.paddingRight === "0px" && cell.borderBottomWidth === "0px"),
-      `${label} weekday headers should keep HeroUI spacing and no host border: ${JSON.stringify(cells)}`);
+    assert.ok(
+      cells.every(
+        (cell) => cell.text.length > 0 && cell.lines === 1 && cell.visible && cell.textFits,
+      ),
+      `${label} localized weekdays should stay on one visible, unclipped line: ${JSON.stringify(cells)}`,
+    );
+    assert.ok(
+      cells.every(
+        (cell) =>
+          cell.paddingLeft === "0px" &&
+          cell.paddingRight === "0px" &&
+          cell.borderBottomWidth === "0px",
+      ),
+      `${label} weekday headers should keep HeroUI spacing and no host border: ${JSON.stringify(cells)}`,
+    );
   };
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: width === 320 ? 900 : 1000 });
     const singleCalendar = await openDateCalendar();
-    await assertCalendarHeader(singleCalendar.locator('[data-slot="calendar-grid-header"]'), `${width}px single-date calendar`);
-    await assertSvgInsideButton(singleCalendar.locator('[data-slot="calendar-nav-button"]').first(), `${width}px calendar navigation`);
+    await assertCalendarHeader(
+      singleCalendar.locator('[data-slot="calendar-grid-header"]'),
+      `${width}px single-date calendar`,
+    );
+    await assertSvgInsideButton(
+      singleCalendar.locator('[data-slot="calendar-nav-button"]').first(),
+      `${width}px calendar navigation`,
+    );
     const yearTrigger = singleCalendar.locator('[data-slot="calendar-year-picker-trigger"]');
     await yearTrigger.click();
     const yearGrid = singleCalendar.locator('[data-slot="calendar-year-picker-grid"]');
-    await page.waitForFunction(() => document.querySelector('[data-slot="calendar-year-picker-grid"]')?.getAttribute("aria-hidden") === "false");
-    assert.ok(await yearGrid.locator('[data-slot="calendar-year-picker-year-cell"]').count() > 0, `${width}px year picker should contain selectable years`);
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-slot="calendar-year-picker-grid"]')
+          ?.getAttribute("aria-hidden") === "false",
+    );
+    assert.ok(
+      (await yearGrid.locator('[data-slot="calendar-year-picker-year-cell"]').count()) > 0,
+      `${width}px year picker should contain selectable years`,
+    );
     await page.keyboard.press("Escape");
-    await page.waitForFunction(() => document.querySelector('[data-slot="calendar-year-picker-grid"]')?.getAttribute("aria-hidden") === "true");
-    assert.ok(await singleCalendar.locator('[data-slot="calendar-grid"]').isVisible(), `${width}px day grid should return after closing the year picker`);
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-slot="calendar-year-picker-grid"]')
+          ?.getAttribute("aria-hidden") === "true",
+    );
+    assert.ok(
+      await singleCalendar.locator('[data-slot="calendar-grid"]').isVisible(),
+      `${width}px day grid should return after closing the year picker`,
+    );
     if (width === 320) await screenshot("receipt-calendar-single-320.png", false);
     await page.keyboard.press("Escape");
     await rangeMode.click();
-    assert.equal(await rangeMode.getAttribute("data-selected"), "true", "date-range mode should be selected explicitly");
-    assert.notEqual(await dateMode.getAttribute("data-selected"), "true", "single-date and range modes must be mutually exclusive");
-    assert.equal(await page.locator('[data-slot="date-picker"]').count(), 0, "range mode should unmount the single-date picker");
-    assert.equal(await page.locator('[data-slot="date-range-picker"]').count(), 1, "range mode should render one range picker");
-    assert.equal(await page.getByRole("spinbutton").count(), 6, `${width}px range mode should show exactly two three-segment dates`);
+    assert.equal(
+      await rangeMode.getAttribute("data-selected"),
+      "true",
+      "date-range mode should be selected explicitly",
+    );
+    assert.notEqual(
+      await dateMode.getAttribute("data-selected"),
+      "true",
+      "single-date and range modes must be mutually exclusive",
+    );
+    assert.equal(
+      await page.locator('[data-slot="date-picker"]').count(),
+      0,
+      "range mode should unmount the single-date picker",
+    );
+    assert.equal(
+      await page.locator('[data-slot="date-range-picker"]').count(),
+      1,
+      "range mode should render one range picker",
+    );
+    assert.equal(
+      await page.getByRole("spinbutton").count(),
+      6,
+      `${width}px range mode should show exactly two three-segment dates`,
+    );
     await page.locator('[data-slot="date-range-picker-trigger"]').click();
     const rangeCalendar = page.locator('[data-slot="date-range-picker-popover"]:visible');
     await rangeCalendar.locator('[data-slot="range-calendar-grid-header"]').waitFor();
-    await assertCalendarHeader(rangeCalendar.locator('[data-slot="range-calendar-grid-header"]'), `${width}px date-range calendar`);
-    await assertSvgInsideButton(rangeCalendar.locator('[data-slot="range-calendar-nav-button"]').first(), `${width}px range-calendar navigation`);
+    await assertCalendarHeader(
+      rangeCalendar.locator('[data-slot="range-calendar-grid-header"]'),
+      `${width}px date-range calendar`,
+    );
+    await assertSvgInsideButton(
+      rangeCalendar.locator('[data-slot="range-calendar-nav-button"]').first(),
+      `${width}px range-calendar navigation`,
+    );
     if (width === 320) await screenshot("receipt-calendar-range-320.png", false);
     await page.keyboard.press("Escape");
     if (width === 1440) {
@@ -601,54 +1120,121 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       const startLabel = ariaDate(rangeDates.start);
       const endLabel = ariaDate(rangeDates.today);
       await page.locator('[data-slot="date-range-picker-trigger"]').click();
-      await page.locator('[data-slot="date-range-picker-popover"]:visible [data-slot="range-calendar-grid-header"]').waitFor();
-      if (rangeDates.crossesMonth) await page.locator('[data-slot="range-calendar-nav-button"]').first().click();
+      await page
+        .locator(
+          '[data-slot="date-range-picker-popover"]:visible [data-slot="range-calendar-grid-header"]',
+        )
+        .waitFor();
+      if (rangeDates.crossesMonth)
+        await page.locator('[data-slot="range-calendar-nav-button"]').first().click();
       const selectDate = async (dateLabel: string) => {
         const cell = rangeCalendar.getByRole("button", { name: new RegExp(dateLabel) });
         await cell.waitFor();
         await cell.click();
       };
       await selectDate(startLabel);
-      if (rangeDates.crossesMonth) await page.locator('[data-slot="range-calendar-nav-button"]').last().click();
+      if (rangeDates.crossesMonth)
+        await page.locator('[data-slot="range-calendar-nav-button"]').last().click();
       await selectDate(endLabel);
       const appliedRange = `${rangeDates.start} 00:00:00 — ${rangeDates.today}`;
-      await page.waitForFunction((expected) => document.querySelector("#receipt-period-text")?.textContent?.startsWith(expected), appliedRange);
-      assert.ok((await page.locator("#receipt-period-text").innerText()).startsWith(appliedRange), "selecting both dates should immediately apply the exact range to the receipt");
-      assert.equal(await rangeMode.getAttribute("data-selected"), "true", "a completed range must keep range mode selected");
-      assert.equal(await page.locator('[data-slot="date-picker"]').count(), 0, "a completed range must remain mutually exclusive with single-date mode");
-      assert.equal(await page.locator('[data-slot="date-range-picker"]').count(), 1, "a completed range should be represented by the active range picker");
+      await page.waitForFunction(
+        (expected) =>
+          document.querySelector("#receipt-period-text")?.textContent?.startsWith(expected),
+        appliedRange,
+      );
+      assert.ok(
+        (await page.locator("#receipt-period-text").innerText()).startsWith(appliedRange),
+        "selecting both dates should immediately apply the exact range to the receipt",
+      );
+      assert.equal(
+        await rangeMode.getAttribute("data-selected"),
+        "true",
+        "a completed range must keep range mode selected",
+      );
+      assert.equal(
+        await page.locator('[data-slot="date-picker"]').count(),
+        0,
+        "a completed range must remain mutually exclusive with single-date mode",
+      );
+      assert.equal(
+        await page.locator('[data-slot="date-range-picker"]').count(),
+        1,
+        "a completed range should be represented by the active range picker",
+      );
     }
     await dateMode.click();
-    assert.equal(await dateMode.getAttribute("data-selected"), "true", "switching back should select single-date mode");
-    assert.equal(await page.locator('[data-slot="date-range-picker"]').count(), 0, "switching back should remove the stale range picker");
-    assert.equal(await page.getByRole("spinbutton").count(), 3, `${width}px single-date mode should show exactly one three-segment date`);
+    assert.equal(
+      await dateMode.getAttribute("data-selected"),
+      "true",
+      "switching back should select single-date mode",
+    );
+    assert.equal(
+      await page.locator('[data-slot="date-range-picker"]').count(),
+      0,
+      "switching back should remove the stale range picker",
+    );
+    assert.equal(
+      await page.getByRole("spinbutton").count(),
+      3,
+      `${width}px single-date mode should show exactly one three-segment date`,
+    );
   }
   await page.locator('[role="tab"][data-settings-tab="overview"]').click();
   await page.locator('[role="tab"][data-settings-tab="export"]').click();
+  await page
+    .locator(
+      '[data-export-details][data-state="ready"][data-width="1440"][data-height][data-bytes]',
+    )
+    .waitFor();
   await screenshot("receipt-export-1440.png");
 
   const selectByLabel = async (label: string, option: RegExp) => {
     await page.getByRole("button", { name: new RegExp(label) }).click();
     await page.getByRole("option", { name: option }).click();
   };
-  await page.locator('[role="tab"][data-settings-tab="content"]').click();
+  await page.locator('[role="tab"][data-settings-tab="overview"]').click();
   await selectByLabel("Token 显示格式", /紧凑单位/);
   await selectByLabel("Token 单位换算", /自动/);
-  await page.waitForFunction(() => document.querySelector(".module-tokens .receipt-line.strong .receipt-line-value")?.textContent?.includes("1.5M"));
+  await page.waitForFunction(() =>
+    document
+      .querySelector(".module-tokens .receipt-line.strong .receipt-line-value")
+      ?.textContent?.includes("1.5M"),
+  );
   await selectByLabel("Token 显示格式", /完整单位/);
   await selectByLabel("Token 单位换算", /百万 Token/);
-  await page.waitForFunction(() => document.querySelector(".module-tokens .receipt-line.strong .receipt-line-value")?.textContent?.includes("1.5 M tokens"));
+  await page.waitForFunction(() =>
+    document
+      .querySelector(".module-tokens .receipt-line.strong .receipt-line-value")
+      ?.textContent?.includes("1.5 M tokens"),
+  );
   await selectByLabel("Token 显示格式", /分组数字/);
   await selectByLabel("Token 单位换算", /^Token$/);
 
   await page.locator('[role="tab"][data-settings-tab="export"]').click();
-  await selectByLabel("图片格式", /PNG/);
-  await selectByLabel("清晰度", /2×/);
+  await page.getByRole("button", { name: /图片格式/ }).click();
+  assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["PNG", "JPEG", "WebP", "SVG"]);
+  await page.getByRole("option", { name: /PNG/ }).click();
+  await page.getByRole("button", { name: /清晰度/ }).click();
+  assert.deepEqual(await page.getByRole("option").allInnerTexts(), [
+    "1× · 720 px",
+    "2× · 1440 px",
+    "3× · 2160 px",
+    "4× · 2880 px",
+  ]);
+  await page.getByRole("option", { name: /2×/ }).click();
+  const exportButton = page.getByRole("button", { name: "PNG 导出小票" });
+  const copyButton = page.getByRole("button", { name: "复制渲染图片" });
+  assert.equal((await exportButton.boundingBox())?.y, (await copyButton.boundingBox())?.y);
   await page.getByRole("button", { name: "复制渲染图片" }).click();
-  const copyStatus = page.locator(".settings-panel:visible [role='status']").filter({ hasText: /图片已复制|复制失败|未允许自动复制/ });
+  const copyStatus = page
+    .locator(".settings-panel:visible [role='status']")
+    .filter({ hasText: /图片已复制|复制失败|未允许自动复制/ });
   await copyStatus.waitFor({ timeout: 15_000 });
   assert.match(await copyStatus.innerText(), /图片已复制/);
-  assert.deepEqual(await page.evaluate(() => (window as typeof window & { copiedTypes?: string[] }).copiedTypes), ["image/png"]);
+  assert.deepEqual(
+    await page.evaluate(() => (window as typeof window & { copiedTypes?: string[] }).copiedTypes),
+    ["image/png"],
+  );
   const copiedImage = await page.evaluate(async () => {
     const blob = (window as typeof window & { copiedPng?: Blob }).copiedPng;
     if (!blob) return null;
@@ -662,10 +1248,22 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     const stamp = document.querySelector(".receipt-stamp")?.getBoundingClientRect();
     const receipt = document.querySelector("#receipt")?.getBoundingClientRect();
     if (!stamp || !receipt) return null;
-    const left = Math.max(0, Math.floor((stamp.left - receipt.left) * image.width / receipt.width));
-    const top = Math.max(0, Math.floor((stamp.top - receipt.top) * image.height / receipt.height));
-    const width = Math.min(image.width - left, Math.ceil(stamp.width * image.width / receipt.width));
-    const height = Math.min(image.height - top, Math.ceil(stamp.height * image.height / receipt.height));
+    const left = Math.max(
+      0,
+      Math.floor(((stamp.left - receipt.left) * image.width) / receipt.width),
+    );
+    const top = Math.max(
+      0,
+      Math.floor(((stamp.top - receipt.top) * image.height) / receipt.height),
+    );
+    const width = Math.min(
+      image.width - left,
+      Math.ceil((stamp.width * image.width) / receipt.width),
+    );
+    const height = Math.min(
+      image.height - top,
+      Math.ceil((stamp.height * image.height) / receipt.height),
+    );
     const pixels = context.getImageData(left, top, width, height).data;
     let chroma = 0;
     let sampled = 0;
@@ -677,34 +1275,69 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       sampled += 1;
       chroma = Math.max(chroma, Math.max(red, green, blue) - Math.min(red, green, blue));
     }
-    return { width: image.width, height: image.height, sampled, chroma };
+    return { width: image.width, height: image.height, bytes: blob.size, sampled, chroma };
   });
-  assert.ok(copiedImage && copiedImage.width > 0 && copiedImage.height > 0, "clipboard should contain a rendered PNG");
+  assert.ok(
+    copiedImage && copiedImage.width > 0 && copiedImage.height > 0,
+    "clipboard should contain a rendered PNG",
+  );
+  await page
+    .locator(
+      `[data-export-details][data-state="ready"][data-width="${copiedImage.width}"][data-height="${copiedImage.height}"][data-bytes="${copiedImage.bytes}"]`,
+    )
+    .waitFor();
+  const details = page.locator("[data-export-details]");
+  assert.deepEqual(await details.locator("dt").allInnerTexts(), ["分辨率", "文件大小"]);
+  const expectedSize =
+    copiedImage.bytes >= 1024 ** 2
+      ? `${(copiedImage.bytes / 1024 ** 2).toFixed(2)} MB`
+      : `${(copiedImage.bytes / 1024).toFixed(2)} KB`;
+  assert.deepEqual(await details.locator("dd").allInnerTexts(), [
+    `${copiedImage.width} × ${copiedImage.height} px`,
+    expectedSize,
+  ]);
   assert.ok(copiedImage.sampled > 0, "clipboard should render an icon in the receipt");
-  assert.ok(copiedImage.chroma <= 16, `printed icons in the copied PNG should remain effectively monochrome (chroma ${copiedImage.chroma})`);
+  assert.ok(
+    copiedImage.chroma <= 16,
+    `printed icons in the copied PNG should remain effectively monochrome (chroma ${copiedImage.chroma})`,
+  );
   await page.getByRole("button", { name: "PNG 导出小票" }).click();
-  const exportStatus = page.locator(".settings-panel:visible [role='status']").filter({ hasText: /PNG 已生成|导出失败/ });
+  const exportStatus = page
+    .locator(".settings-panel:visible [role='status']")
+    .filter({ hasText: /PNG 已生成|导出失败/ });
   await exportStatus.waitFor({ timeout: 15_000 });
   assert.match(await exportStatus.innerText(), /PNG 已生成/);
   const exportedFiles = await readdir(directory);
-  assert.ok(exportedFiles.some((name) => /^magpie-receipt-.*\.png$/.test(name)), "PNG export should stay inside the isolated test directory");
+  assert.ok(
+    exportedFiles.some((name) => /^magpie-receipt-.*\.png$/.test(name)),
+    "PNG export should stay inside the isolated test directory",
+  );
 
   for (const period of ["month", "all"]) {
     await page.locator(`[data-period="${period}"]`).click();
-    await page.waitForFunction((selectedPeriod) => (
-      document.querySelector(`[data-period="${selectedPeriod}"]`)?.getAttribute("data-selected") === "true"
-      && (document.querySelector("#connection-indicator") as HTMLElement | null)?.dataset.state === "live"
-    ), period);
-    const labels = await page.locator(".trend-label").evaluateAll((nodes) => nodes
-      .filter((node) => node.textContent.trim())
-      .map((node) => {
-        const rect = node.getBoundingClientRect();
-        return { text: node.textContent.trim(), left: rect.left, right: rect.right };
-      }));
+    await page.waitForFunction(
+      (selectedPeriod) =>
+        document
+          .querySelector(`[data-period="${selectedPeriod}"]`)
+          ?.getAttribute("data-selected") === "true" &&
+        (document.querySelector("#connection-indicator") as HTMLElement | null)?.dataset.state ===
+          "live",
+      period,
+    );
+    const labels = await page.locator(".trend-label").evaluateAll((nodes) =>
+      nodes
+        .filter((node) => node.textContent.trim())
+        .map((node) => {
+          const rect = node.getBoundingClientRect();
+          return { text: node.textContent.trim(), left: rect.left, right: rect.right };
+        }),
+    );
     assert.equal(labels.length, 7, `${period} trend should show seven readable date ticks`);
     for (let index = 1; index < labels.length; index += 1) {
-      assert.ok(labels[index - 1].right <= labels[index].left + 1,
-        `${period} trend labels overlap: ${labels[index - 1].text} and ${labels[index].text}`);
+      assert.ok(
+        labels[index - 1].right <= labels[index].left + 1,
+        `${period} trend labels overlap: ${labels[index - 1].text} and ${labels[index].text}`,
+      );
     }
     await screenshot(`receipt-trend-${period}-1440.png`);
   }
@@ -713,50 +1346,91 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   const currentMonth = today.slice(0, 7).replace("-", "/");
   const monthCount = (Number(today.slice(0, 4)) - 2023) * 12 + Number(today.slice(5, 7));
   assert.equal(allPeriods, monthCount, "all history should include every month since January 2023");
-  assert.match(await page.innerText("#receipt-period-text"), new RegExp(`全部历史 · 2023-01-01 00:00:00 — ${today} \\d{2}:\\d{2}:\\d{2}`));
-  assert.match(await page.locator(".trend-caption").innerText(), new RegExp(`共 ${monthCount} 个月`));
-  assert.match(await page.locator(".trend-caption").innerText(), new RegExp(`2023/01 至 ${currentMonth} · 共 ${monthCount} 个月`));
+  assert.match(
+    await page.innerText("#receipt-period-text"),
+    new RegExp(`全部历史 · 2023-01-01 00:00:00 — ${today} \\d{2}:\\d{2}:\\d{2}`),
+  );
+  assert.match(
+    await page.locator(".trend-caption").innerText(),
+    new RegExp(`共 ${monthCount} 个月`),
+  );
+  assert.match(
+    await page.locator(".trend-caption").innerText(),
+    new RegExp(`2023/01 至 ${currentMonth} · 共 ${monthCount} 个月`),
+  );
   assert.doesNotMatch(await page.locator(".trend-caption").innerText(), /最近\s*14\s*天/);
-  const bars = await page.locator(".trend-bar").evaluateAll((nodes) => nodes.map((node) => {
-    const parent = node.parentElement;
-    const rect = node.getBoundingClientRect();
-    return { left: rect.left, right: rect.right, parent: parent?.getAttribute("class") };
-  }));
+  const bars = await page.locator(".trend-bar").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const parent = node.parentElement;
+      const rect = node.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, parent: parent?.getAttribute("class") };
+    }),
+  );
   for (let index = 1; index < bars.length; index += 1) {
-    assert.ok(bars[index - 1].right <= bars[index].left + 1,
-      `rendered trend bars overlap in slots ${index - 1} and ${index}`);
+    assert.ok(
+      bars[index - 1].right <= bars[index].left + 1,
+      `rendered trend bars overlap in slots ${index - 1} and ${index}`,
+    );
   }
   await page.locator(".module-models .receipt-model-row").first().waitFor();
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
-    const tabs = await page.getByRole("tab").evaluateAll((nodes) => nodes.map((tab) => {
-      const range = document.createRange();
-      range.selectNodeContents(tab.firstChild!);
-      return { top: tab.getBoundingClientRect().top, lines: range.getClientRects().length, overflow: tab.scrollWidth > tab.clientWidth };
-    }));
-    assert.equal(tabs.length, 6);
-    assert.ok(tabs.every((tab) => tab.top === tabs[0].top && tab.lines === 1 && !tab.overflow), `settings tabs must fit on one line at ${width}px`);
-    for (const selector of [".module-models .receipt-model-row", ".module-providers .receipt-provider-row"]) {
-      const rows = await page.locator(selector).evaluateAll((nodes) => nodes.map((node) => {
-        const content = node.querySelector(":scope > div > div");
-        const label = content?.children[0]?.getBoundingClientRect();
-        const value = content?.children[1]?.getBoundingClientRect();
-        return label && value ? { labelRight: label.right, valueLeft: value.left } : null;
-      }));
+    const tabs = await page.getByRole("tab").evaluateAll((nodes) =>
+      nodes.map((tab) => {
+        const range = document.createRange();
+        range.selectNodeContents(tab.firstChild!);
+        return {
+          text: tab.textContent?.trim(),
+          top: tab.getBoundingClientRect().top,
+          lines: range.getClientRects().length,
+          overflow: tab.scrollWidth > tab.clientWidth,
+        };
+      }),
+    );
+    assert.deepEqual(
+      tabs.map((tab) => tab.text),
+      ["概览", "模块", "外观", "模型", "导出"],
+    );
+    assert.ok(
+      tabs.every((tab) => tab.top === tabs[0].top && tab.lines === 1 && !tab.overflow),
+      `settings tabs must fit on one line at ${width}px`,
+    );
+    for (const selector of [
+      ".module-models .receipt-model-row",
+      ".module-providers .receipt-provider-row",
+    ]) {
+      const rows = await page.locator(selector).evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const content = node.querySelector(":scope > div > div");
+          const label = content?.children[0]?.getBoundingClientRect();
+          const value = content?.children[1]?.getBoundingClientRect();
+          return label && value ? { labelRight: label.right, valueLeft: value.left } : null;
+        }),
+      );
       assert.ok(rows.length > 0, `${selector} should render rows at ${width}px`);
       for (const row of rows.filter(Boolean)) {
-        assert.ok(row && row.labelRight <= row.valueLeft + 1,
-          `${selector} label and amount columns should not overlap at ${width}px`);
+        assert.ok(
+          row && row.labelRight <= row.valueLeft + 1,
+          `${selector} label and amount columns should not overlap at ${width}px`,
+        );
       }
     }
   }
-  const totalTokenLine = await page.locator(".module-tokens .receipt-line.strong .receipt-line-value").evaluate((node) => {
-    const styles = getComputedStyle(node);
-    return { text: node.textContent?.trim(), height: node.getBoundingClientRect().height, fontSize: Number.parseFloat(styles.fontSize) };
-  });
+  const totalTokenLine = await page
+    .locator(".module-tokens .receipt-line.strong .receipt-line-value")
+    .evaluate((node) => {
+      const styles = getComputedStyle(node);
+      return {
+        text: node.textContent?.trim(),
+        height: node.getBoundingClientRect().height,
+        fontSize: Number.parseFloat(styles.fontSize),
+      };
+    });
   assert.match(totalTokenLine.text || "", /1,500,000/);
-  assert.ok(totalTokenLine.height <= totalTokenLine.fontSize * 1.6,
-    `token totals should stay on one line (${totalTokenLine.text}: ${totalTokenLine.height}px)`);
+  assert.ok(
+    totalTokenLine.height <= totalTokenLine.fontSize * 1.6,
+    `token totals should stay on one line (${totalTokenLine.text}: ${totalTokenLine.height}px)`,
+  );
   await page.evaluate(() => {
     const options = JSON.parse(sessionStorage.getItem("options") || "{}");
     options.modelMappings = Array.from({ length: 24 }, (_, index) => ({
@@ -771,7 +1445,11 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await page.locator('[role="tab"][data-settings-tab="models"]').click();
   await items.nth(23).waitFor();
   await checkRuleHover(items.nth(12).locator('[data-slot="accordion-trigger"]'));
-  assert.equal(await savedRules.getByTestId("edit-rule").count(), 0, "collapsed rules should not mount editors in advance");
+  assert.equal(
+    await savedRules.getByTestId("edit-rule").count(),
+    0,
+    "collapsed rules should not mount editors in advance",
+  );
   const firstRule = items.nth(0);
   const firstTrigger = firstRule.locator('[data-slot="accordion-trigger"]');
   await firstTrigger.click();
@@ -780,16 +1458,37 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await items.nth(1).locator('[data-slot="accordion-trigger"]').click();
   assert.equal(await savedRules.getByTestId("edit-rule").filter({ visible: true }).count(), 2);
   await firstTrigger.click();
-  const compactSavedOptions = await firstRule.getByTestId("model-ids").locator("select option")
-    .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value).filter(Boolean));
-  assert.equal(compactSavedOptions.length, 1,
-    "a collapsed, unfocused saved rule should keep its original model ID in the compact collection");
+  const compactSavedOptions = await firstRule
+    .getByTestId("model-ids")
+    .locator("select option")
+    .evaluateAll((options) =>
+      options.map((option) => (option as HTMLOptionElement).value).filter(Boolean),
+    );
+  assert.equal(
+    compactSavedOptions.length,
+    1,
+    "a collapsed, unfocused saved rule should keep its original model ID in the compact collection",
+  );
   await firstTrigger.click();
   assert.equal(await firstName.inputValue(), "第一条独立草稿");
   await firstRule.getByRole("button", { name: "保存规则" }).click();
-  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings[0].name === "第一条独立草稿");
-  await items.nth(1).getByRole("button", { name: "删除 expanded rule 1", exact: true }).click();
-  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings.length === 23);
+  await page.waitForFunction(
+    () =>
+      JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings[0].name ===
+      "第一条独立草稿",
+  );
+  const removeRule = items
+    .nth(1)
+    .getByRole("button", { name: "删除 expanded rule 1", exact: true });
+  await removeRule.click();
+  assert.equal(await items.count(), 24);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await items.nth(1).getByRole("button", { name: "取消", exact: true }).click();
+  await removeRule.click();
+  await items.nth(1).getByRole("button", { name: "确认删除" }).click();
+  await page.waitForFunction(
+    () => JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings.length === 23,
+  );
   const stickyState = await page.locator(".sidebar").evaluate((node) => ({
     position: getComputedStyle(node).position,
     scrollHeight: node.querySelector<HTMLElement>(".scroll-shadow")?.scrollHeight || 0,
@@ -797,17 +1496,30 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     overflowY: getComputedStyle(node.querySelector<HTMLElement>(".scroll-shadow")!).overflowY,
   }));
   assert.equal(stickyState.position, "sticky");
-  assert.ok(stickyState.scrollHeight > stickyState.clientHeight, "HeroUI ScrollShadow should scroll internally when settings exceed viewport height");
+  assert.ok(
+    stickyState.scrollHeight > stickyState.clientHeight,
+    "HeroUI ScrollShadow should scroll internally when settings exceed viewport height",
+  );
   assert.match(stickyState.overflowY, /auto|scroll/);
   await page.evaluate(() => window.scrollTo(0, 800));
   await page.waitForFunction(() => window.scrollY >= 400);
-  const stickyTop = await page.locator(".sidebar").evaluate((node) => node.getBoundingClientRect().top);
-  assert.ok(stickyTop >= 68 && stickyTop <= 92, `settings panel should stay below the sticky header (${stickyTop}px)`);
-  const internalScroll = await page.locator(".sidebar > .scroll-shadow--vertical").evaluate((node) => {
-    node.scrollTop = 96;
-    return node.scrollTop;
-  });
-  assert.ok(internalScroll >= 80, "tall settings panel should scroll internally without leaving the page");
+  const stickyTop = await page
+    .locator(".sidebar")
+    .evaluate((node) => node.getBoundingClientRect().top);
+  assert.ok(
+    stickyTop >= 68 && stickyTop <= 92,
+    `settings panel should stay below the sticky header (${stickyTop}px)`,
+  );
+  const internalScroll = await page
+    .locator(".sidebar > .scroll-shadow--vertical")
+    .evaluate((node) => {
+      node.scrollTop = 96;
+      return node.scrollTop;
+    });
+  assert.ok(
+    internalScroll >= 80,
+    "tall settings panel should scroll internally without leaving the page",
+  );
   assert.deepEqual(errors, []);
 });
 
@@ -816,7 +1528,11 @@ test("clipboard permission denial falls back to the plugin bridge with a rendere
   const page = await browserContext.newPage();
   await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
   await page.locator("#receipt .total-cost").waitFor();
-  assert.equal(await page.evaluate(() => window.isSecureContext), true, "loopback should naturally expose the secure-context clipboard path");
+  assert.equal(
+    await page.evaluate(() => window.isSecureContext),
+    true,
+    "loopback should naturally expose the secure-context clipboard path",
+  );
   const attempts = await page.evaluateHandle(`(() => {
     const calls = [];
     Object.defineProperty(navigator, "clipboard", {
@@ -835,54 +1551,113 @@ test("clipboard permission denial falls back to the plugin bridge with a rendere
   })()`);
   await page.locator('[data-settings-tab="export"]').click();
   await page.getByRole("button", { name: "复制渲染图片" }).click();
-  await page.getByText("图片已复制，可以直接粘贴。", { exact: true }).first().waitFor({ timeout: 15_000 });
+  await page
+    .getByText("图片已复制，可以直接粘贴。", { exact: true })
+    .first()
+    .waitFor({ timeout: 15_000 });
   assert.deepEqual(await attempts.jsonValue(), ["clipboard", "bridge:image/png:1440"]);
-  assert.equal(await page.getByAltText("已渲染的 PNG 小票").count(), 0, "successful bridge copies should not open a manual preview");
+  assert.equal(
+    await page.getByAltText("已渲染的 PNG 小票").count(),
+    0,
+    "successful bridge copies should not open a manual preview",
+  );
 });
 
-test("HTTP plugin copies a full-size PNG without the async clipboard API", async (context) => {
+test("HTTP can copy through the host bridge or offer a full-size PNG for manual copying", async (context) => {
   const { browserContext, base, bridge } = await isolatedPlugin(context);
   const lan = await browserContext.newPage();
-  lan.setDefaultTimeout(10_000);
   const lanBridge = bridge.replace(base, "http://receipt.test");
-  await lan.route("http://receipt.test/host", (route) => route.fulfill({
-    contentType: "text/html",
-    body: `<textarea></textarea><iframe width="1200" height="800" src="/?bridge=${encodeURIComponent(lanBridge)}"></iframe>`,
-  }));
+  await lan.route("http://receipt.test/host", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<iframe width="1200" height="800" src="/?bridge=${encodeURIComponent(lanBridge)}"></iframe>`,
+    }),
+  );
+  lan.setDefaultTimeout(30_000);
   await lan.goto("http://receipt.test/host", { waitUntil: "domcontentloaded" });
   const plugin = lan.frameLocator("iframe");
   await plugin.locator("#receipt .total-cost").waitFor();
   const renders = await plugin.locator("#receipt").evaluateHandle((receipt) => {
-    const probe = { count: 0 };
-    const serialize = XMLSerializer.prototype.serializeToString;
+    const probe = { count: 0, duringSlide: 0, canvasEncodes: 0 };
+    const serialize: XMLSerializer["serializeToString"] = Object.getOwnPropertyDescriptor(
+      XMLSerializer.prototype,
+      "serializeToString",
+    )!.value;
     XMLSerializer.prototype.serializeToString = function (node) {
-      if (node instanceof Element && node.id === receipt.id) probe.count++;
+      if (node instanceof Element && node.id === receipt.id) {
+        probe.count++;
+        if (document.querySelector("[data-settings-sliding]")) probe.duringSlide++;
+      }
       return serialize.call(this, node);
+    };
+    const toBlob: HTMLCanvasElement["toBlob"] = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      "toBlob",
+    )!.value;
+    HTMLCanvasElement.prototype.toBlob = function (...args) {
+      probe.canvasEncodes++;
+      return toBlob.apply(this, args);
     };
     return probe;
   });
   assert.equal(await plugin.locator("body").evaluate(() => window.isSecureContext), false);
-  assert.equal(await plugin.locator("body").evaluate(() => typeof navigator.clipboard?.write), "undefined");
+  assert.equal(
+    await plugin.locator("body").evaluate(() => typeof navigator.clipboard?.write),
+    "undefined",
+  );
   await plugin.locator('[data-settings-tab="export"]').click();
   await plugin.locator('[data-settings-page="overview"]').waitFor({ state: "detached" });
-  const height = await plugin.locator("#receipt").evaluate(async (node) => {
-    await document.fonts.ready;
-    return Math.ceil(parseFloat(getComputedStyle(node).height));
+  const details = plugin.locator(
+    '[data-export-details][data-state="ready"][data-width="1440"][data-height][data-bytes]',
+  );
+  await details.waitFor();
+  const expectedHeight = await plugin
+    .locator("#receipt")
+    .evaluate((node) => Math.ceil(parseFloat(getComputedStyle(node).height)) * 2);
+  assert.equal(await details.getAttribute("data-height"), String(expectedHeight));
+  const measured = await renders.jsonValue();
+  assert.equal(
+    measured.duringSlide,
+    0,
+    "the export page should not render while the GSAP tab transition is running",
+  );
+  assert.equal(
+    measured.count,
+    1,
+    "idle measurement should serialize one PNG after the transition settles",
+  );
+  assert.equal(measured.canvasEncodes, 1, "idle measurement should encode one PNG");
+  const copy = plugin.getByRole("button", { name: "复制渲染图片" });
+  await copy.click();
+  const dialog = plugin.getByRole("dialog", { name: "复制小票图片" });
+  await dialog.getByText(/请右键或长按下方小票/).waitFor();
+  assert.equal(await plugin.getByText("图片已复制，可以直接粘贴。", { exact: true }).count(), 0);
+  const preview = dialog.getByAltText("已渲染的 PNG 小票");
+  const dimensions = await preview.evaluate(async (image: HTMLImageElement) => {
+    await image.decode();
+    return { width: image.naturalWidth, height: image.naturalHeight };
   });
-  assert.equal((await renders.jsonValue()).count, 0, "switching to Export must not pre-render a PNG on HTTP");
-  await plugin.getByRole("button", { name: "复制渲染图片" }).click();
+  assert.deepEqual(dimensions, { width: 1440, height: expectedHeight });
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  const sent = await plugin.locator("body").evaluateHandle(() => {
+    const host = window as Window & {
+      magpie?: { image?: { copy: (blob: Blob) => Promise<void> } };
+    };
+    const images: Array<{ type: string; width: number; height: number }> = [];
+    host.magpie!.image = {
+      async copy(blob) {
+        const bitmap = await createImageBitmap(blob);
+        images.push({ type: blob.type, width: bitmap.width, height: bitmap.height });
+        bitmap.close();
+      },
+    };
+    return images;
+  });
+  await copy.click();
   await plugin.getByText("图片已复制，可以直接粘贴。", { exact: true }).first().waitFor();
-  assert.equal((await renders.jsonValue()).count, 1, "the user-initiated copy should serialize the receipt exactly once");
-  assert.equal(await plugin.locator("iframe").count(), 0);
-  await lan.evaluate(() => {
-    document.addEventListener("paste", async (event) => {
-      event.preventDefault();
-      const png = event.clipboardData?.files[0];
-      const image = png?.type === "image/png" ? await createImageBitmap(png) : null;
-      document.body.dataset.dimensions = image ? `${image.width}x${image.height}` : String(event.clipboardData?.types);
-    }, { once: true });
-  });
-  await lan.locator("textarea").press("ControlOrMeta+v");
-  await lan.waitForFunction(() => document.body.dataset.dimensions !== undefined);
-  assert.equal(await lan.locator("body").getAttribute("data-dimensions"), `1440x${height * 2}`);
+  assert.deepEqual(await sent.jsonValue(), [{ type: "image/png", ...dimensions }]);
+  const copied = await renders.jsonValue();
+  assert.equal(copied.count, 1, "the user-initiated copy should reuse the measured receipt image");
+  assert.equal(copied.canvasEncodes, 1, "copying should reuse the existing PNG encode");
 });
