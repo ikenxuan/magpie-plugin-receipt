@@ -15,7 +15,7 @@
 - 票面的店面名称、小票标题、周期与时间、费用总额、模块标题、明细正文、明细数值、条码与落款共 8 个区域可以分别指定字体或跟随默认字体。
 - 最多上传 12 个自定义 WOFF2、WOFF、TTF、OTF 字体，支持预览、移除与自动回退；字体会保存为插件资源并在预览和导出时加载。
 - 支持 PNG、JPEG、WebP 和 SVG 导出。票面以 720 px 固定排版，1×、2×、3×、4× 分别导出 720、1440、2160、2880 px 宽度，所有文字、间距与条码等比例放大。
-- 点击「复制渲染图片」可直接粘贴 PNG。HTTPS 和本机回环地址优先使用剪贴板 API；局域网 HTTP 下使用浏览器的图片文档复制功能（建议 Chrome 或 Edge）。浏览器不允许自动复制时，可在弹出的原图上右键或长按选择「复制图片」。
+- 点击「复制渲染图片」可直接粘贴 PNG。新版 Magpie 优先使用官方 `image.copy` bridge；独立 Web、旧版 bridge 或局域网 HTTP 下回退到剪贴板 API 与浏览器图片文档复制功能（建议 Chrome 或 Edge）。浏览器不允许自动复制时，可在弹出的原图上右键或长按选择「复制图片」。
 - 设置面板按导出、内容、字体、外观、模块和模型六类组织，支持键盘切换；窄屏使用精简区间按钮和上下布局，桌面面板悬停在页首且超出视口时独立滚动。
 - 相同模型 ID 跨供应商、跨应用合并费用、调用次数与 Token，模型分项只显示模型 ID。
 - 默认小票标题会随日、周、月、全部和自定义区间变化，填写其他标题时保留用户文案。
@@ -64,6 +64,8 @@ pnpm dev
 插件和页面都使用严格 TypeScript。Vite 构建 Node.js 插件入口、本地服务、页面启动脚本和 React 应用。界面使用 HeroUI React v3 和 Tailwind CSS v4。
 
 文件选择遵循 HeroUI 组件边界：`@heroui/react@3.2.9` 没有导出 FileTrigger，因此上传入口只使用 `react-aria-components` 的 `FileTrigger` 打开文件对话框；可见按钮仍由 HeroUI Button 渲染，不另外封装原生文件输入或交互组件。
+
+组件组合以安装版 HeroUI 官方示例为准，示例中的布局类按原样使用并通过测试核对，不覆盖控件皮肤。Magpie bridge 会为未自行设计界面的插件注入 `style[data-magpie="base"]`；这份未分层的兜底控件样式会压过 HeroUI 的 CSS 层，造成内部输入框双边框、箭头按钮被裁和日历挤压。因此页面连接时只从这份样式表移除通用控件规则，保留 Magpie 壁纸和面板透明规则、bridge API、主题通知及 `--magpie-*` 变量。浏览器回归使用 [Magpie 官方 bridge](https://github.com/yetone/magpie/blob/main/internal/gui/pagebridge.js) 的基础样式片段模拟该环境，不连接正在运行的 Magpie。
 
 | 命令 | 用途 |
 | --- | --- |
