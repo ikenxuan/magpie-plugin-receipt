@@ -285,13 +285,6 @@ export function Barcode({
   );
 }
 
-function stampImageFilter(paper: string): string {
-  const channel = (start: number) => parseInt(paper.slice(start, start + 2), 16);
-  const brightness = 0.299 * channel(1) + 0.587 * channel(3) + 0.114 * channel(5);
-  const darken = "contrast(.65) brightness(.6)";
-  return brightness < 128 ? `${darken} invert(1)` : darken;
-}
-
 export function receiptStyle(options: ReceiptOptions): CSSProperties {
   const fontStack = (fontId: string) => {
     const builtin = FONTS.find(({ id }) => id === fontId);
@@ -314,7 +307,6 @@ export function receiptStyle(options: ReceiptOptions): CSSProperties {
     "--receipt-accent": options.accent,
     "--receipt-muted": "color-mix(in srgb, var(--receipt-ink) 76%, transparent)",
     "--receipt-rule": "color-mix(in srgb, var(--receipt-ink) 22%, transparent)",
-    "--receipt-stamp-image-filter": stampImageFilter(options.paper),
   };
   for (const { id } of FONT_REGIONS) {
     const font = options.fontRegions[id];

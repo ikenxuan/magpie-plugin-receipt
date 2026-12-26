@@ -64,6 +64,7 @@ export type UsageSummary = {
   models: ModelSummary[];
   agents: AgentSummary[];
   providers: ProviderSummary[];
+  stampPaths?: ReadonlyMap<string, string>;
   days: DaySummary[];
 };
 

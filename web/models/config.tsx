@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type JSX } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import {
   Accordion,
   Alert,
@@ -9,10 +9,10 @@ import {
   Input,
   Label,
   Link,
+  Popover,
   Spinner,
   Tag,
   TagGroup,
-  Tooltip,
   TextField,
 } from "@heroui/react";
 import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
@@ -62,6 +62,43 @@ function PriceSourceCard({
   onReload,
   count,
 }: ModelConfigProps & { count: number }) {
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshTrigger = useRef<HTMLButtonElement>(null);
+  const sourcesPopover = useRef<HTMLDivElement>(null);
+  const clearCloseTimer = () => {
+    if (closeTimer.current === null) return;
+    clearTimeout(closeTimer.current);
+    closeTimer.current = null;
+  };
+  const keepSourcesOpen = () => {
+    clearCloseTimer();
+    setSourcesOpen(true);
+  };
+  const scheduleSourcesClose = () => {
+    clearCloseTimer();
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
+      setSourcesOpen(false);
+    }, 350);
+  };
+  useEffect(() => () => clearCloseTimer(), []);
+  useEffect(() => {
+    if (!sourcesOpen) return;
+    const handlePointerMove = (event: PointerEvent) => {
+      const target = event.target;
+      const inTrigger = target instanceof Node && refreshTrigger.current?.contains(target);
+      const inPopover = target instanceof Node && sourcesPopover.current?.contains(target);
+      if (inTrigger || inPopover) {
+        clearCloseTimer();
+        return;
+      }
+      scheduleSourcesClose();
+    };
+    window.addEventListener("pointermove", handlePointerMove);
+    return () => window.removeEventListener("pointermove", handlePointerMove);
+  }, [sourcesOpen]);
+
   return (
     <Card variant="transparent">
       <Card.Header>
@@ -75,12 +112,17 @@ function PriceSourceCard({
             </Card.Description>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <Tooltip delay={350}>
+            <Popover
+              isOpen={sourcesOpen}
+              onOpenChange={(open) => (open ? keepSourcesOpen() : scheduleSourcesClose())}
+            >
               <Button
+                ref={refreshTrigger}
                 aria-label="重新读取价格和模型目录"
                 isDisabled={loading}
                 isIconOnly
                 onPress={onReload}
+                onPointerEnter={keepSourcesOpen}
                 variant="secondary"
               >
                 {loading ? (
@@ -89,25 +131,38 @@ function PriceSourceCard({
                   <ArrowClockwiseIcon aria-hidden="true" weight="fill" />
                 )}
               </Button>
-              <Tooltip.Content showArrow placement="bottom end">
-                <Tooltip.Arrow />
-                <div className="grid max-w-xs gap-2.5 px-1 py-1.5">
-                  <p className="m-0 text-sm font-semibold">刷新会读取 3 个数据源</p>
-                  {sources.map(({ url, title, detail }) => (
-                    <div key={url} className="grid gap-1 rounded-lg bg-surface-secondary p-2.5">
-                      <Link href={url} target="_blank" rel="noopener noreferrer">
-                        <span className="truncate">{title}</span>
-                        <Link.Icon />
-                      </Link>
-                      <span className="break-all font-mono text-[11px] leading-4 text-muted">
-                        {url}
-                      </span>
-                      <p className="m-0 text-xs leading-5 text-muted">{detail}</p>
-                    </div>
-                  ))}
-                </div>
-              </Tooltip.Content>
-            </Tooltip>
+              <Popover.Content
+                ref={sourcesPopover}
+                isNonModal
+                onPointerEnter={keepSourcesOpen}
+                onPointerLeave={scheduleSourcesClose}
+                placement="bottom"
+              >
+                <Popover.Dialog
+                  onPointerEnter={keepSourcesOpen}
+                  onPointerLeave={scheduleSourcesClose}
+                >
+                  <Popover.Arrow />
+                  <div className="grid gap-2 px-1 py-1.5">
+                    <p className="m-0 text-sm font-semibold">刷新目录与官方价格</p>
+                    {sources.map(({ url, title, detail }) => (
+                      <div key={url} className="grid gap-0.5">
+                        <Link href={url} target="_blank" rel="noopener noreferrer">
+                          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <span className="text-sm font-medium">{title}</span>
+                            <span className="font-mono text-xs text-muted">
+                              {url.slice(url.lastIndexOf("/") + 1)}
+                            </span>
+                          </span>
+                          <Link.Icon />
+                        </Link>
+                        <p className="m-0 text-xs leading-5 text-muted">{detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                </Popover.Dialog>
+              </Popover.Content>
+            </Popover>
           </div>
         </div>
       </Card.Header>

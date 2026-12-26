@@ -121,13 +121,13 @@ test("token detail appends an input cache hit rate without counting output or du
   assert.doesNotMatch(renderTokens({ input: 12, cacheRead: 0 }), /缓存读取|缓存命中率|NaN/);
 });
 
-test("only image-backed stamps are inverted on dark paper; model vectors inherit receipt ink", () => {
+test("recognized receipt brands use local monochrome vectors instead of upstream images without texture overlays", () => {
   const summary = summarizeUsage({
     agents: [
       {
         name: "Codex",
         icon: "agent",
-        models: [{ model: "deepseek", provider: "Cloud", cost: 1, icon: "provider" }],
+        models: [{ model: "deepseek", provider: "DeepSeek", cost: 1, icon: "provider" }],
       },
     ],
     icons: {
@@ -135,12 +135,13 @@ test("only image-backed stamps are inverted on dark paper; model vectors inherit
       provider: { src: "data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiLz4=" },
     },
   });
-  const renderPaper = (paper: string) =>
+  const renderPaper = (paper: string, ink: string) =>
     renderToStaticMarkup(
       createElement(Receipt, {
         options: {
           ...DEFAULT_OPTIONS,
           paper,
+          ink,
           themeId: "custom",
           modules: DEFAULT_OPTIONS.modules.map((module) => ({
             ...module,
@@ -151,13 +152,45 @@ test("only image-backed stamps are inverted on dark paper; model vectors inherit
         selection: { period: "all" },
       }),
     );
-  const dark = renderPaper("#191915");
-  assert.match(dark, /--receipt-stamp-image-filter:[^;]*invert\(1\)/);
-  assert.equal(dark.match(/<img[^>]*var\(--receipt-stamp-image-filter\)/g)?.length, 1);
-  assert.equal(dark.match(/class="receipt-stamp-texture/g)?.length, 1);
-  assert.match(dark, /<img class="size-full object-contain " src="data:image\/svg\+xml/);
-  assert.match(dark, /receipt-stamp[^>]*text-\(--receipt-ink\)[^>]*><svg[^>]*fill="currentColor"/);
-  assert.doesNotMatch(renderPaper("#fffdf7"), /invert\(1\)/);
+  for (const [paper, ink] of [
+    ["#191915", "#e9e3ce"],
+    ["#fffdf7", "#303846"],
+  ]) {
+    const markup = renderPaper(paper, ink);
+    assert.match(markup, new RegExp(`--receipt-ink:${ink}`));
+    assert.doesNotMatch(markup, /receipt-stamp-texture|<img|data:image/);
+    assert.equal(
+      markup.match(/receipt-stamp[^>]*text-\(--receipt-ink\)[^>]*><svg[^>]*fill="currentColor"/g)
+        ?.length,
+      3,
+      "application, model and provider vectors should all inherit the receipt ink",
+    );
+    assert.match(markup, /data-brand="Codex"[^>]*><svg[^>]*fill="currentColor"/);
+    assert.equal(
+      markup.match(/data-brand="DeepSeek"[^>]*><svg[^>]*fill="currentColor"/g)?.length,
+      2,
+    );
+  }
+});
+
+test("invalid upstream stamps fall back to a monochrome symbol without embedding the original image", () => {
+  const markup = renderBill({
+    agents: [
+      {
+        name: "Custom Agent",
+        icon: "custom-agent",
+        models: [
+          { model: "custom-model", provider: "Custom Cloud", cost: 1, icon: "custom-cloud" },
+        ],
+      },
+    ],
+    icons: {
+      "custom-agent": { src: "data:image/png;base64,AA==" },
+      "custom-cloud": { src: "data:image/svg+xml;base64,PHN2Zy8+" },
+    },
+  });
+  assert.equal(markup.match(/receipt-stamp[^>]*><svg[^>]*fill="currentColor"/g)?.length, 3);
+  assert.doesNotMatch(markup, /receipt-stamp-texture|stamp-image-filter|<img|data:image/);
 });
 
 test("module DIY controls affect titles, note copy, barcode height, footer copy and export markup", () => {
@@ -479,13 +512,15 @@ test("receipt groups app and model rows, shows provider stamps, seconds and omit
 
   assert.match(markup, /class="receipt-section module-models/);
   assert.match(markup, /class="receipt-application/);
-  assert.match(markup, /radial-gradient\(var\(--receipt-paper\) 0\.65px, transparent 0\.9px\)/);
+  assert.doesNotMatch(markup, /receipt-stamp-texture|radial-gradient\(var\(--receipt-paper\)/);
+  assert.match(markup, /data-brand="ClaudeCode"[^>]*><svg[^>]*fill="currentColor"/);
   assert.match(markup, /Claude Code/);
   assert.match(markup, /class="receipt-model-row/);
   assert.match(markup, /deepseek-v3/);
   assert.match(markup, /class="receipt-section module-providers/);
   assert.match(markup, /class="receipt-provider-row/);
-  assert.match(markup, /data:image\/svg\+xml;base64,PHN2Zy8\+/);
+  assert.equal(markup.match(/data-brand="DeepSeek"[^>]*><svg[^>]*fill="currentColor"/g)?.length, 2);
+  assert.doesNotMatch(markup, /<img|data:image/);
   assert.match(markup, /2026-12-25 00:00:00 — 2026-12-25 12:34:56/);
   assert.doesNotMatch(markup, /缓存读取|缓存写入|输出|错误响应/);
   assert.doesNotMatch(markup, /其余模型费用|其余供应商费用/);

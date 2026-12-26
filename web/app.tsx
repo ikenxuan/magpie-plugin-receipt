@@ -15,6 +15,7 @@ import {
   type UsageSummary,
 } from "./domain/core.ts";
 import { createReceiptExporter } from "./receipt/export.ts";
+import { prepareReceiptStamps } from "./receipt/stamps.ts";
 import Workspace from "./controls/workspace.tsx";
 import {
   connect,
@@ -197,7 +198,7 @@ function LoadedApp({
     try {
       const range = getPeriodRange(selection, dateInZone(zone));
       const response = await bridge.read("usage:day", { ...range, tz: zone });
-      setRawSummary(summarizeUsage(response));
+      setRawSummary(await prepareReceiptStamps(summarizeUsage(response)));
       setUsageStatus("");
       return true;
     } catch (caught) {
@@ -271,7 +272,7 @@ function LoadedApp({
       const normalized = summarizeUsage(data);
       if (!normalized.date && !normalized.today && !normalized.calls && !normalized.agents.length)
         throw new Error("文件不是有效的 usage:day 响应");
-      setRawSummary(normalized);
+      setRawSummary(await prepareReceiptStamps(normalized));
       setSampleMode(false);
       setImportedMode(true);
       setSelection({

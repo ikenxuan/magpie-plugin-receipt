@@ -1,4 +1,4 @@
-import { resolveBrand } from "../../models/brands.ts";
+import { formatAgentName, resolveBrand } from "../../models/brands.ts";
 import type {
   AgentSummary,
   ProviderSummary,
@@ -6,74 +6,46 @@ import type {
   ReceiptOptions,
   UsageSummary,
 } from "../../domain/core.ts";
-import { formatAgentName } from "../../models/brands.ts";
 import { count, formatMoney, formatTokens, paidRows } from "../format.ts";
 import { Remainder, Section } from "../components.tsx";
 import { moduleLayoutStyle, moduleListStyle, moduleTextStyle } from "../module-style.ts";
-
-function safeIconSource(source?: string): string {
-  const value = String(source || "").trim();
-  if (
-    value.length > 1_000_000 ||
-    !/^data:image\/(?:png|jpe?g|webp|svg\+xml);base64,[a-z\d+/]+={0,2}$/i.test(value)
-  )
-    return "";
-  return value;
-}
-
-function iconSourceFollowsInk(source: string): boolean {
-  if (!source.startsWith("data:image/svg+xml;base64,")) return false;
-  try {
-    const svg = atob(source.slice(source.indexOf(",") + 1));
-    return /(?:currentColor|var\(\s*--receipt-ink\s*\))/i.test(svg);
-  } catch {
-    return false;
-  }
-}
+import { STAMP_GRID } from "../stamps.ts";
 
 function StampIcon({
   kind,
   name,
   hint,
-  source,
+  path,
   size = 36,
 }: {
   kind: "model" | "agent" | "provider";
   name: string;
   hint?: string;
-  source?: string;
+  path?: string;
   size?: number;
 }) {
   const brand = resolveBrand(kind, name, hint);
   const Icon = brand.Icon;
-  const iconSource = safeIconSource(source);
-  const followsInk = iconSource && iconSourceFollowsInk(iconSource);
   return (
     <span
       aria-hidden="true"
-      className={`receipt-stamp relative isolate grid shrink-0 place-items-center overflow-hidden text-(--receipt-ink) ${iconSource && !followsInk ? "receipt-stamp-image" : ""}`}
+      className="receipt-stamp grid shrink-0 place-items-center overflow-hidden text-(--receipt-ink)"
       style={{ width: size, height: size }}
+      data-brand={brand.key}
       title={name}
     >
-      {iconSource ? (
-        <img
-          className={`size-full object-contain ${followsInk ? "" : "grayscale [filter:var(--receipt-stamp-image-filter)] [image-rendering:pixelated]"}`}
-          src={iconSource}
-          alt=""
-        />
+      {brand.key === kind && path ? (
+        <svg
+          width={size}
+          height={size}
+          viewBox={`0 0 ${STAMP_GRID} ${STAMP_GRID}`}
+          fill="currentColor"
+          shapeRendering="crispEdges"
+        >
+          <path d={path} />
+        </svg>
       ) : (
         <Icon size={size} />
-      )}
-      {iconSource && !followsInk && (
-        <span
-          className="receipt-stamp-texture pointer-events-none absolute inset-0 z-10"
-          aria-hidden="true"
-          style={{
-            backgroundImage: "radial-gradient(var(--receipt-paper) 0.65px, transparent 0.9px)",
-            backgroundSize: "3px 3px",
-            opacity: 0.35,
-          }}
-        />
       )}
     </span>
   );
@@ -167,7 +139,7 @@ function ApplicationRow({
           kind="agent"
           name={agent.name}
           hint={agent.id}
-          source={agent.iconSrc}
+          path={agent.iconSrc && summary.stampPaths?.get(agent.iconSrc)}
           size={40}
         />
         <div className="min-w-0 flex-1 text-left" style={moduleTextStyle(module)}>
@@ -247,7 +219,7 @@ function ProviderRow({
         kind="provider"
         name={provider.name}
         hint={provider.id}
-        source={provider.iconSrc}
+        path={provider.iconSrc && summary.stampPaths?.get(provider.iconSrc)}
         size={30}
       />
       <div className="min-w-0 flex-1">

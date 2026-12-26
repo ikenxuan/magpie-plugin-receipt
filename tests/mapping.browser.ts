@@ -6,8 +6,17 @@ import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 import { chromium, type Locator } from "playwright-core";
 import { startReceiptServer } from "../src/server.ts";
+import { RECEIPT_THEMES } from "../web/domain/core.ts";
 import { magpieBaseStyles } from "./fixtures/magpie-base.ts";
 
+const upstreamIcon = (shapes: string) => ({
+  src: `data:image/svg+xml;base64,${Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">${shapes}</svg>`,
+  ).toString("base64")}`,
+});
+const opaqueIcon = upstreamIcon(
+  '<rect width="32" height="32" fill="red"/><circle cx="16" cy="16" r="10" fill="lime"/>',
+);
 const ids = ["deepseek-v4.1-flash", "vendor/deepseek-v4.1-flash-free"];
 const longCatalogId = `deepseek-${"upstream-id-".repeat(16)}flash`;
 const longPriceId = `price-${"provider-specific-".repeat(16)}flash`;
@@ -56,6 +65,7 @@ const observedModels = [
     model: ids[0],
     providerId: "deepseek",
     providerName: "DeepSeek",
+    icon: "upstream-brand",
     calls: 1,
     cost: 2,
     input: 500_000,
@@ -76,6 +86,7 @@ const observedModels = [
     model: ids[1],
     providerId: "minimax",
     providerName: "MiniMax",
+    icon: "upstream-brand",
     calls: 1,
     cost: 2,
     input: 500_000,
@@ -94,7 +105,15 @@ const observedModels = [
   },
 ];
 
-async function isolatedPlugin(context: TestContext) {
+const usageDetails = {
+  icons: { "upstream-brand": opaqueIcon },
+  agents: [{ id: "codex", name: "Codex", icon: "upstream-brand", models: observedModels }],
+};
+
+async function isolatedPlugin(
+  context: TestContext,
+  details: { icons: Record<string, { src: string }>; agents: unknown[] } = usageDetails,
+) {
   const directory = await mkdtemp(path.join(tmpdir(), "receipt-ui-"));
   const service = await startReceiptServer({
     directory,
@@ -159,7 +178,7 @@ async function isolatedPlugin(context: TestContext) {
           days.push({ date: cursor.toISOString().slice(0, 10), calls: 2, tokens: 1500000, cost: 4 });
         }
         return { from: range.from, date, today: '2026-12-25', calls: 2, cost: 4, input: 1000000, output: 200000, cacheRead: 300000, days,
-          agents: [{ models: ${JSON.stringify(observedModels)} }] };
+          ...${JSON.stringify(details)} };
       }
     };`,
     });
@@ -215,6 +234,84 @@ test("retains Magpie wall and panel transparency while removing base control def
     );
   }
   await page.close();
+});
+
+test("receipt stamps follow the text color in every light and dark theme", async (context) => {
+  const { browserContext, base, bridge } = await isolatedPlugin(context, {
+    icons: {
+      ...usageDetails.icons,
+      transparent: upstreamIcon('<rect x="8" y="8" width="16" height="16" fill="blue"/>'),
+    },
+    agents: [
+      ...usageDetails.agents,
+      {
+        name: "Local Tool",
+        icon: "transparent",
+        models: [{ model: "gpt-4o", provider: "Local Cloud", cost: 1, icon: "upstream-brand" }],
+      },
+    ],
+  });
+  const page = await browserContext.newPage();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
+  await page.locator('#receipt .receipt-stamp[data-brand="Codex"]').waitFor();
+  for (const kind of ["agent", "provider"]) {
+    const path = page.locator(`#receipt .receipt-stamp[data-brand="${kind}"] path`);
+    const shape = await path.evaluate((element: SVGPathElement) => ({
+      center: element.isPointInFill(new DOMPoint(16, 16)),
+      margin: element.isPointInFill(new DOMPoint(1, 1)),
+      edge: element.isPointInFill(new DOMPoint(7, 16)),
+    }));
+    assert.deepEqual(shape, { center: true, margin: false, edge: kind === "provider" });
+  }
+  await page.locator('[data-settings-tab="appearance"]').click();
+  const panel = page.getByRole("region", { name: "票面主题" });
+  for (const theme of RECEIPT_THEMES) {
+    await panel.locator('[data-slot="select-trigger"]').click();
+    await page.getByRole("option", { name: new RegExp(theme.name) }).click();
+    for (const mode of ["dark", "light"] as const) {
+      await panel.getByText(mode === "dark" ? "深色模式" : "浅色模式", { exact: true }).click();
+      const result = await page.locator("#receipt").evaluate((receipt) => {
+        const ink = getComputedStyle(receipt).color;
+        const stamps = [...receipt.querySelectorAll<HTMLElement>(".receipt-stamp")];
+        return {
+          ink: getComputedStyle(receipt).getPropertyValue("--receipt-ink"),
+          brands: stamps.map((stamp) => stamp.dataset.brand ?? ""),
+          mismatches: stamps
+            .filter((stamp) => {
+              const path = stamp.querySelector("svg path");
+              return (
+                !path ||
+                getComputedStyle(path).fill !== ink ||
+                stamp.childElementCount !== 1 ||
+                getComputedStyle(stamp).filter !== "none" ||
+                getComputedStyle(stamp).opacity !== "1"
+              );
+            })
+            .map((stamp) => stamp.title),
+        };
+      });
+      assert.equal(result.ink, theme[mode].ink);
+      assert.deepEqual(result.brands.sort(), [
+        "Codex",
+        "DeepSeek",
+        "DeepSeek",
+        "DeepSeek",
+        "Minimax",
+        "OpenAI",
+        "agent",
+        "provider",
+      ]);
+      assert.deepEqual(result.mismatches, [], `${theme.name} ${mode} must print in receipt ink`);
+      if (process.env.RECEIPT_SCREENSHOTS && theme.id === "classic") {
+        await mkdir(process.env.RECEIPT_SCREENSHOTS, { recursive: true });
+        await page.locator("#receipt .module-models").screenshot({
+          path: path.join(process.env.RECEIPT_SCREENSHOTS, `receipt-stamps-${mode}.png`),
+          animations: "disabled",
+        });
+      }
+    }
+  }
 });
 
 test("add and restore a priced rule in an isolated receipt page", async (context) => {
@@ -354,15 +451,47 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     .waitFor();
   await draft.getByPlaceholder(`例如 ${ids[1]}`, { exact: true }).waitFor();
   const refreshPrices = page.getByRole("button", { name: "重新读取价格和模型目录" });
-  await refreshPrices.hover();
-  const sourcesTooltip = page.getByRole("tooltip");
-  await sourcesTooltip.waitFor();
+  const sourcesTooltip = page.locator('[data-slot="popover-dialog"]');
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await refreshPrices.hover();
+    await sourcesTooltip.waitFor();
+    await sourcesTooltip.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    });
+    const button = await refreshPrices.boundingBox();
+    const tooltip = await sourcesTooltip.boundingBox();
+    const arrow = await sourcesTooltip.locator('[data-slot="popover-overlay-arrow"]').boundingBox();
+    assert.ok(button && tooltip && arrow);
+    const offset = tooltip.y - button.y - button.height;
+    assert.ok(offset >= 0 && offset <= 16, `${width}px: tooltip gap is ${offset}px`);
+    assert.ok(
+      Math.abs(arrow.x + arrow.width / 2 - button.x - button.width / 2) <= 2,
+      `${width}px: tooltip arrow must point to refresh, not a source link`,
+    );
+    assert.ok(tooltip.x >= 0 && tooltip.x + tooltip.width <= width && tooltip.height <= 240);
+    if (width === 320) {
+      await screenshot("receipt-price-sources-320.png", false);
+      await page.mouse.move(0, 0);
+      await sourcesTooltip.waitFor({ state: "hidden" });
+    }
+  }
+  assert.doesNotMatch(await sourcesTooltip.innerText(), /https?:\/\//);
   assert.match(
     await sourcesTooltip.innerText(),
     /供应商目录[\s\S]*vendors\.json[\s\S]*模型目录[\s\S]*models\.json[\s\S]*价格表[\s\S]*ratio_config-v1-base\.json/,
   );
   await screenshot("receipt-price-sources.png", false);
   const links = sourcesTooltip.getByRole("link");
+  const firstSourceDetail = sourcesTooltip.locator("p").nth(1);
+  await links.first().hover();
+  await firstSourceDetail.hover();
+  await page.waitForTimeout(800);
+  assert.equal(
+    await sourcesTooltip.isVisible(),
+    true,
+    "source details should remain visible while the pointer stays inside the source panel",
+  );
   assert.deepEqual(
     await links.evaluateAll((nodes) =>
       nodes.map((node) => [node.getAttribute("href"), node.getAttribute("target")]),
@@ -379,6 +508,14 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       body: "{}",
     }),
   );
+  const [priceSource] = await Promise.all([
+    page.waitForEvent("popup"),
+    links.getByText("价格表", { exact: true }).click(),
+  ]);
+  await priceSource.waitForURL(
+    "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json",
+  );
+  await priceSource.close();
   await page.mouse.move(0, 0);
   const modelTrigger = modelPicker.locator('[data-slot="autocomplete-trigger"]');
   const popover = page.locator('[data-slot="autocomplete-popover"]:visible');
@@ -1236,9 +1373,12 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     const context = canvas.getContext("2d");
     if (!context) return null;
     context.drawImage(image, 0, 0);
-    const stamp = document.querySelector(".receipt-stamp")?.getBoundingClientRect();
+    const stamp = document
+      .querySelector('.receipt-stamp[data-brand="Codex"]')
+      ?.getBoundingClientRect();
     const receipt = document.querySelector("#receipt")?.getBoundingClientRect();
     if (!stamp || !receipt) return null;
+    const ink = getComputedStyle(document.querySelector("#receipt")!).color;
     const left = Math.max(
       0,
       Math.floor(((stamp.left - receipt.left) * image.width) / receipt.width),
@@ -1258,15 +1398,17 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     const pixels = context.getImageData(left, top, width, height).data;
     let chroma = 0;
     let sampled = 0;
+    let solid = 0;
     for (let offset = 0; offset < pixels.length; offset += 4) {
       const red = pixels[offset];
       const green = pixels[offset + 1];
       const blue = pixels[offset + 2];
       if (Math.min(red, green, blue) >= 190) continue;
       sampled += 1;
+      if (`rgb(${red}, ${green}, ${blue})` === ink) solid++;
       chroma = Math.max(chroma, Math.max(red, green, blue) - Math.min(red, green, blue));
     }
-    return { width: image.width, height: image.height, bytes: blob.size, sampled, chroma };
+    return { width: image.width, height: image.height, bytes: blob.size, sampled, solid, chroma };
   });
   assert.ok(
     copiedImage && copiedImage.width > 0 && copiedImage.height > 0,
@@ -1287,7 +1429,10 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     `${copiedImage.width} × ${copiedImage.height} px`,
     expectedSize,
   ]);
-  assert.ok(copiedImage.sampled > 0, "clipboard should render an icon in the receipt");
+  assert.ok(
+    copiedImage.sampled > 0 && copiedImage.solid > copiedImage.sampled * 0.8,
+    "the copied Codex logo should use solid receipt ink without a paper overlay",
+  );
   assert.ok(
     copiedImage.chroma <= 16,
     `printed icons in the copied PNG should remain effectively monochrome (chroma ${copiedImage.chroma})`,
