@@ -15,7 +15,7 @@ import ModelConfig, { type ModelConfigProps } from "./model-config.tsx";
 import PeriodControls from "./period-controls.tsx";
 import Receipt, { formatTokens } from "./receipt.tsx";
 import { copyReceipt } from "./clipboard.ts";
-import { endpoints, message, standalone } from "./runtime.ts";
+import { copyImageToBridge, endpoints, message, standalone } from "./runtime.ts";
 import { type Options, type Update } from "./settings.ts";
 
 const CURRENCIES = [{ id: "auto", label: "自动 · Magpie" }, { id: "USD", label: "USD · 美元" }, { id: "CNY", label: "CNY · 人民币" }];
@@ -156,19 +156,19 @@ function SettingsTabs({ section, onSection, options, update, onFont, removeFont,
       <section aria-label="自定义字体" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">自定义字体</h2><div className="grid min-w-0 gap-4"><div className="grid min-w-0 gap-3"><div className="grid gap-2"><p className="m-0 text-sm font-medium">上传字体 · WOFF / WOFF2 / TTF / OTF</p><FileTrigger aria-label="上传自定义字体" acceptedFileTypes={["font/woff", "font/woff2", "font/ttf", "font/otf"]} onSelect={(files) => onFont(files?.[0])}><Button variant="secondary">选择字体文件</Button></FileTrigger></div><Checkbox isSelected={applyUploadedFont} onChange={setApplyUploadedFont}><Checkbox.Content><Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>上传后设为默认字体</Checkbox.Content></Checkbox></div><ul className="m-0 grid gap-2 p-0" aria-label="自定义字体">{options.customFonts.map((font) => <li key={font.id} className="flex min-w-0 items-center justify-between gap-2 bg-surface-secondary p-3"><span className="min-w-0 break-words text-sm">{font.name}</span><Button aria-label={`删除字体 ${font.name}`} isIconOnly variant="tertiary" onPress={() => removeFont(font.id)}><Trash2 aria-hidden="true" className="size-4" /></Button></li>)}</ul><p className="m-0 text-xs text-muted" role="status">{fontStatus}</p></div></section>
     </div></Tabs.Panel>
     <Tabs.Panel id="appearance"><div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5">
-      <section aria-label="配色" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">配色</h2><div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">{[
+      <section aria-label="配色" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">配色</h2><div className="flex flex-wrap gap-4">{[
         { label: "纸张", value: options.paper, change: (value: string) => update({ paper: value }) },
         { label: "文字", value: options.ink, change: (value: string) => update({ ink: value }) },
         { label: "强调色", value: options.accent, change: (value: string) => update({ accent: value }) },
-      ].map(({ label, value, change }) => <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-2" key={label}>
+      ].map(({ label, value, change }) => <div className="flex flex-col gap-4" key={label}>
         <ColorPicker value={parseColor(value)} onChange={(next) => change(next.toString("hex").toLowerCase())}>
-          <ColorPicker.Trigger><ColorSwatch size="sm" /><Label>{label}</Label><span className="truncate">{value.toUpperCase()}</span></ColorPicker.Trigger>
-          <ColorPicker.Popover><div className="grid w-64 max-w-[calc(100vw-2rem)] gap-3">
-            <ColorSwatchPicker aria-label={`${label}预设颜色`} size="sm">{presets.map((preset) => <ColorSwatchPicker.Item key={preset} aria-label={`选择颜色 ${preset}`} color={preset}><ColorSwatchPicker.Swatch /><ColorSwatchPicker.Indicator /></ColorSwatchPicker.Item>)}</ColorSwatchPicker>
-            <ColorArea aria-label={`${label}颜色区域`} colorSpace="hsb" xChannel="saturation" yChannel="brightness"><ColorArea.Thumb /></ColorArea>
-            <ColorSlider aria-label={`${label}色相`} channel="hue" colorSpace="hsb"><Label>色相</Label><ColorSlider.Output /><ColorSlider.Track><ColorSlider.Thumb /></ColorSlider.Track></ColorSlider>
-            <ColorField aria-label={`${label}十六进制颜色`}><ColorField.Group variant="secondary"><ColorField.Prefix><ColorSwatch size="sm" /></ColorField.Prefix><ColorField.Input /></ColorField.Group></ColorField>
-          </div></ColorPicker.Popover>
+          <ColorPicker.Trigger><ColorSwatch size="lg" /><Label>{label}</Label></ColorPicker.Trigger>
+          <ColorPicker.Popover className="max-w-62 gap-2">
+            <ColorSwatchPicker aria-label={`${label}预设颜色`} className="justify-center pt-2" size="xs">{presets.map((preset) => <ColorSwatchPicker.Item key={preset} aria-label={`选择颜色 ${preset}`} color={preset}><ColorSwatchPicker.Swatch /></ColorSwatchPicker.Item>)}</ColorSwatchPicker>
+            <ColorArea aria-label={`${label}颜色区域`} className="max-w-full" colorSpace="hsb" xChannel="saturation" yChannel="brightness"><ColorArea.Thumb /></ColorArea>
+            <ColorSlider aria-label={`${label}色相`} channel="hue" className="gap-1 px-1" colorSpace="hsb"><Label>色相</Label><ColorSlider.Output className="text-muted" /><ColorSlider.Track><ColorSlider.Thumb /></ColorSlider.Track></ColorSlider>
+            <ColorField aria-label={`${label}十六进制颜色`}><ColorField.Group variant="secondary"><ColorField.Prefix><ColorSwatch size="xs" /></ColorField.Prefix><ColorField.Input /></ColorField.Group></ColorField>
+          </ColorPicker.Popover>
         </ColorPicker>
       </div>)}</div></section>
       <section aria-label="纸张背景" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">纸张背景</h2><div className="grid min-w-0 gap-4">
@@ -319,7 +319,7 @@ export default function Workspace({ options, update, selection, summary, rawSumm
     setBusy(true);
     setStatus("正在复制小票…");
     try {
-      const preview = await copyReceipt(preparedPng ? Promise.resolve(preparedPng) : onCopy(scale));
+      const preview = await copyReceipt(preparedPng ? Promise.resolve(preparedPng) : onCopy(scale), copyImageToBridge);
       if (preview) {
         setCopyPreview(URL.createObjectURL(preview));
         setStatus("浏览器未允许自动复制，请在图片上右键或长按复制。");
@@ -335,7 +335,7 @@ export default function Workspace({ options, update, selection, summary, rawSumm
   const models = options.modelMappings;
   const editingOptions = { modelMappings: models };
 
-  return <div className="min-h-dvh w-full bg-background text-foreground">
+  return <div className="workspace-shell min-h-dvh w-full bg-background text-foreground">
     <header className="sticky top-0 z-40 flex min-h-16 w-full items-center justify-between gap-3 bg-background/95 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
       <Link href="#receipt-preview" aria-label="转到小票预览"><img className="size-9 shrink-0 rounded-xl" src="./icon.svg" alt="" width="36" height="36" /><span className="grid min-w-0 gap-0.5"><span className="font-mono text-[10px] font-semibold tracking-[.14em] text-muted">MAGPIE GATEWAY</span><span className="truncate text-lg font-semibold tracking-tight">费用工作台</span></span></Link>
       <div className="flex shrink-0 items-center gap-2"><span aria-live="polite" className={`hidden items-center gap-2 text-xs sm:flex ${dataStatus.includes("失败") ? "text-danger" : "text-muted"}`}><span className={`size-2 rounded-full ${dataStatus.includes("失败") ? "bg-danger" : summary ? "bg-success" : "bg-warning"}`} />{dataStatus.includes("失败") ? "读取异常" : summary ? "数据已载入" : "正在连接"}</span><Button isIconOnly aria-label={dark ? "切换浅色模式" : "切换深色模式"} onPress={() => { setDark((value) => { const next = !value; try { localStorage.setItem("receipt-theme", next ? "dark" : "light"); } catch {} return next; }); }} variant="tertiary">{dark ? <Sun aria-hidden="true" className="size-4" /> : <Moon aria-hidden="true" className="size-4" />}</Button><span aria-busy={refreshing || usageLoading || loadingPrice}><Button isIconOnly aria-label={!refreshAvailable ? "导入数据模式下无法刷新用量" : refreshing || usageLoading || loadingPrice ? "正在刷新用量和模型目录" : "刷新用量和模型目录"} isDisabled={!refreshAvailable || refreshing || usageLoading || loadingPrice} onPress={onRefresh} variant="tertiary">{refreshing || usageLoading || loadingPrice ? <Spinner size="sm" /> : <RefreshCw aria-hidden="true" className="size-4" />}</Button></span></div>

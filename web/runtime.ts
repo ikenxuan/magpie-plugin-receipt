@@ -8,7 +8,10 @@ type Bridge = {
   options: { get(): Promise<unknown>; set(options: ReceiptOptions): Promise<void> };
   read(capability: "usage:day", range: UsageRange): Promise<UsageData>;
   onVisibility(listener: (visible: boolean) => void): void;
-  image?: { save(blob: Blob, name: string): Promise<{ path?: string }> };
+  image?: {
+    copy?(blob: Blob): Promise<unknown>;
+    save?(blob: Blob, name: string): Promise<{ path?: string }>;
+  };
 };
 
 const session = document.querySelector<HTMLMetaElement>('meta[name="receipt-session"]')?.content;
@@ -71,6 +74,16 @@ export async function connect(): Promise<Bridge> {
   const bridge = standalone ? webBridge : (window as Window & { magpie?: Bridge }).magpie;
   if (!bridge) throw new Error("未连接到 Magpie，请从插件侧边栏重新打开费用小票。");
   await bridge.ready;
+  const bridgeBase = document.querySelector<HTMLStyleElement>('style[data-magpie="base"]');
+  if (bridgeBase?.sheet) {
+    for (let index = bridgeBase.sheet.cssRules.length - 1; index >= 0; index -= 1) {
+      const rule = bridgeBase.sheet.cssRules[index];
+      const declaration = rule instanceof CSSStyleRule ? rule.style : undefined;
+      const selector = declaration ? (rule as CSSStyleRule).selectorText : "";
+      const transparentHostSurface = /data-magpie-(?:wall|panel)/.test(selector) && declaration?.getPropertyValue("background-color") === "transparent";
+      if (!transparentHostSurface) bridgeBase.sheet.deleteRule(index);
+    }
+  }
   return bridge;
 }
 
@@ -146,4 +159,12 @@ export async function saveImage(blob: Blob, name: string, format: string): Promi
     ? await bridge.image.save(blob, name)
     : await request(`api/exports?format=${format}&name=${encodeURIComponent(name)}`, blob);
   return saved?.path || "";
+}
+
+export async function copyImageToBridge(blob: Blob): Promise<boolean> {
+  if (standalone) return false;
+  const bridge = await connect();
+  if (!bridge.image?.copy) return false;
+  await bridge.image.copy(blob);
+  return true;
 }

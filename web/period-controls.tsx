@@ -151,7 +151,10 @@ export default function PeriodControls({
                 <DatePicker.Popover>
                   <Calendar aria-label="选择统计日期" maxValue={maxDate}>
                     <Calendar.Header>
-                      <Calendar.Heading />
+                      <Calendar.YearPickerTrigger>
+                        <Calendar.YearPickerTriggerHeading />
+                        <Calendar.YearPickerTriggerIndicator />
+                      </Calendar.YearPickerTrigger>
                       <Calendar.NavButton slot="previous" />
                       <Calendar.NavButton slot="next" />
                     </Calendar.Header>
@@ -161,6 +164,11 @@ export default function PeriodControls({
                       </Calendar.GridHeader>
                       <Calendar.GridBody>{(date) => <Calendar.Cell date={date} />}</Calendar.GridBody>
                     </Calendar.Grid>
+                    <Calendar.YearPickerGrid>
+                      <Calendar.YearPickerGridBody>
+                        {({ year }) => <Calendar.YearPickerCell year={year} />}
+                      </Calendar.YearPickerGridBody>
+                    </Calendar.YearPickerGrid>
                   </Calendar>
                 </DatePicker.Popover>
               </DatePicker>
@@ -191,7 +199,10 @@ export default function PeriodControls({
                 <DateRangePicker.Popover>
                   <RangeCalendar aria-label="选择统计日期区间" maxValue={maxDate}>
                     <RangeCalendar.Header>
-                      <RangeCalendar.Heading />
+                      <RangeCalendar.YearPickerTrigger>
+                        <RangeCalendar.YearPickerTriggerHeading />
+                        <RangeCalendar.YearPickerTriggerIndicator />
+                      </RangeCalendar.YearPickerTrigger>
                       <RangeCalendar.NavButton slot="previous" />
                       <RangeCalendar.NavButton slot="next" />
                     </RangeCalendar.Header>
@@ -201,6 +212,11 @@ export default function PeriodControls({
                       </RangeCalendar.GridHeader>
                       <RangeCalendar.GridBody>{(date) => <RangeCalendar.Cell date={date} />}</RangeCalendar.GridBody>
                     </RangeCalendar.Grid>
+                    <RangeCalendar.YearPickerGrid>
+                      <RangeCalendar.YearPickerGridBody>
+                        {({ year }) => <RangeCalendar.YearPickerCell year={year} />}
+                      </RangeCalendar.YearPickerGridBody>
+                    </RangeCalendar.YearPickerGrid>
                   </RangeCalendar>
                 </DateRangePicker.Popover>
               </DateRangePicker>

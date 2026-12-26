@@ -32,7 +32,14 @@ async function copyImageDocument(png: Blob): Promise<boolean> {
   }
 }
 
-export async function copyReceipt(png: Promise<Blob>): Promise<Blob | null> {
+export async function copyReceipt(png: Promise<Blob>, bridgeCopy?: (blob: Blob) => Promise<boolean>): Promise<Blob | null> {
+  if (bridgeCopy) {
+    const image = await png;
+    try {
+      if (await bridgeCopy(image)) return null;
+    } catch {}
+    png = Promise.resolve(image);
+  }
   if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
     try {
       await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);

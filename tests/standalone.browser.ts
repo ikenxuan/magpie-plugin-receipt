@@ -49,6 +49,11 @@ test("standalone Web app renders examples, imports usage and persists settings",
   let failPriceRequests = false;
   const screenshotDirectory = process.env.RECEIPT_SCREENSHOTS;
   if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
+  const screenshot = async (name: string, fullPage = true) => {
+    if (!screenshotDirectory) return;
+    if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: path.join(screenshotDirectory, name), fullPage, animations: "disabled" });
+  };
   page.on("pageerror", (error) => pageErrors.push(error.stack || error.message));
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -94,7 +99,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
   assert.match(await page.locator("body").innerText(), /示例/);
   await page.waitForFunction(() => document.querySelector("#connection-indicator")?.getAttribute("data-state") === "live");
   await page.locator("#last-updated").filter({ hasText: "Web 示例账单 · 当前区间" }).waitFor();
-  if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, "receipt-workspace-1440.png"), fullPage: true });
+  await screenshot("receipt-workspace-1440.png");
   const refreshButton = page.getByRole("button", { name: "刷新用量和模型目录" });
   const waitForMetadataRefresh = () => Promise.all([...endpoints.keys()].map((endpoint) => page.waitForResponse((response) => new URL(response.url()).pathname === endpoint && response.ok())));
   delayNextPriceResponse = true;
@@ -119,6 +124,29 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await recoveredRefreshResponses;
   await page.locator("#last-updated").filter({ hasText: "用量、模型目录与价格已刷新。" }).waitFor();
   await page.locator('[data-settings-tab="appearance"]').click();
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const colorTriggers = await page.locator('[data-slot="color-picker-trigger"]').evaluateAll((triggers) => triggers.map((trigger) => {
+      const label = trigger.querySelector('[data-slot="label"]')!;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const labelBounds = label.getBoundingClientRect();
+      const triggerBounds = trigger.getBoundingClientRect();
+      return {
+        text: trigger.textContent,
+        label: label.textContent,
+        lines: range.getClientRects().length,
+        labelFits: labelBounds.left >= triggerBounds.left && labelBounds.right <= triggerBounds.right,
+        children: [...trigger.children].map((child) => child.getAttribute("data-slot")),
+      };
+    }));
+    assert.equal(colorTriggers.length, 3);
+    assert.ok(colorTriggers.every((trigger) => trigger.lines === 1 && trigger.labelFits && trigger.text === trigger.label),
+      `${width}px color labels should stay intact without extra hex values in the trigger: ${JSON.stringify(colorTriggers)}`);
+    assert.ok(colorTriggers.every((trigger) => trigger.children.join(",") === "color-swatch,label"),
+      "color triggers should use the official ColorSwatch + Label example");
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   const paperPicker = page.getByRole("button", { name: /纸张/ }).first();
   await paperPicker.click();
   await page.getByRole("slider").first().waitFor();
@@ -128,22 +156,24 @@ test("standalone Web app renders examples, imports usage and persists settings",
     const popover = document.querySelector('[data-slot="color-picker-popover"]')?.getBoundingClientRect();
     const area = document.querySelector('[data-slot="color-area"]')?.getBoundingClientRect();
     const swatches = document.querySelector<HTMLElement>('[data-slot="color-swatch-picker"]');
-    return { popover: popover && { left: popover.left, right: popover.right, width: popover.width }, areaWidth: area?.width, swatchesWidth: swatches?.getBoundingClientRect().width };
+    const children = [...document.querySelector('[data-slot="color-picker-popover"]')!.children].map((child) => child.getAttribute("data-slot")).filter(Boolean);
+    return { popover: popover && { left: popover.left, right: popover.right, width: popover.width }, areaWidth: area?.width, swatchesWidth: swatches?.getBoundingClientRect().width, children };
   });
   assert.ok(initialColorLayout.popover, "HeroUI color picker popover should be visible");
   assert.ok(initialColorLayout.popover.width <= 320, `color picker should remain under 320px at desktop widths: ${JSON.stringify(initialColorLayout)}`);
-  assert.ok(initialColorLayout.areaWidth && initialColorLayout.areaWidth <= initialColorLayout.popover.width - 16, "color area should fit inside the HeroUI popover");
+  assert.ok(initialColorLayout.areaWidth && Math.abs(initialColorLayout.areaWidth - (initialColorLayout.popover.width - 16)) <= 1,
+    `color area should fill the official popover with equal 8px insets: ${JSON.stringify(initialColorLayout)}`);
+  assert.deepEqual(initialColorLayout.children, ["color-swatch-picker", "color-area", "color-slider", "color-field"],
+    "color controls should be direct popover children, without a custom fixed-width wrapper");
   assert.ok(initialColorLayout.swatchesWidth && initialColorLayout.swatchesWidth <= initialColorLayout.popover.width - 12, `color swatches should wrap inside the HeroUI popover: ${JSON.stringify(initialColorLayout)}`);
   assert.ok(initialColorLayout.popover.left >= -1 && initialColorLayout.popover.right <= 1441, "color picker should stay within the desktop viewport");
-  if (screenshotDirectory) {
-    await page.screenshot({ path: path.join(screenshotDirectory, "receipt-color-picker-open-1440.png") });
-  }
+  await screenshot("receipt-color-picker-open-1440.png", false);
   await page.getByRole("textbox", { name: "纸张十六进制颜色" }).fill("#334455");
   await page.getByRole("textbox", { name: "纸张十六进制颜色" }).press("Enter");
   await page.waitForFunction(() => JSON.parse(localStorage.getItem("receipt-options") || "{}").paper === "#334455");
   await page.locator('[aria-label="选择颜色 #f3f4f6"]').click();
   await page.waitForFunction(() => JSON.parse(localStorage.getItem("receipt-options") || "{}").paper === "#f3f4f6");
-  if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, "receipt-color-picker-1440.png"), fullPage: true });
+  await screenshot("receipt-color-picker-1440.png");
   await page.keyboard.press("Escape");
   await colorPopover.waitFor({ state: "hidden" });
   await page.setViewportSize({ width: 320, height: 900 });
@@ -273,9 +303,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
     });
     assert.ok(overflow.page <= 1 && overflow.sidebar <= 1 && overflow.panel <= 1 && !overflow.fields.length,
       `${tab} controls should fit a 320px viewport: ${JSON.stringify(overflow)}`);
-    if (screenshotDirectory) {
-      await page.screenshot({ path: path.join(screenshotDirectory, `receipt-sidebar-320-${tab}.png`), fullPage: true });
-    }
+    await screenshot(`receipt-sidebar-320-${tab}.png`);
   }
   await chooseFont("Instrument Sans", "instrument-sans");
   await page.setViewportSize({ width: 1440, height: 1000 });

@@ -39,6 +39,13 @@ const forbiddenInteractiveRoles = new Set([
   "textbox",
 ]);
 const disallowedUiPackage = /^(?:@radix-ui\/|@mui\/|@chakra-ui\/|@mantine\/|@headlessui\/|@fluentui\/|antd$|react-select$|semantic-ui-react$|react-bootstrap$)/;
+const officialExampleClasses = new Map([
+  ["ColorPicker.Popover", { className: "max-w-62 gap-2", document: "color-picker.md" }],
+  ["ColorSwatchPicker", { className: "justify-center pt-2", document: "color-picker.md" }],
+  ["ColorArea", { className: "max-w-full", document: "color-picker.md" }],
+  ["ColorSlider", { className: "gap-1 px-1", document: "color-picker.md" }],
+  ["ColorSlider.Output", { className: "text-muted", document: "color-picker.md" }],
+]);
 
 function findTsxFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -92,7 +99,7 @@ function inputType(attribute: any): string | undefined {
   return undefined;
 }
 
-test("web forms use HeroUI controls without component style overrides", () => {
+test("web forms follow HeroUI examples without custom component style overrides", () => {
   const api = new API();
   const violations: string[] = [];
 
@@ -152,8 +159,15 @@ test("web forms use HeroUI controls without component style overrides", () => {
           if (isHeroComponent) {
             for (const attribute of attributes) {
               const attributeName = attribute.name?.text;
-              if (attributeName === "className" || attributeName === "style") {
-                violations.push(`${location} <${tagName}> 不得设置 ${attributeName}。`);
+              if (attributeName === "className") {
+                const canonicalTag = [componentName, ...segments.slice(1)].join(".");
+                const example = officialExampleClasses.get(canonicalTag);
+                if (!example || inputType(attribute) !== example.className) {
+                  violations.push(`${location} <${tagName}> 仅允许已核对官方示例的布局 className。`);
+                }
+              }
+              if (attributeName === "style") {
+                violations.push(`${location} <${tagName}> 不得设置自定义 style。`);
               }
 
               if (
@@ -177,4 +191,14 @@ test("web forms use HeroUI controls without component style overrides", () => {
   }
 
   assert.equal(violations.length, 0, violations.join("\n"));
+});
+
+test("allowed HeroUI layout classes exist in the installed official examples", () => {
+  const documents = fileURLToPath(new URL("../node_modules/@heroui/react/docs/components/", import.meta.url));
+  for (const [component, example] of officialExampleClasses) {
+    const source = readFileSync(join(documents, example.document), "utf8");
+    const openingTags = [...source.matchAll(/<([A-Z][\w.]*)\b([^>]*?)(?:\/?>)/gs)];
+    assert.ok(openingTags.some((match) => match[1] === component && match[2].includes(`className="${example.className}"`)),
+      `${component} className=${example.className} must match ${example.document}`);
+  }
 });

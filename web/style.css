@@ -1,2 +1,6 @@
 @import "tailwindcss";
 @import "@heroui/styles";
+
+:where(html[data-magpie-wall], html[data-magpie-panel]) .workspace-shell {
+  background-color: transparent;
+}
