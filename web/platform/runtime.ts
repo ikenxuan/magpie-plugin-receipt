@@ -1,4 +1,4 @@
-import type { DaySummary, ReceiptOptions } from "./core.ts";
+import type { DaySummary, ReceiptOptions } from "../domain/core.ts";
 
 export type UsageRange = { from: string; date: string; tz: string };
 export type UsageData = { today?: string; zone?: string; date?: string; from?: string; [key: string]: unknown };
@@ -117,27 +117,27 @@ export async function getMetadata(type: keyof typeof endpoints, force: boolean):
   return payload;
 }
 
-type Folder = "fonts" | "backgrounds";
-function assetUrl(folder: Folder, id: string) {
-  return new URL(`assets/${folder}/${encodeURIComponent(id)}`, base).href;
+type Folder = "fonts";
+function assetUrl(id: string) {
+  return new URL(`assets/fonts/${encodeURIComponent(id)}`, base).href;
 }
 
 export async function storeAsset(folder: Folder, file: File): Promise<string> {
-  const extension = file.name.split(".").at(-1)?.toLowerCase().replace(/^jpg$/, "jpeg") || "";
-  const font = folder === "fonts";
-  if (!(font ? ["woff2", "woff", "ttf", "otf"] : ["png", "jpeg", "webp"]).includes(extension)) throw new Error("不支持此文件格式");
-  const limit = font ? 16 : 24;
+  const extension = file.name.split(".").at(-1)?.toLowerCase() || "";
+  const allowedExtensions: readonly string[] = ["woff2", "woff", "ttf", "otf"];
+  if (!allowedExtensions.includes(extension)) throw new Error("不支持此文件格式");
+  const limit = 16;
   if (!file.size || file.size > limit * 1024 * 1024) throw new Error(`文件为空或超过 ${limit} MiB`);
   if (!standalone) return (await request(`api/${folder}?name=${encodeURIComponent(file.name)}`, file)).id;
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
   const id = `${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}.${extension}`;
   const cache = await caches.open("receipt-assets");
-  await cache.put(assetUrl(folder, id), new Response(file));
+  await cache.put(assetUrl(id), new Response(file));
   return id;
 }
 
-export async function readAsset(folder: Folder, id: string): Promise<Blob> {
-  const url = assetUrl(folder, id);
+export async function readAsset(_folder: Folder, id: string): Promise<Blob> {
+  const url = assetUrl(id);
   const response = standalone ? await (await caches.open("receipt-assets")).match(url) : await fetch(url);
   if (!response?.ok) throw new Error("无法读取已保存的资源，请重新上传");
   return response.blob();

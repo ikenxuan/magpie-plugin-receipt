@@ -1,8 +1,13 @@
 @import "tailwindcss";
 @import "@heroui/styles";
+@import "./appearance/layouts.css";
 
 html {
   scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
 }
 
 :where(html[data-magpie-wall], html[data-magpie-panel]) .workspace-shell {

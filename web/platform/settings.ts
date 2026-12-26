@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  DEFAULT_OPTIONS, FONTS, customFontFamily, fontMimeForAsset, normalizeCustomFonts,
+  DEFAULT_OPTIONS, FONT_REGIONS, FONTS, RECEIPT_THEMES, getReceiptPalette, getReceiptTheme, customFontFamily, fontMimeForAsset, normalizeCustomFonts,
   normalizeExtensions, normalizeFontRegions, resolveFontId, resolveModules,
   type ModelMapping, type ReceiptOptions,
-} from "./core.ts";
-import { dataSources, receiptModules } from "./extensions.ts";
-import { asDataURL, readAsset, storeAsset, type connect } from "./runtime.ts";
+} from "../domain/core.ts";
+import { dataSources, receiptModules } from "../domain/extensions.ts";
+import { readAsset, storeAsset, type connect } from "./runtime.ts";
 
 export type Options = Required<ReceiptOptions>;
 export type Update = (patch: Partial<Options>) => void;
@@ -29,12 +29,12 @@ function readMappings(saved: unknown): ModelMapping[] {
 export async function loadSettings(bridge: Bridge) {
   const saved = await bridge.options.get();
   const source = saved && typeof saved === "object" && !Array.isArray(saved) ? { ...saved as Record<string, unknown> } : {};
-  const removedPriceSource = Object.hasOwn(source, "priceConfigUrl");
-  delete source.priceConfigUrl;
+  const obsoleteKeys = ["priceConfigUrl", "background", "backgroundId", "backgroundFit"];
+  const removedLegacyOptions = obsoleteKeys.some((key) => Object.hasOwn(source, key));
+  for (const key of obsoleteKeys) delete source[key];
   const text = (value: unknown, fallback: string, limit = 40) => typeof value === "string" ? value.slice(0, limit) : fallback;
   const choice = (value: unknown, choices: string[]) => typeof value === "string" && choices.includes(value) ? value : choices[0];
   const color = (value: unknown, fallback: string) => typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value) ? value : fallback;
-  const backgroundId = text(source.backgroundId || source.customBackground, "", 80);
   let customFonts = normalizeCustomFonts(source.customFonts, { assetId: source.customFontId, name: source.customFont, fontId: source.fontId });
   let fontId = resolveFontId(source.fontId, customFonts);
   let migrated = false;
@@ -51,6 +51,15 @@ export async function loadSettings(bridge: Bridge) {
       migrated = !!font;
     } catch (error) { warning = `旧版字体迁移失败：${message(error)}`; }
   }
+  const themeMode = source.themeMode === "dark" ? "dark" : "light";
+  const themeChoices = [...RECEIPT_THEMES.map(({ id }) => id), "custom"];
+  const legacyHasCustomPalette = ["paper", "ink", "accent"].some((key) => typeof source[key] === "string" && source[key] !== DEFAULT_OPTIONS[key as "paper" | "ink" | "accent"]);
+  const themeId = typeof source.themeId === "string"
+    ? choice(source.themeId, themeChoices)
+    : legacyHasCustomPalette ? "custom" : DEFAULT_OPTIONS.themeId || "classic";
+  if (!Object.hasOwn(source, "fontId") && themeId !== "custom") fontId = getReceiptTheme(themeId)?.fontId || DEFAULT_OPTIONS.fontId;
+  const themePalette = getReceiptPalette(themeId, themeMode);
+  const themeLayout = getReceiptTheme(themeId)?.layout ?? RECEIPT_THEMES.find(({ layout }) => layout === source.layout)?.layout ?? "classic";
   const options: Options = {
     ...DEFAULT_OPTIONS, ...source,
     brand: text(source.brand, DEFAULT_OPTIONS.brand), receiptTitle: text(source.receiptTitle, ""), note: text(source.note, DEFAULT_OPTIONS.note, 100),
@@ -59,17 +68,18 @@ export async function loadSettings(bridge: Bridge) {
     decimals: [2, 3, 4, 6].includes(Number(source.decimals)) ? Number(source.decimals) : 4,
     tokenFormat: choice(source.tokenFormat, ["grouped", "compact", "full"]),
     tokenUnit: choice(source.tokenUnit, ["auto", "tokens", "thousands", "millions", "billions"]),
-    background: choice(source.background, ["paper", "solid", "transparent", "image"]),
-    backgroundId: /^[a-f0-9]{64}\.(?:png|jpeg|webp)$/.test(backgroundId) ? backgroundId : "",
-    backgroundFit: choice(source.backgroundFit, ["cover", "contain", "repeat"]),
-    paper: color(source.paper, DEFAULT_OPTIONS.paper), ink: color(source.ink, DEFAULT_OPTIONS.ink), accent: color(source.accent, DEFAULT_OPTIONS.accent),
+    themeId, themeMode, layout: themeLayout,
+    paper: themePalette?.paper || color(source.paper, DEFAULT_OPTIONS.paper), ink: themePalette?.ink || color(source.ink, DEFAULT_OPTIONS.ink), accent: themePalette?.accent || color(source.accent, DEFAULT_OPTIONS.accent),
     barcodeHeight: Math.min(240, Math.max(64, Number(source.barcodeHeight) || DEFAULT_OPTIONS.barcodeHeight)),
-    fontId, customFonts, fontRegions: normalizeFontRegions(source.fontRegions, customFonts.map((font) => font.id)),
+    fontId, customFonts,
+    fontRegions: source.fontRegions === undefined && themeId !== "custom"
+      ? Object.fromEntries(FONT_REGIONS.map(({ id }) => [id, "inherit"])) as Options["fontRegions"]
+      : normalizeFontRegions(source.fontRegions, customFonts.map((font) => font.id)),
     customFontId: customFonts[0]?.assetId || "", customFont: customFonts[0]?.name || "",
     modelMappings: readMappings(source.modelMappings),
   };
   if (migrated) Object.assign(options, { fontData: "", fontFormat: "" });
-  return { options, migrated: migrated || removedPriceSource, warning };
+  return { options, migrated: migrated || removedLegacyOptions, warning };
 }
 
 export function useSettings(bridge: Bridge, initial: Awaited<ReturnType<typeof loadSettings>>) {
@@ -113,19 +123,8 @@ export function registerFonts() {
   }
 }
 
-export function useAssets({ customFonts, backgroundId }: Options) {
-  const [background, setBackground] = useState("");
-  const [backgroundError, setBackgroundError] = useState("");
+export function useAssets({ customFonts }: Options) {
   const [fontError, setFontError] = useState("");
-  useEffect(() => {
-    let active = true;
-    setBackground("");
-    setBackgroundError("");
-    if (backgroundId) readAsset("backgrounds", backgroundId).then(asDataURL).then((value) => {
-      if (active) setBackground(value);
-    }).catch((error) => { if (active) setBackgroundError(message(error)); });
-    return () => { active = false; };
-  }, [backgroundId]);
   useEffect(() => {
     let active = true;
     const faces: FontFace[] = [];
@@ -138,5 +137,5 @@ export function useAssets({ customFonts, backgroundId }: Options) {
     }
     return () => { active = false; faces.forEach((face) => document.fonts.delete(face)); };
   }, [customFonts]);
-  return { background, fontError, backgroundError };
+  return { fontError };
 }

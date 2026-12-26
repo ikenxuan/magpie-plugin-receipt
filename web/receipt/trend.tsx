@@ -1,4 +1,4 @@
-import type { DaySummary } from "./core.ts";
+import type { DaySummary } from "../domain/core.ts";
 
 export type TrendUnit = "day" | "week" | "month" | "quarter" | "year";
 export type TrendBucket = {

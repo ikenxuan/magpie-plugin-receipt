@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyModelPricing, summarizeUsage } from "../web/core.ts";
+import { applyModelPricing, summarizeUsage } from "../web/domain/core.ts";
 
 const appIcon = "data:image/png;base64,AAAA";
 const providerIcon = "data:image/svg+xml;base64,PHN2Zy8+";

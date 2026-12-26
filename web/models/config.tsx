@@ -11,10 +11,10 @@ import {
   ORIGINAL_PRICE_MODEL, estimateModelCost, evaluateBillingExpression, findCatalogModel,
   resolvePriceModel, type BillingUsage, type ModelCatalogEntry, type ModelMapping,
   type PriceConfig, type UsageSummary,
-} from "./core.ts";
+} from "../domain/core.ts";
 import { CatalogBrandIcon, catalogBrandTint, resolveCatalogBrand } from "./brands.ts";
-import { endpoints } from "./runtime.ts";
-import { createDirectory, ModelIdPicker, PricePicker, type ModelDirectory } from "./model-pickers.tsx";
+import { endpoints } from "../platform/runtime.ts";
+import { createDirectory, ModelIdPicker, PricePicker, type ModelDirectory } from "./pickers.tsx";
 
 export type ModelConfigProps = {
   catalog: ModelCatalogEntry[];
@@ -279,9 +279,9 @@ export default function ModelConfig(props: ModelConfigProps): JSX.Element {
         <h3 className="m-0 text-sm font-semibold text-foreground" id="saved-model-heading">已保存的模型归并</h3>
         <span aria-live="polite" className="text-xs text-muted">{mappings.length} 条规则</span>
       </div>
-      {mappings.length ? <Accordion allowsMultipleExpanded aria-label="已保存的模型归并规则" hideSeparator>
-        {mappings.map((mapping) => <SavedRule key={mapping.name} mapping={mapping} directory={directory} {...props} />)}
-      </Accordion> : <EmptyState>选择同系列的模型 ID，添加后即可在这里展开编辑。</EmptyState>}
+      {mappings.length ? mappings.map((mapping) => <Accordion key={mapping.name} aria-label={`模型归并 ${mapping.name}`} hideSeparator variant="surface">
+        <SavedRule mapping={mapping} directory={directory} {...props} />
+      </Accordion>) : <EmptyState>选择同系列的模型 ID，添加后即可在这里展开编辑。</EmptyState>}
     </section>
   </section>;
 }

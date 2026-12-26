@@ -2,8 +2,8 @@ import { Autocomplete, Description, EmptyState, Header, Label, ListBox, SearchFi
 import {
   BUILTIN_FONT_IDS, FONT_CATEGORIES, FONT_REGIONS, FONTS, customFontFamily,
   type FontCategoryId, type FontRegion, type FontRegionId,
-} from "./core.ts";
-import type { Options, Update } from "./settings.ts";
+} from "../domain/core.ts";
+import type { Options, Update } from "../platform/settings.ts";
 
 type FontChoice = {
   id: string;

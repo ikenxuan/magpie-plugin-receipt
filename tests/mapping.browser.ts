@@ -349,12 +349,21 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings?.some((mapping: { ids: string[] }) => mapping.ids.length === 2));
   await page.reload();
   await modelTab.click();
-  const savedRules = page.locator('[data-slot="accordion"]');
+  const savedRules = page.locator('[aria-labelledby="saved-model-heading"]');
   const items = savedRules.locator('[data-slot="accordion-item"]');
   const deepseekRule = items.filter({ hasText: "deepseek" }).first();
+  const savedTrigger = deepseekRule.locator('[data-slot="accordion-trigger"]');
+  const checkRuleHover = async (button: typeof savedTrigger) => {
+    await button.hover();
+    const radii = await button.evaluate((trigger) => {
+      const style = getComputedStyle(trigger);
+      return [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius];
+    });
+    assert.ok(radii.every((radius) => parseFloat(radius) > 0), `expected rounded hover edges: ${radii}`);
+  };
+  await checkRuleHover(savedTrigger);
   const expandDeepseek = async () => {
-    const trigger = deepseekRule.locator('[data-slot="accordion-trigger"]');
-    if (await trigger.getAttribute("aria-expanded") !== "true") await trigger.click();
+    if (await savedTrigger.getAttribute("aria-expanded") !== "true") await savedTrigger.click();
     await deepseekRule.getByTestId("edit-rule").waitFor();
   };
   assert.equal(await savedRules.getByTestId("edit-rule").count(), 0);
@@ -761,6 +770,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await page.reload();
   await page.locator('[role="tab"][data-settings-tab="models"]').click();
   await items.nth(23).waitFor();
+  await checkRuleHover(items.nth(12).locator('[data-slot="accordion-trigger"]'));
   assert.equal(await savedRules.getByTestId("edit-rule").count(), 0, "collapsed rules should not mount editors in advance");
   const firstRule = items.nth(0);
   const firstTrigger = firstRule.locator('[data-slot="accordion-trigger"]');
@@ -801,6 +811,35 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   assert.deepEqual(errors, []);
 });
 
+test("clipboard permission denial falls back to the plugin bridge with a rendered PNG", async (context) => {
+  const { browserContext, base, bridge } = await isolatedPlugin(context);
+  const page = await browserContext.newPage();
+  await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
+  await page.locator("#receipt .total-cost").waitFor();
+  assert.equal(await page.evaluate(() => window.isSecureContext), true, "loopback should naturally expose the secure-context clipboard path");
+  const attempts = await page.evaluateHandle(`(() => {
+    const calls = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write: async () => {
+        calls.push("clipboard");
+        throw new DOMException("Clipboard permission denied", "NotAllowedError");
+      } },
+    });
+    window.magpie.image = { async copy(blob) {
+      const bitmap = await createImageBitmap(blob);
+      calls.push("bridge:" + blob.type + ":" + bitmap.width);
+      bitmap.close();
+    } };
+    return calls;
+  })()`);
+  await page.locator('[data-settings-tab="export"]').click();
+  await page.getByRole("button", { name: "复制渲染图片" }).click();
+  await page.getByText("图片已复制，可以直接粘贴。", { exact: true }).first().waitFor({ timeout: 15_000 });
+  assert.deepEqual(await attempts.jsonValue(), ["clipboard", "bridge:image/png:1440"]);
+  assert.equal(await page.getByAltText("已渲染的 PNG 小票").count(), 0, "successful bridge copies should not open a manual preview");
+});
+
 test("HTTP plugin copies a full-size PNG without the async clipboard API", async (context) => {
   const { browserContext, base, bridge } = await isolatedPlugin(context);
   const lan = await browserContext.newPage();
@@ -812,14 +851,28 @@ test("HTTP plugin copies a full-size PNG without the async clipboard API", async
   }));
   await lan.goto("http://receipt.test/host", { waitUntil: "domcontentloaded" });
   const plugin = lan.frameLocator("iframe");
-  await plugin.locator('[data-settings-tab="export"]').click();
+  await plugin.locator("#receipt .total-cost").waitFor();
+  const renders = await plugin.locator("#receipt").evaluateHandle((receipt) => {
+    const probe = { count: 0 };
+    const serialize = XMLSerializer.prototype.serializeToString;
+    XMLSerializer.prototype.serializeToString = function (node) {
+      if (node instanceof Element && node.id === receipt.id) probe.count++;
+      return serialize.call(this, node);
+    };
+    return probe;
+  });
   assert.equal(await plugin.locator("body").evaluate(() => window.isSecureContext), false);
+  assert.equal(await plugin.locator("body").evaluate(() => typeof navigator.clipboard?.write), "undefined");
+  await plugin.locator('[data-settings-tab="export"]').click();
+  await plugin.locator('[data-settings-page="overview"]').waitFor({ state: "detached" });
   const height = await plugin.locator("#receipt").evaluate(async (node) => {
     await document.fonts.ready;
     return Math.ceil(parseFloat(getComputedStyle(node).height));
   });
+  assert.equal((await renders.jsonValue()).count, 0, "switching to Export must not pre-render a PNG on HTTP");
   await plugin.getByRole("button", { name: "复制渲染图片" }).click();
   await plugin.getByText("图片已复制，可以直接粘贴。", { exact: true }).first().waitFor();
+  assert.equal((await renders.jsonValue()).count, 1, "the user-initiated copy should serialize the receipt exactly once");
   assert.equal(await plugin.locator("iframe").count(), 0);
   await lan.evaluate(() => {
     document.addEventListener("paste", async (event) => {

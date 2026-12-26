@@ -13,7 +13,7 @@ import {
 import { useEffect, useState } from "react";
 import { parseDate, type CalendarDate } from "@internationalized/date";
 import type { JSX } from "react";
-import { normalizeDateRange, type QuickPeriod, type UsageSelection } from "./core.ts";
+import { normalizeDateRange, type QuickPeriod, type UsageSelection } from "../domain/core.ts";
 
 const PERIODS: Array<{ id: QuickPeriod; label: string }> = [
   { id: "day", label: "今日" },

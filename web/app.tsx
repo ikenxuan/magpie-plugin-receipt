@@ -3,23 +3,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Link, Spinner } from "@heroui/react";
 import {
-  RECEIPT_BASE_WIDTH, applyModelPricing, customFontFamily,
-  fontMimeForAsset, getPeriodRange, normalizeModelCatalog, summarizeUsage,
-  type ModelCatalogEntry, type PriceConfig, type QuickPeriod, type UsageSelection, type UsageSummary,
-} from "./core.ts";
-import Receipt from "./receipt.tsx";
-import Workspace from "./workspace.tsx";
+  applyModelPricing, getPeriodRange, normalizeModelCatalog, summarizeUsage,
+  type ModelCatalogEntry, type PriceConfig, type QuickPeriod, type ReceiptOptions, type UsageSelection, type UsageSummary,
+} from "./domain/core.ts";
+import { createReceiptExporter } from "./receipt/export.ts";
+import Workspace from "./controls/workspace.tsx";
 import {
-  asDataURL, connect, dateInZone, getMetadata, message, readAsset, sampleUsage, saveImage, standalone,
-  storeAsset, watchUsage,
-} from "./runtime.ts";
-import { builtinFaces, type Bridge, type Options, extensions, loadSettings, registerFonts, useAssets, useSettings } from "./settings.ts";
-import type { ReceiptOptions } from "./core.ts";
+  connect, dateInZone, getMetadata, message, sampleUsage, standalone, storeAsset, watchUsage,
+} from "./platform/runtime.ts";
+import { type Bridge, loadSettings, registerFonts, useAssets, useSettings } from "./platform/settings.ts";
 
 type ModelData = { vendors: ModelCatalogEntry[]; catalog: ModelCatalogEntry[]; errors: string };
-type ExportFormat = "png" | "jpeg" | "webp" | "svg";
-const MAX_IMAGE_SIDE = 16_384;
-const MAX_IMAGE_PIXELS = 40_000_000;
 
 function Loading({ error }: { error: string }) {
   return <main className="grid min-h-dvh w-full place-content-center justify-items-center gap-3 bg-background px-5 text-center text-foreground"><Spinner color="accent" size="lg" aria-label="正在载入" /><h1 className="m-0 text-lg font-semibold">费用小票</h1><p role="alert" className="m-0 max-w-xl break-words text-sm text-muted">{error}</p><Link href="./">重新打开</Link></main>;
@@ -38,10 +32,6 @@ function App() {
   }, []);
   if (!loaded) return <Loading error={error || (standalone ? "正在准备独立 Web 示例…" : "正在连接 Magpie…")} />;
   return <LoadedApp bridge={loaded.bridge} initial={loaded.initial} />;
-}
-
-function safeColor(color: string, fallback: string) {
-  return /^#[a-f0-9]{6}$/i.test(color) ? color : fallback;
 }
 
 function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<ReturnType<typeof loadSettings>> }) {
@@ -225,74 +215,7 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
   };
 
   const addFont = async (file: File): Promise<string> => storeAsset("fonts", file);
-  const addBackground = async (file: File): Promise<string> => storeAsset("backgrounds", file);
-  const renderReceiptSVG = async () => {
-    const source = document.querySelector<HTMLElement>("#receipt");
-    if (!source || !currentSummary) throw new Error("当前没有可导出的账单");
-    await document.fonts.ready;
-    const fonts = await Promise.all([
-      ...builtinFaces.map(async (font) => {
-        const response = await fetch(new URL(`fonts/${font.path}`, location.href), { credentials: "omit" });
-        if (!response.ok) throw new Error(`无法读取内置字体：${font.path}`);
-        return { family: font.family, path: font.path, weight: font.weight, style: font.style, data: await blobToBase64(await response.blob()) };
-      }),
-      ...options.customFonts.map(async (font) => {
-        const blob = await readAsset("fonts", font.assetId);
-        return { family: customFontFamily(font.assetId), path: font.assetId, weight: "400", style: "normal", data: await blobToBase64(blob) };
-      }),
-    ]);
-    const embeddedFaces = fonts.map(({ family, path, weight, style, data }) => {
-      const mime = fontMimeForAsset(path) || "font/ttf";
-      const format = mime === "font/woff2" ? "woff2" : mime === "font/woff" ? "woff" : mime === "font/otf" ? "opentype" : "truetype";
-      return `@font-face{font-family:"${family}";font-weight:${weight};font-style:${style};src:url(data:${mime};base64,${data}) format("${format}")}`;
-    }).join("");
-    const clone = source.cloneNode(true) as HTMLElement;
-    copyComputedStyles(source, clone);
-    clone.lang = source.closest<HTMLElement>("[lang]")?.lang || document.documentElement.lang;
-    clone.style.transform = "none";
-    clone.style.width = `${RECEIPT_BASE_WIDTH}px`;
-    clone.style.height = "auto";
-    clone.style.margin = "0";
-    clone.style.boxShadow = "none";
-    clone.style.overflow = "hidden";
-    clone.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
-    const height = Math.max(1, Math.ceil(parseFloat(getComputedStyle(source).height) || source.scrollHeight));
-    const paper = options.background === "transparent" ? "transparent" : safeColor(options.paper, "#ffffff");
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${RECEIPT_BASE_WIDTH}" height="${height}" viewBox="0 0 ${RECEIPT_BASE_WIDTH} ${height}"><title>Magpie 费用小票</title><foreignObject x="0" y="0" width="${RECEIPT_BASE_WIDTH}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${RECEIPT_BASE_WIDTH}px;height:${height}px;overflow:hidden"><style>${embeddedFaces}</style>${new XMLSerializer().serializeToString(clone)}</div></foreignObject></svg>`;
-    return { width: RECEIPT_BASE_WIDTH, height, markup: svg, paper, name: `magpie-receipt-${currentSummary.from || currentSummary.date}-${currentSummary.date}`.replace(/[^a-z0-9_-]+/gi, "-") };
-  };
-
-  const renderImage = async (fileFormat: ExportFormat, scale: number) => {
-    if (!Number.isInteger(scale) || scale < 1 || scale > 4) throw new Error("请选择 1× 至 4× 清晰度");
-    const svg = await renderReceiptSVG();
-    const width = svg.width * scale;
-    const height = svg.height * scale;
-    if (fileFormat !== "svg" && (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS)) throw new Error("图片尺寸超出浏览器绘图范围，请降低倍率或改用 SVG");
-    if (fileFormat === "svg") return { blob: new Blob([svg.markup], { type: "image/svg+xml;charset=utf-8" }), name: svg.name };
-    const image = new Image();
-    const data = await blobToDataURL(new Blob([svg.markup], { type: "image/svg+xml;charset=utf-8" }));
-    await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error("无法渲染小票图片")); image.src = data; });
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d", { alpha: fileFormat !== "jpeg" });
-    if (!context) throw new Error("浏览器无法建立图片绘制环境");
-    if (fileFormat === "jpeg") { context.fillStyle = svg.paper === "transparent" ? "#ffffff" : svg.paper; context.fillRect(0, 0, width, height); }
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
-    context.drawImage(image, 0, 0, width, height);
-    const mime = fileFormat === "jpeg" ? "image/jpeg" : fileFormat === "webp" ? "image/webp" : "image/png";
-    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => result ? resolve(result) : reject(new Error("浏览器无法生成图像")), mime, .94));
-    if (blob.type !== mime) throw new Error(`${fileFormat.toUpperCase()} 编码当前不可用`);
-    return { blob, name: svg.name };
-  };
-
-  const renderPng = async (scale: number): Promise<Blob> => (await renderImage("png", scale)).blob;
-  const exportImage = async (format: string, scale: number) => {
-    const fileFormat = format as ExportFormat;
-    const { blob, name } = await renderImage(fileFormat, scale);
-    return saveImage(blob, name, fileFormat);
-  };
+  const { exportImage, renderPng } = createReceiptExporter(options, currentSummary);
 
   return <>
     <div id="connection-indicator" data-state={loading ? "connecting" : currentSummary ? "live" : "error"} hidden aria-live="polite">{loading ? "正在连接" : currentSummary ? "实时更新" : "无法连接"}</div>
@@ -305,7 +228,7 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
       loadingPrice={priceLoading} saveStatus={initial.warning || saveStatus} assets={assets} onPeriod={period} onDate={date}
       onRange={range} onRefresh={refreshAll} onImport={importUsage} onRestoreSample={restoreSample}
       onReloadPrice={reloadPrice} onExport={exportImage} onCopy={renderPng}
-      onFont={addFont} onBackground={addBackground} />
+      onFont={addFont} />
     <p className="sr-only" role="status" aria-live="polite">{usageStatus} {importStatus} {refreshStatus}</p>
   </>;
 }
@@ -318,38 +241,6 @@ function formatMoneyValue(amount: number, options: ReceiptOptions, summary: Usag
     maximumFractionDigits: options.decimals,
   }).format(converted);
   return `${cny && summary?.rate ? "¥" : "$"}${formatted}`;
-}
-
-function copyComputedStyles(source: Element, target: Element) {
-  const style = getComputedStyle(source);
-  const element = target as HTMLElement;
-  for (let index = 0; index < style.length; index += 1) {
-    const property = style.item(index);
-    element.style.setProperty(property, style.getPropertyValue(property));
-  }
-  if (source instanceof HTMLElement && !source.childElementCount && source.textContent?.trim() && style.whiteSpace === "normal") {
-    const range = document.createRange();
-    range.selectNodeContents(source);
-    const fragments = [...range.getClientRects()];
-    if (fragments.length && fragments.every((fragment) => fragment.top < fragments[0].bottom && fragment.bottom > fragments[0].top)) {
-      element.style.whiteSpace = "nowrap";
-    }
-  }
-  [...source.children].forEach((child, index) => {
-    if (target.children[index]) copyComputedStyles(child, target.children[index]);
-  });
-}
-
-function blobToBase64(blob: Blob) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
-    reader.onerror = () => reject(new Error("无法读取导出字体"));
-    reader.readAsDataURL(blob);
-  });
-}
-function blobToDataURL(blob: Blob) {
-  return asDataURL(blob);
 }
 
 const element = document.querySelector<HTMLElement>("#root");

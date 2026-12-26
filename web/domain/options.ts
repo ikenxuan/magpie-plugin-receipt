@@ -1,0 +1,54 @@
+import type { ReceiptLayout, ThemeMode } from "../appearance/themes.ts";
+import { DEFAULT_FONT_ID, DEFAULT_FONT_REGIONS, type CustomFont, type FontRegionId } from "./fonts.ts";
+import type { ModelMapping } from "./model-catalog.ts";
+import { MODULES, type ReceiptModule } from "./modules.ts";
+import { DEFAULT_RECEIPT_TITLE } from "./period.ts";
+
+export type ReceiptOptions = {
+  brand: string;
+  receiptTitle: string;
+  note: string;
+  modules: ReceiptModule[];
+  paper: string;
+  ink: string;
+  accent: string;
+  currency: string;
+  decimals: number;
+  barcodeHeight: number;
+  customFont: string;
+  customFontId: string;
+  fontId: string;
+  fontRegions: Record<FontRegionId, string>;
+  customFonts: CustomFont[];
+  themeId?: string;
+  themeMode?: ThemeMode;
+  layout?: ReceiptLayout;
+  servicePort: number;
+  tokenFormat?: string;
+  tokenUnit?: string;
+  modelMappings?: ModelMapping[];
+};
+
+export const RECEIPT_BASE_WIDTH = 720;
+
+export const DEFAULT_OPTIONS: ReceiptOptions = {
+  brand: "MAGPIE GATEWAY",
+  receiptTitle: DEFAULT_RECEIPT_TITLE,
+  note: "感谢使用 Magpie",
+  modules: MODULES,
+  paper: "#f8f4ec",
+  ink: "#282821",
+  accent: "#ad593f",
+  currency: "auto",
+  decimals: 4,
+  barcodeHeight: 128,
+  customFont: "",
+  customFontId: "",
+  fontId: DEFAULT_FONT_ID,
+  fontRegions: DEFAULT_FONT_REGIONS,
+  customFonts: [],
+  themeId: "classic",
+  themeMode: "light",
+  layout: "classic",
+  servicePort: 46137,
+};

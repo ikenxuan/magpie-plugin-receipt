@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
+import { FONTS, RECEIPT_THEMES } from "../web/domain/core.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const legacyPriceUrl = "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-legacy.json";
@@ -38,6 +39,35 @@ test("standalone Web app renders examples, imports usage and persists settings",
     ? { executablePath: process.env.RECEIPT_BROWSER }
     : { channel: "chrome" });
   context.after(() => browser.close());
+  await context.test("bundled receipt fonts load offline and keep fixed-width numerals and letters", async (fonts) => {
+    const page = await browser.newPage({ serviceWorkers: "block" });
+    fonts.after(() => page.close());
+    await page.route("**/*", (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.goto(origin);
+    await page.locator('#connection-indicator[data-state="live"]').waitFor({ state: "attached" });
+    const fontFamilies = [
+      "Inconsolata", "Share Tech Mono", "JetBrains Mono", "Sometype Mono", "Fusion Pixel", "DotGothic16", "Workbench",
+    ];
+    const measurements = await page.evaluate(async (families) => {
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d")!;
+      const sample = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz¥$.,:/-";
+      return Promise.all(families.map(async (family) => {
+        const font = `400 40px "${family}"`;
+        const faces = await document.fonts.load(font, family === "Fusion Pixel" ? `${sample}账單費用` : sample);
+        context.font = font;
+        const widths = Array.from(sample, (character) => context.measureText(character).width);
+        const cjkWidths = family === "Fusion Pixel" ? Array.from("账單費用", (character) => context.measureText(character).width) : [];
+        return { family, loaded: faces.some((face) => face.status === "loaded"), widths, cjkWidths };
+      }));
+    }, fontFamilies);
+    for (const { family, loaded, widths, cjkWidths } of measurements) {
+      assert.ok(loaded, `${family} should load from the built app`);
+      assert.ok(widths[0] <= 24.1, `${family} should not exceed 0.6em per Latin character`);
+      assert.ok(widths.every((width) => Math.abs(width - widths[0]) < 0.05), `${family} Latin text should be monospaced`);
+      assert.ok(cjkWidths.every((width) => Math.abs(width - widths[0] * 2) < 0.05), `${family} Chinese text should use a full-width grid`);
+    }
+  });
   await context.test("settings pages slide in both directions without a scrollbar shift or stale panels", async (motion) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1280 }, reducedMotion: "no-preference", serviceWorkers: "block" });
     motion.after(() => page.close());
@@ -181,7 +211,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
 
   await page.addInitScript((priceConfigUrl) => {
     if (localStorage.getItem("receipt-options") === null) {
-      localStorage.setItem("receipt-options", JSON.stringify({ priceConfigUrl }));
+      localStorage.setItem("receipt-options", JSON.stringify({ priceConfigUrl, background: "image", backgroundId: "legacy.png", backgroundFit: "cover", servicePort: 46222 }));
     }
   }, legacyPriceUrl);
   await page.goto(origin, { waitUntil: "domcontentloaded" });
@@ -206,6 +236,9 @@ test("standalone Web app renders examples, imports usage and persists settings",
   const refreshButton = page.getByRole("button", { name: "刷新用量和模型目录", exact: true });
   await refreshButton.waitFor();
   await page.waitForFunction(() => !Object.hasOwn(JSON.parse(localStorage.getItem("receipt-options") || "{}"), "priceConfigUrl"));
+  const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem("receipt-options") || "{}"));
+  assert.equal(migrated.servicePort, 46222);
+  assert.ok(!["background", "backgroundId", "backgroundFit"].some((key) => Object.hasOwn(migrated, key)));
   assert.deepEqual([...metadataRequests].sort(), [...endpoints.keys()].sort(), "initial load must ignore the legacy price URL and request each official source once");
   const waitForMetadataRefresh = () => Promise.all([...endpoints.keys()].map((endpoint) => page.waitForResponse((response) => new URL(response.url()).pathname === endpoint && response.ok())));
   delayNextPriceResponse = true;
@@ -230,6 +263,47 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await recoveredRefreshResponses;
   await page.locator("#last-updated").filter({ hasText: "用量、模型目录与价格已刷新。" }).waitFor();
   await page.locator('[data-settings-tab="appearance"]').click();
+  const themePanel = page.getByRole("region", { name: "票面主题" });
+  const themeSelect = themePanel.locator('[data-slot="select-trigger"]');
+  await themeSelect.click();
+  await page.getByRole("option", { name: /蓝墨账本/ }).click();
+  await page.waitForFunction(() => {
+    const options = JSON.parse(localStorage.getItem("receipt-options") || "{}");
+    return options.themeId === "ledger" && options.layout === "ledger" && options.fontId === "jetbrains-mono" && options.paper === "#f4f8fd";
+  });
+  await themePanel.getByText("深色模式", { exact: true }).click();
+  assert.ok(await themePanel.getByRole("radio", { name: /深色模式/ }).isChecked());
+  await page.waitForFunction(() => {
+    const options = JSON.parse(localStorage.getItem("receipt-options") || "{}");
+    return options.themeMode === "dark" && options.paper === "#111a27" && options.ink === "#e7effa";
+  });
+  for (const theme of [...RECEIPT_THEMES].reverse()) {
+    await themeSelect.click();
+    await page.getByRole("option", { name: new RegExp(theme.name) }).click();
+    for (const mode of ["dark", "light"] as const) {
+      const label = mode === "dark" ? "深色模式" : "浅色模式";
+      await themePanel.getByText(label, { exact: true }).click();
+      const actual = await receipt.evaluate(async (element) => {
+        await document.fonts.ready;
+        const style = getComputedStyle(element);
+        return {
+          layout: element.getAttribute("data-receipt-layout"),
+          paper: style.getPropertyValue("--receipt-paper"),
+          family: style.fontFamily.split(",")[0].replaceAll('"', ''),
+          overflow: element.scrollWidth - element.clientWidth,
+        };
+      });
+      assert.equal(actual.layout, theme.layout);
+      assert.equal(actual.paper, theme[mode].paper);
+      assert.equal(actual.family, FONTS.find(({ id }) => id === theme.fontId)?.family);
+      assert.ok(actual.overflow <= 1, `${theme.name} ${mode} overflows by ${actual.overflow}px`);
+    }
+  }
+  assert.ok(await themePanel.getByRole("radio", { name: /浅色模式/ }).isChecked());
+  await page.waitForFunction(() => {
+    const options = JSON.parse(localStorage.getItem("receipt-options") || "{}");
+    return options.themeId === "classic" && options.themeMode === "light" && options.fontId === "ibm-plex-mono";
+  });
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 1000 });
     const colorTriggers = await page.locator('[data-slot="color-picker-trigger"]').evaluateAll((triggers) => triggers.map((trigger) => {
@@ -354,7 +428,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
   assert.match(await page.locator("#model-price-source-status").innerText(), /1 个官方价格模型/);
   assert.deepEqual(metadataRequests.slice(beforeReload).sort(), [...endpoints.keys()].sort(), "catalog refresh should request each official source once");
 
-  await page.locator('[role="tab"][data-settings-tab="content"]').click();
+  await page.locator('[role="tab"][data-settings-tab="appearance"]').click();
   const fontTrigger = page.getByTestId("font-default").locator('[data-slot="autocomplete-trigger"]');
   const fontSearch = page.getByRole("searchbox", { name: "搜索默认字体" });
   const fontPopover = page.locator('[data-slot="autocomplete-popover"]');
@@ -394,9 +468,9 @@ test("standalone Web app renders examples, imports usage and persists settings",
     await fontRegionSearch.waitFor();
     const regionPopover = page.locator('[data-slot="autocomplete-popover"]:visible');
     await fontRegionSearch.fill(name);
-    await regionPopover.getByRole("option", { name, exact: true }).waitFor();
-    await fontRegionSearch.press("ArrowDown");
-    await fontRegionSearch.press("Enter");
+    const option = regionPopover.getByRole("option", { name, exact: true });
+    await option.waitFor();
+    await option.click();
     await regionPopover.waitFor({ state: "hidden" });
     await page.waitForFunction((expected) => JSON.parse(localStorage.getItem("receipt-options") || "{}").fontRegions?.brand === expected, id);
     assert.equal((await fontRegionTrigger.innerText()).trim(), name);
@@ -409,6 +483,12 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await regionPopover.waitFor({ state: "hidden" });
   await chooseRegionFont("跟随默认字体", "inherit");
   await chooseRegionFont("VT323", "vt323");
+  await themePanel.getByText("深色模式", { exact: true }).click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("receipt-options") || "{}").themeMode === "dark");
+  const darkSettings = await page.evaluate(() => JSON.parse(localStorage.getItem("receipt-options") || "{}"));
+  assert.equal(darkSettings.fontId, "courier-prime");
+  assert.equal(darkSettings.fontRegions.brand, "vt323");
+  await themePanel.getByText("浅色模式", { exact: true }).click();
   assert.ok(await page.getByRole("checkbox", { name: "上传后设为默认字体" }).isChecked());
   const longFontName = "小票打印字体超长名称自动完成选择宽度回归测试用字形".repeat(3);
   const fontChooser = page.waitForEvent("filechooser");
@@ -462,6 +542,16 @@ test("standalone Web app renders examples, imports usage and persists settings",
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[data-settings-tab="modules"]').click();
+  const moduleLibrary = page.getByRole("region", { name: "模块库" });
+  for (const label of ["请求质量", "Token 构成", "活跃概况", "数据覆盖"]) {
+    await moduleLibrary.getByRole("button", { name: `添加${label}` }).waitFor();
+  }
+  const requestQuality = receipt.locator(".module-quality");
+  assert.equal(await requestQuality.count(), 0, "new statistical presets should not alter existing receipts by default");
+  await moduleLibrary.getByRole("button", { name: "添加请求质量" }).click();
+  await requestQuality.getByText("成功率", { exact: true }).waitFor({ state: "attached" });
+  await page.getByRole("button", { name: "从票面移除请求质量" }).click();
+  await requestQuality.waitFor({ state: "detached" });
   const moduleOrder = () => page.locator('[aria-label="票面图层顺序"] [data-module-id]').evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.moduleId));
   assert.deepEqual((await moduleOrder()).slice(0, 2), ["cost", "tokens"], "module drag should start from the default saved order");
   const firstHandle = page.getByRole("button", { name: "拖动排序费用总额" });
@@ -509,8 +599,9 @@ test("standalone Web app renders examples, imports usage and persists settings",
     assert.ok(layout.inputWidth <= layout.inputParentWidth + 1, `module title fields should fit at ${viewport.width}px: ${JSON.stringify(layout)}`);
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.locator('[data-settings-tab="content"]').click();
+  await page.locator('[data-settings-tab="appearance"]').click();
   await chooseFont("Instrument Sans", "instrument-sans");
+  await page.locator('[data-settings-tab="content"]').click();
   const brand = page.getByRole("textbox", { name: "店面名称" });
   await brand.fill("隔离测试品牌");
   await page.waitForFunction(() => {
@@ -575,6 +666,9 @@ test("standalone Web app renders examples, imports usage and persists settings",
   const downloaded = page.waitForEvent("download");
   await page.getByRole("button", { name: /SVG 导出小票/ }).click();
   const markup = await readFile(await (await downloaded).path(), "utf8");
+  const embeddedFontFaces = markup.match(/@font-face\s*\{/g) || [];
+  assert.ok(embeddedFontFaces.length > 0, "SVG should embed the selected receipt fonts");
+  assert.ok(embeddedFontFaces.length < 15, "SVG should embed only fonts used by the receipt, not the full preset library");
   const layout = await page.evaluate(async (svg) => {
     const frame = document.createElement("iframe");
     frame.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));

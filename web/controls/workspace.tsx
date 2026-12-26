@@ -1,40 +1,38 @@
-import { useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
 import { useGSAP } from "@gsap/react";
 import { gsap } from "gsap";
-import {
-  Alert, Button, Card, Checkbox, ColorArea, ColorField, ColorPicker, ColorSlider,
-  ColorSwatch, ColorSwatchPicker, Description, Input, I18nProvider, Label, Link,
-  EmptyState, ListBox, Meter, Modal, ScrollShadow, Select, Spinner, Tabs, TextField, parseColor,
-} from "@heroui/react";
 import { FileTrigger } from "react-aria-components";
+import {
+  Alert, Button, Card, Description, Input, I18nProvider, Label, Link,
+  EmptyState, ListBox, Meter, Modal, ScrollShadow, Select, Spinner, Tabs, TextField,
+} from "@heroui/react";
 import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
 import { ClipboardTextIcon } from "@phosphor-icons/react/dist/csr/ClipboardText";
 import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { MoonStarsIcon } from "@phosphor-icons/react/dist/csr/MoonStars";
 import { ReceiptIcon } from "@phosphor-icons/react/dist/csr/Receipt";
 import { SunIcon } from "@phosphor-icons/react/dist/csr/Sun";
-import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash";
 import {
-  RECEIPT_BASE_WIDTH,
+  RECEIPT_BASE_WIDTH, getReceiptTheme,
   type ModelCatalogEntry, type ModelMapping, type PriceConfig,
   type QuickPeriod, type UsageSelection, type UsageSummary,
-} from "./core.ts";
-import FontControls from "./font-controls.tsx";
-import ModelConfig, { type ModelConfigProps } from "./model-config.tsx";
-import ModuleControls from "./module-controls.tsx";
-import PeriodControls from "./period-controls.tsx";
-import Receipt, { formatTokens } from "./receipt.tsx";
-import { copyReceipt } from "./clipboard.ts";
-import { copyImageToBridge, message, standalone } from "./runtime.ts";
-import { type Options, type Update } from "./settings.ts";
+} from "../domain/core.ts";
+import AppearanceControls from "../appearance/appearance-controls.tsx";
+import ModelConfig, { type ModelConfigProps } from "../models/config.tsx";
+import ModuleControls from "./modules.tsx";
+import PeriodControls from "./period.tsx";
+import ReceiptPreview, { formatTokens } from "../receipt/receipt.tsx";
+import { copyReceipt } from "../platform/clipboard.ts";
+import { copyImageToBridge, message, standalone } from "../platform/runtime.ts";
+import { type Options, type Update } from "../platform/settings.ts";
 
 gsap.registerPlugin(useGSAP);
+const Receipt = memo(ReceiptPreview);
 
 const SETTINGS = [{ id: "overview", label: "概览" }, { id: "models", label: "模型" }, { id: "content", label: "内容" }, { id: "appearance", label: "外观" }, { id: "modules", label: "模块" }, { id: "export", label: "导出" }];
 const CURRENCIES = [{ id: "auto", label: "自动 · Magpie" }, { id: "USD", label: "USD · 美元" }, { id: "CNY", label: "CNY · 人民币" }];
 const TOKEN_FORMATS = [{ id: "grouped", label: "分组数字 · 1,234" }, { id: "compact", label: "紧凑单位 · 1.2K" }, { id: "full", label: "完整单位 · 1,234 tokens" }];
 const TOKEN_UNITS = [{ id: "auto", label: "自动 · K / M / B" }, { id: "tokens", label: "Token" }, { id: "thousands", label: "千 Token" }, { id: "millions", label: "百万 Token" }, { id: "billions", label: "十亿 Token" }];
-const BACKGROUNDS = [{ id: "paper", label: "暖白纸张" }, { id: "solid", label: "纯色背景" }, { id: "image", label: "自定义图片" }, { id: "transparent", label: "透明背景" }];
 const EXPORT_FORMATS = [{ id: "png", label: "PNG · 透明背景" }, { id: "jpeg", label: "JPEG · 白色背景" }, { id: "webp", label: "WebP · 小体积" }, { id: "svg", label: "SVG · 矢量" }];
 const EXPORT_SCALES = [1, 2, 3, 4].map((scale) => ({ id: String(scale), label: `${scale}× · ${scale * RECEIPT_BASE_WIDTH} px` }));
 const RECEIPT_SCALE = RECEIPT_BASE_WIDTH;
@@ -161,17 +159,15 @@ function SettingsPager({ section, onSection, pages }: {
   </Tabs>;
 }
 
-function SettingsTabs({ section, onSection, options, update, onFont, removeFont, fontStatus, setApplyUploadedFont, applyUploadedFont, assets, onBackground, backgroundStatus, setBackgroundStatus, busy, preparing, summary, selection, money, format, setFormat, scale, setScale, exportStatus, onExport, onCopy, modelProps }: {
+function SettingsTabs({ section, onSection, options, update, onFont, removeFont, fontStatus, setApplyUploadedFont, applyUploadedFont, fontError, busy, summary, selection, money, format, setFormat, scale, setScale, exportStatus, onExport, onCopy, modelProps }: {
   section: string; onSection(value: string): void; options: Options; update: Update;
   onFont(file?: File): void; removeFont(id: string): void; fontStatus: string;
   setApplyUploadedFont(value: boolean): void; applyUploadedFont: boolean;
-  assets: WorkspaceProps["assets"]; onBackground(file?: File): void;
-  backgroundStatus: string; setBackgroundStatus(value: string): void;
-  busy: boolean; preparing: boolean; summary: UsageSummary | null; selection: UsageSelection; money(usd: number): string; format: string; setFormat(value: string): void;
+  fontError: string;
+  busy: boolean; summary: UsageSummary | null; selection: UsageSelection; money(usd: number): string; format: string; setFormat(value: string): void;
   scale: number; setScale(value: number): void; exportStatus: string; onExport(): void; onCopy(): void;
   modelProps: ModelConfigProps;
 }) {
-  const presets = ["#fffdf7", "#f3f4f6", "#e5e7eb", "#111827", "#374151", "#6b7280", "#b91c1c", "#dc2626", "#ea580c", "#d97706", "#15803d", "#0f766e", "#0369a1", "#2563eb", "#6d28d9", "#be185d"];
   const pages = {
     overview: <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5"><OverviewPanel money={money} options={options} selection={selection} summary={summary} /></div>,
     models: <div className="settings-panel grid min-w-0 content-start gap-4 p-4 sm:p-5"><ModelConfig {...modelProps} /></div>,
@@ -186,33 +182,8 @@ function SettingsTabs({ section, onSection, options, update, onFont, removeFont,
         <Label>{choice.label}</Label><Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
         <Select.Popover><ListBox>{choice.items.map((item) => <ListBox.Item key={item.id} id={item.id} textValue={item.label}><span className="block min-w-0 truncate" title={item.label}>{item.label}</span><ListBox.ItemIndicator /></ListBox.Item>)}</ListBox></Select.Popover>
       </Select>)}</div></section>
-      <FontControls options={options} update={update} />
-      <section aria-label="自定义字体" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">自定义字体</h2><div className="grid min-w-0 gap-4"><div className="grid min-w-0 gap-3"><div className="grid gap-2"><p className="m-0 text-sm font-medium">上传字体 · WOFF / WOFF2 / TTF / OTF</p><FileTrigger aria-label="上传自定义字体" acceptedFileTypes={["font/woff", "font/woff2", "font/ttf", "font/otf"]} onSelect={(files) => onFont(files?.[0])}><Button variant="secondary">选择字体文件</Button></FileTrigger></div><Checkbox isSelected={applyUploadedFont} onChange={setApplyUploadedFont}><Checkbox.Content><Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>上传后设为默认字体</Checkbox.Content></Checkbox></div><ul className="m-0 grid gap-2 p-0" aria-label="自定义字体">{options.customFonts.map((font) => <li key={font.id} className="flex min-w-0 items-center justify-between gap-2 bg-surface-secondary p-3"><span className="min-w-0 break-words text-sm">{font.name}</span><Button aria-label={`删除字体 ${font.name}`} isIconOnly variant="tertiary" onPress={() => removeFont(font.id)}><TrashIcon aria-hidden="true" size={16} weight="fill" /></Button></li>)}</ul><p className="m-0 text-xs text-muted" role="status">{fontStatus}</p></div></section>
     </div>,
-    appearance: <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5">
-      <section aria-label="配色" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">配色</h2><div className="flex flex-wrap gap-4">{[
-        { label: "纸张", value: options.paper, change: (value: string) => update({ paper: value }) },
-        { label: "文字", value: options.ink, change: (value: string) => update({ ink: value }) },
-        { label: "强调色", value: options.accent, change: (value: string) => update({ accent: value }) },
-      ].map(({ label, value, change }) => <div className="flex flex-col gap-4" key={label}>
-        <ColorPicker value={parseColor(value)} onChange={(next) => change(next.toString("hex").toLowerCase())}>
-          <ColorPicker.Trigger><ColorSwatch size="lg" /><Label>{label}</Label></ColorPicker.Trigger>
-          <ColorPicker.Popover className="max-w-62 gap-2">
-            <ColorSwatchPicker aria-label={`${label}预设颜色`} className="justify-center pt-2" size="xs">{presets.map((preset) => <ColorSwatchPicker.Item key={preset} aria-label={`选择颜色 ${preset}`} color={preset}><ColorSwatchPicker.Swatch /></ColorSwatchPicker.Item>)}</ColorSwatchPicker>
-            <ColorArea aria-label={`${label}颜色区域`} className="max-w-full" colorSpace="hsb" xChannel="saturation" yChannel="brightness"><ColorArea.Thumb /></ColorArea>
-            <ColorSlider aria-label={`${label}色相`} channel="hue" className="gap-1 px-1" colorSpace="hsb"><Label>色相</Label><ColorSlider.Output className="text-muted" /><ColorSlider.Track><ColorSlider.Thumb /></ColorSlider.Track></ColorSlider>
-            <ColorField aria-label={`${label}十六进制颜色`}><ColorField.Group variant="secondary"><ColorField.Prefix><ColorSwatch size="xs" /></ColorField.Prefix><ColorField.Input /></ColorField.Group></ColorField>
-          </ColorPicker.Popover>
-        </ColorPicker>
-      </div>)}</div></section>
-      <section aria-label="纸张背景" className="grid min-w-0 gap-3"><h2 className="m-0 text-base font-medium">纸张背景</h2><div className="grid min-w-0 gap-4">
-        {[{ label: "背景方式", value: options.background, items: BACKGROUNDS, change: (background: string) => update({ background: background === "image" && !options.backgroundId ? "paper" : background }) }, { label: "图片铺排", value: options.backgroundFit, items: [{ id: "cover", label: "铺满票面" }, { id: "contain", label: "完整显示" }, { id: "repeat", label: "平铺纹理" }], change: (backgroundFit: string) => update({ backgroundFit }) }].map((choice) => <Select key={choice.label} fullWidth selectedKey={choice.value} onSelectionChange={(key) => { if (key !== null) choice.change(String(key)); }}>
-          <Label>{choice.label}</Label><Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger><Select.Popover><ListBox>{choice.items.map((item) => <ListBox.Item key={item.id} id={item.id} textValue={item.label}><span className="block min-w-0 truncate" title={item.label}>{item.label}</span><ListBox.ItemIndicator /></ListBox.Item>)}</ListBox></Select.Popover>
-        </Select>)}
-        <div className="grid gap-2"><p className="m-0 text-sm font-medium">上传纸张图片 · PNG / JPEG / WebP</p><FileTrigger aria-label="上传纸张背景图片" acceptedFileTypes={["image/png", "image/jpeg", "image/webp"]} onSelect={(files) => onBackground(files?.[0])}><Button variant="secondary">选择背景图片</Button></FileTrigger></div>
-        <Button variant="tertiary" onPress={() => { update({ background: "paper", backgroundId: "" }); setBackgroundStatus("已移除自定义背景。"); }}>移除背景图片</Button><p className="m-0 text-xs text-muted" role="status">{backgroundStatus || assets.backgroundError}</p>
-      </div></section>
-    </div>,
+    appearance: <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5"><AppearanceControls options={options} update={update} onFont={onFont} removeFont={removeFont} fontStatus={fontStatus} setApplyUploadedFont={setApplyUploadedFont} applyUploadedFont={applyUploadedFont} fontError={fontError} /></div>,
     modules: <div className="settings-panel grid min-w-0 content-start gap-4 p-4 sm:p-5">
       <ModuleControls options={options} update={update} />
     </div>,
@@ -220,7 +191,7 @@ function SettingsTabs({ section, onSection, options, update, onFont, removeFont,
       <div className="grid gap-1"><h2 className="m-0 text-base font-semibold">复制与导出</h2><p className="m-0 text-xs text-muted">使用未缩放的 720 px 排版渲染；复制为 PNG，可直接粘贴渲染结果。</p></div>
       <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">{[{ label: "图片格式", value: format, items: EXPORT_FORMATS, change: setFormat }, { label: "清晰度", value: String(scale), items: EXPORT_SCALES, change: (value: string) => setScale(Number(value)) }].map((choice) => <Select key={choice.label} fullWidth selectedKey={choice.value} onSelectionChange={(key) => { if (key !== null) choice.change(String(key)); }}><Label>{choice.label}</Label><Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger><Select.Popover><ListBox>{choice.items.map((item) => <ListBox.Item key={item.id} id={item.id} textValue={item.label}><span className="block min-w-0 truncate" title={item.label}>{item.label}</span><ListBox.ItemIndicator /></ListBox.Item>)}</ListBox></Select.Popover></Select>)}</div>
       <Button isDisabled={!summary || busy} variant="primary" onPress={onExport}><DownloadSimpleIcon aria-hidden="true" size={16} weight="fill" />{busy ? "正在渲染…" : `${format.toUpperCase()} 导出小票`}</Button>
-      <Button isDisabled={!summary || busy || preparing} variant="secondary" onPress={onCopy}><ClipboardTextIcon aria-hidden="true" size={16} weight="fill" />{preparing ? "正在准备图片…" : "复制渲染图片"}</Button>
+      <Button isDisabled={!summary || busy} variant="secondary" onPress={onCopy}><ClipboardTextIcon aria-hidden="true" size={16} weight="fill" />复制渲染图片</Button>
       <p className="m-0 text-sm text-muted" role="status" aria-live="polite">{exportStatus}</p>
       {standalone && <p className="m-0 rounded-xl bg-surface-secondary px-3 py-2 text-xs text-muted">独立 Web 将文件下载至浏览器默认下载目录。</p>}
     </div>,
@@ -240,7 +211,7 @@ export type WorkspaceProps = {
   catalogError: string;
   loadingPrice: boolean;
   saveStatus: string;
-  assets: { background: string; fontError: string; backgroundError: string };
+  assets: { fontError: string };
   usageStatus: string;
   importStatus: string;
   usageLoading: boolean;
@@ -258,41 +229,19 @@ export type WorkspaceProps = {
   onCopy(scale: number): Promise<Blob>;
   money(usd: number): string;
   onFont(file?: File): Promise<string>;
-  onBackground(file?: File): Promise<string>;
 };
 
-export default function Workspace({ options, update, selection, summary, rawSummary, catalogs, priceConfig, priceError, catalogError, loadingPrice, refreshAvailable, saveStatus, assets, usageStatus, importStatus, usageLoading, refreshStatus, refreshing, onPeriod, onDate, onRange, onRefresh, onImport, onRestoreSample, onReloadPrice, onExport, onCopy, money, onFont, onBackground }: WorkspaceProps): JSX.Element {
+export default function Workspace({ options, update, selection, summary, rawSummary, catalogs, priceConfig, priceError, catalogError, loadingPrice, refreshAvailable, saveStatus, assets, usageStatus, importStatus, usageLoading, refreshStatus, refreshing, onPeriod, onDate, onRange, onRefresh, onImport, onRestoreSample, onReloadPrice, onExport, onCopy, money, onFont }: WorkspaceProps): JSX.Element {
   const [section, setSection] = useState("overview");
   const [status, setStatus] = useState("");
   const [format, setFormat] = useState("png");
   const [scale, setScale] = useState(2);
   const [busy, setBusy] = useState(false);
-  const [preparedPng, setPreparedPng] = useState<Blob | null>(null);
-  const [preparing, setPreparing] = useState(false);
-  useLayoutEffect(() => {
-    setPreparedPng(null);
-    const prepare = section === "export" && Boolean(summary) && !window.isSecureContext;
-    setPreparing(prepare);
-    if (!prepare) return;
-    let active = true;
-    const timer = window.setTimeout(async () => {
-      try {
-        const png = await onCopy(scale);
-        if (active) setPreparedPng(png);
-      } catch (error) {
-        if (active) setStatus(`图片准备失败：${message(error)}`);
-      } finally {
-        if (active) setPreparing(false);
-      }
-    }, 100);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [section, summary, selection, options, assets.background, priceError, scale]);
   const [copyPreview, setCopyPreview] = useState("");
   const dataStatus = usageStatus || refreshStatus || importStatus || (usageLoading ? "正在读取用量…" : summary ? standalone ? "Web 示例账单 · 当前区间" : "网关数据已更新" : "等待账单数据");
   useEffect(() => () => { if (copyPreview) URL.revokeObjectURL(copyPreview); }, [copyPreview]);
   const [fontStatus, setFontStatus] = useState("");
   const [applyUploadedFont, setApplyUploadedFont] = useState(true);
-  const [backgroundStatus, setBackgroundStatus] = useState("");
   const previewFrame = useRef<HTMLDivElement>(null);
   const [dark, setDark] = useState(() => {
     try {
@@ -330,13 +279,12 @@ export default function Workspace({ options, update, selection, summary, rawSumm
   const saveRule = (modelMappings: ModelMapping[]) => update({ modelMappings });
   const uploadFont = async (file?: File) => { if (!file) return; setFontStatus("正在载入字体…"); try { const assetId = await onFont(file); const mime = file.type || (file.name.endsWith(".woff2") ? "font/woff2" : file.name.endsWith(".woff") ? "font/woff" : file.name.endsWith(".otf") ? "font/otf" : "font/ttf"); const font = { id: `custom-${assetId}`, name: file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "自定义字体", assetId, format: mime }; update({ customFonts: [...options.customFonts.filter((item) => item.id !== font.id), font], ...(applyUploadedFont ? { fontId: font.id } : {}), customFont: font.name, customFontId: assetId }); setFontStatus(`已添加 ${font.name}`); } catch (error) { setFontStatus(`上传失败：${message(error)}`); } };
   const onFontChange = (file?: File) => { void uploadFont(file); };
-  const onBackgroundChange = async (file?: File) => { if (!file) return; setBackgroundStatus("正在上传背景…"); try { const backgroundId = await onBackground(file); update({ background: "image", backgroundId }); setBackgroundStatus(`已载入 ${file.name}`); } catch (error) { setBackgroundStatus(`上传失败：${message(error)}`); } };
   const onExportClick = async () => { setBusy(true); setStatus("正在渲染小票…"); try { await onExport(format, scale); setStatus(`${format.toUpperCase()} 已生成。`); } catch (error) { setStatus(`导出失败：${message(error)}`); } finally { setBusy(false); } };
   const onCopyClick = async () => {
     setBusy(true);
     setStatus("正在复制小票…");
     try {
-      const preview = await copyReceipt(preparedPng ? Promise.resolve(preparedPng) : onCopy(scale), copyImageToBridge);
+      const preview = await copyReceipt(onCopy(scale), copyImageToBridge);
       if (preview) {
         setCopyPreview(URL.createObjectURL(preview));
         setStatus("浏览器未允许自动复制，请在图片上右键或长按复制。");
@@ -366,13 +314,13 @@ export default function Workspace({ options, update, selection, summary, rawSumm
           </div></Card.Content>
         </Card></div>
 
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]"><Card variant="transparent"><SettingsTabs section={section} onSection={setSection} options={options} update={update} onFont={onFontChange} removeFont={(id) => update({ customFonts: options.customFonts.filter((font) => font.id !== id), fontId: options.fontId === id ? "instrument-sans" : options.fontId })} fontStatus={fontStatus} setApplyUploadedFont={setApplyUploadedFont} applyUploadedFont={applyUploadedFont} assets={assets} onBackground={onBackgroundChange} backgroundStatus={backgroundStatus} setBackgroundStatus={setBackgroundStatus} busy={busy} preparing={preparing} summary={summary} selection={selection} money={money} format={format} setFormat={setFormat} scale={scale} setScale={setScale} exportStatus={status} onExport={onExportClick} onCopy={onCopyClick} modelProps={{ catalog: catalogs, priceConfig, loading: loadingPrice, priceError, catalogError, rawSummary, mappings: options.modelMappings, onMappingsChange: saveRule, onReload: onReloadPrice, money }} /></Card></div>
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]"><Card variant="transparent"><SettingsTabs section={section} onSection={setSection} options={options} update={update} onFont={onFontChange} removeFont={(id) => update({ customFonts: options.customFonts.filter((font) => font.id !== id), fontId: options.fontId === id ? getReceiptTheme(options.themeId)?.fontId || "instrument-sans" : options.fontId })} fontStatus={fontStatus} setApplyUploadedFont={setApplyUploadedFont} applyUploadedFont={applyUploadedFont} fontError={assets.fontError} busy={busy} summary={summary} selection={selection} money={money} format={format} setFormat={setFormat} scale={scale} setScale={setScale} exportStatus={status} onExport={onExportClick} onCopy={onCopyClick} modelProps={{ catalog: catalogs, priceConfig, loading: loadingPrice, priceError, catalogError, rawSummary, mappings: options.modelMappings, onMappingsChange: saveRule, onReload: onReloadPrice, money }} /></Card></div>
         <p className="m-0 px-1 text-sm text-muted" role="status" aria-live="polite">{saveStatus}</p>
         </div>
         </ScrollShadow>
       </aside>
 
-      <section id="receipt-preview" className="receipt-column grid min-w-0 content-start gap-3" aria-label="小票预览"><div className="flex min-w-0 flex-wrap items-end justify-between gap-2 px-1"><div className="grid gap-0.5"><span className="font-mono text-[10px] font-semibold tracking-[.14em] text-muted">LIVE PREVIEW</span><h1 className="m-0 text-xl font-semibold tracking-tight">小票预览</h1></div><span className="text-xs tabular-nums text-muted">720 px · 等比缩放</span></div><div id="receipt-frame" ref={previewFrame} className="receipt-frame relative min-w-0 w-full overflow-hidden rounded-sm bg-surface-secondary shadow-xl" data-background={options.background}><div id="receipt-root"><Receipt options={options} summary={summary} selection={selection} extensionData={{}} extensionErrors={{}} backgroundImage={assets.background} priceConfigError={priceError} loadError={usageStatus.includes("读取失败") ? usageStatus : ""} /></div></div></section>
+      <section id="receipt-preview" className="receipt-column grid min-w-0 content-start gap-3" aria-label="小票预览"><div className="flex min-w-0 flex-wrap items-end justify-between gap-2 px-1"><div className="grid gap-0.5"><span className="font-mono text-[10px] font-semibold tracking-[.14em] text-muted">LIVE PREVIEW</span><h1 className="m-0 text-xl font-semibold tracking-tight">小票预览</h1></div><span className="text-xs tabular-nums text-muted">720 px · 等比缩放</span></div><div id="receipt-frame" ref={previewFrame} className="receipt-frame relative min-w-0 w-full overflow-hidden rounded-sm bg-surface-secondary shadow-xl"><div id="receipt-root"><Receipt options={options} summary={summary} selection={selection} priceConfigError={priceError} loadError={usageStatus.includes("读取失败") ? usageStatus : ""} /></div></div></section>
     </main>
     <Modal.Backdrop isOpen={Boolean(copyPreview)} onOpenChange={(open) => { if (!open) setCopyPreview(""); }}>
       <Modal.Container scroll="inside">

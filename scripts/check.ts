@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { FONTS } from "../web/core.ts";
+import { FONTS } from "../web/domain/core.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const outputDirectory = path.join(root, "dist");

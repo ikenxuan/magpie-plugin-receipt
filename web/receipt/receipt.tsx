@@ -4,17 +4,17 @@ import {
   FONTS, FONT_REGIONS, RECEIPT_BASE_WIDTH, createBarcode, customFontFamily, resolveReceiptTitle,
   type AgentSummary, type ModelSummary, type ProviderSummary, type ReceiptModule, type ReceiptOptions,
   type UsageSelection, type UsageSummary,
-} from "./core.ts";
-import { formatAgentName, resolveBrand } from "./brands.ts";
+} from "../domain/core.ts";
+import { formatAgentName, resolveBrand } from "../models/brands.ts";
+import { receiptInsight } from "./modules/insights.ts";
 import TrendChart, { aggregateTrend, parseDate } from "./trend.tsx";
 
 export type ReceiptProps = {
   options: ReceiptOptions;
   summary: UsageSummary | null;
   selection: UsageSelection;
-  extensionData: Record<string, unknown>;
-  extensionErrors: Record<string, string>;
-  backgroundImage: string;
+  extensionData?: Record<string, unknown>;
+  extensionErrors?: Record<string, string>;
   priceConfigError?: string;
   loadError?: string;
 };
@@ -108,23 +108,22 @@ function periodText(summary: UsageSummary, selection: UsageSelection) {
   return allHistory ? start ? `全部历史 · ${range}` : `全部历史 · 至 ${timestamp(end, "end")}` : range;
 }
 
-function receiptStyle(options: ReceiptOptions, background: string, image: string): CSSProperties {
+function receiptStyle(options: ReceiptOptions): CSSProperties {
   const fontStack = (fontId: string) => {
     const builtin = FONTS.find(({ id }) => id === fontId);
     const custom = options.customFonts.find(({ id }) => id === fontId);
     const family = custom ? customFontFamily(custom.assetId) : builtin?.family || "Instrument Sans";
-    return `"${family}", "Instrument Sans", system-ui, sans-serif`;
+    const pixelFallback = builtin?.category === "pixel" && builtin.id !== "fusion-pixel" ? ', "Fusion Pixel"' : "";
+    return `"${family}"${pixelFallback}, "Instrument Sans", system-ui, sans-serif`;
   };
-  const texture = background === "paper";
-  const repeat = options.backgroundFit === "repeat";
   const style: CSSProperties & Record<`--${string}`, string> = {
     width: RECEIPT_BASE_WIDTH,
     fontFamily: fontStack(options.fontId),
     color: options.ink,
-    backgroundColor: background === "transparent" ? "transparent" : options.paper,
-    backgroundImage: texture ? "radial-gradient(#5d4d3010 .55px, transparent .7px)" : background === "image" ? `url("${image}")` : "none",
-    backgroundSize: texture ? "4px 4px" : repeat ? "auto" : options.backgroundFit,
-    backgroundRepeat: texture || repeat ? "repeat" : "no-repeat",
+    backgroundColor: options.paper,
+    backgroundImage: "radial-gradient(#5d4d3010 .55px, transparent .7px)",
+    backgroundSize: "4px 4px",
+    backgroundRepeat: "repeat",
     "--receipt-paper": options.paper,
     "--receipt-ink": options.ink,
     "--receipt-accent": options.accent,
@@ -360,7 +359,10 @@ function Barcode({ summary, title, height }: { summary: UsageSummary; title: str
   );
 }
 
-type ModuleProps = Pick<ReceiptProps, "options" | "extensionData" | "extensionErrors"> & {
+type ModuleProps = {
+  options: ReceiptOptions;
+  extensionData: Record<string, unknown>;
+  extensionErrors: Record<string, string>;
   module: ReceiptModule;
   summary: UsageSummary;
 };
@@ -460,6 +462,8 @@ function ReceiptSection({ module, summary, options, extensionData, extensionErro
       </div>
     );
     default: {
+      const insight = receiptInsight(module.id, summary);
+      if (insight) return insight.lines.length ? rows(insight.meta, insight.lines) : null;
       if (!module.source) return null;
       const error = extensionErrors[module.source];
       const value = (module.field || "").split(".").reduce<unknown>((source, field) => {
@@ -479,9 +483,8 @@ function ReceiptSection({ module, summary, options, extensionData, extensionErro
   }
 }
 
-export default function Receipt({ options, summary, selection, extensionData, extensionErrors, backgroundImage, priceConfigError, loadError }: ReceiptProps) {
+export default function Receipt({ options, summary, selection, extensionData = {}, extensionErrors = {}, priceConfigError, loadError }: ReceiptProps) {
   const article = useReceiptLayout();
-  const background = options.background === "image" && !backgroundImage ? "paper" : options.background;
   const modules = options.modules.filter((module) => module.enabled);
   const title = resolveReceiptTitle(options.receiptTitle, selection, summary?.today);
   const unpriced = priceConfigError ? `价格配置读取失败，已保留网关原始费用 · ${priceConfigError}`
@@ -491,8 +494,8 @@ export default function Receipt({ options, summary, selection, extensionData, ex
       ref={article}
       id="receipt"
       className="receipt-paper mx-auto box-border min-h-[480px] origin-top-left overflow-hidden bg-center p-[48px] text-[30px] leading-[1.5] tabular-nums [overflow-wrap:anywhere]"
-      style={receiptStyle(options, background, backgroundImage)}
-      data-background={background}
+      style={receiptStyle(options)}
+      data-receipt-layout={options.layout || "classic"}
       aria-label="Gateway 用量小票"
       aria-busy={!summary && !loadError}
     >

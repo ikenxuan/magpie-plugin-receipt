@@ -5,7 +5,7 @@ import {
   estimateModelCost,
   evaluateBillingExpression,
   summarizeUsage,
-} from "../web/core.ts";
+} from "../web/domain/core.ts";
 
 const flashExpression = 'weekday("UTC") >= 1 && weekday("UTC") <= 5 && hour("UTC") >= 1 && hour("UTC") < 4 ? tier("peak", p * 0.3 + cr * 0.006 + c * 1.2) : tier("off_peak", p * 0.15 + cr * 0.003 + c * 0.6)';
 

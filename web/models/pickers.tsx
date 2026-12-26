@@ -8,7 +8,7 @@ import { SparkleIcon } from "@phosphor-icons/react/dist/csr/Sparkle";
 import { CatalogBrandIcon, catalogBrandTint, catalogVendorName, resolveCatalogBrand, type BrandIcon, type BrandResolution } from "./brands.ts";
 import {
   ORIGINAL_PRICE_MODEL, type ModelCatalogEntry, type PriceConfig, type UsageSummary,
-} from "./core.ts";
+} from "../domain/core.ts";
 
 type Choice = {
   id: string;

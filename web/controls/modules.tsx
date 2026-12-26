@@ -4,8 +4,8 @@ import { Button, Card, Description, Input, Label, NumberField, TextField } from 
 import { ArrowDownIcon } from "@phosphor-icons/react/dist/csr/ArrowDown";
 import { ArrowUpIcon } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { DotsSixVerticalIcon } from "@phosphor-icons/react/dist/csr/DotsSixVertical";
-import { moveModule, setModuleEnabled, type ReceiptModule } from "./core.ts";
-import type { Options, Update } from "./settings.ts";
+import { moveModule, setModuleEnabled, type ReceiptModule } from "../domain/core.ts";
+import type { Options, Update } from "../platform/settings.ts";
 
 function SortableModuleCard({ module, index, count, onMove, onRemove, onRename }: {
   module: ReceiptModule;

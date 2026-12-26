@@ -9,6 +9,7 @@ import {
   DEFAULT_FONT_REGIONS,
   FONTS,
   FONT_REGIONS,
+  RECEIPT_THEMES,
   MODULES,
   applyModelPricing,
   createBarcode,
@@ -33,9 +34,9 @@ import {
   shiftDate,
   summarizeUsage,
   type ReceiptModule,
-} from "../web/core.ts";
-import Receipt, { formatMoney, formatTokens } from "../web/receipt.tsx";
-import TrendChart, { aggregateTrend } from "../web/trend.tsx";
+} from "../web/domain/core.ts";
+import Receipt, { formatMoney, formatTokens } from "../web/receipt/receipt.tsx";
+import TrendChart, { aggregateTrend } from "../web/receipt/trend.tsx";
 
 function renderTrend(points: ReturnType<typeof aggregateTrend>): string {
   return renderToStaticMarkup(createElement(TrendChart, {
@@ -265,7 +266,6 @@ test("receipt keeps the 720px export canvas and long values intact with custom f
     selection: { period: "all" },
     extensionData: {},
     extensionErrors: {},
-    backgroundImage: "",
   }));
   assert.match(markup, /<article id="receipt"[^>]*width:720px/);
   assert.match(markup, /--receipt-font-values:&quot;Press Start 2P&quot;/);
@@ -405,6 +405,28 @@ test("built-in fonts include print and pixel families with unique IDs and existi
     assert.ok(font.files.length > 0);
     for (const file of font.files) {
       await access(new URL(`../web/fonts/${file.path}`, import.meta.url));
+    }
+  }
+});
+
+test("receipt themes include paired light and dark palettes with bound layouts and fonts", () => {
+  assert.ok(RECEIPT_THEMES.length >= 10);
+  assert.equal(new Set(RECEIPT_THEMES.map(({ layout }) => layout)).size, RECEIPT_THEMES.length);
+  const luminance = (hex: string) => {
+    const channels = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
+    const [red, green, blue] = channels.map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  for (const theme of RECEIPT_THEMES) {
+    assert.ok(BUILTIN_FONT_IDS.includes(theme.fontId), `${theme.name} references an available font`);
+    assert.ok(luminance(theme.light.paper) > 0.85 && luminance(theme.dark.paper) < 0.025, theme.name);
+    for (const palette of [theme.light, theme.dark]) {
+      const paper = luminance(palette.paper);
+      for (const color of [palette.ink, palette.accent]) {
+        const foreground = luminance(color);
+        const contrast = (Math.max(paper, foreground) + 0.05) / (Math.min(paper, foreground) + 0.05);
+        assert.ok(contrast >= 4.5, `${theme.name}: ${color} on ${palette.paper} has contrast ${contrast}`);
+      }
     }
   }
 });

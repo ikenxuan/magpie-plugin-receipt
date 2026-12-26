@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DEFAULT_OPTIONS, summarizeUsage } from "../web/core.ts";
-import Receipt from "../web/receipt.tsx";
+import { DEFAULT_OPTIONS, summarizeUsage } from "../web/domain/core.ts";
+import Receipt from "../web/receipt/receipt.tsx";
 
 function renderBill(usage: unknown, currency = "USD") {
   return renderToStaticMarkup(createElement(Receipt, {
@@ -15,7 +15,7 @@ function renderBill(usage: unknown, currency = "USD") {
     },
     summary: summarizeUsage(usage),
     selection: { period: "all" },
-    extensionData: {}, extensionErrors: {}, backgroundImage: "",
+    extensionData: {}, extensionErrors: {},
   }));
 }
 
@@ -60,6 +60,40 @@ test("receipt emphasizes the title and keeps short money values unbroken", () =>
   assert.match(markup, /id="receipt-title-text"[^>]*text-\[76px\][^>]*>全部账单/);
   assert.match(markup, /receipt-period-row[^>]*text-\[18px\]/);
   assert.match(markup, /whitespace-nowrap" data-fit-number="true">¥1\.30/);
+});
+
+test("optional insights preserve saved modules and render only reported usage", () => {
+  const enabledIds = ["quality", "token-mix", "activity", "coverage"];
+  assert.deepEqual(DEFAULT_OPTIONS.modules.filter(({ id }) => enabledIds.includes(id)).map(({ enabled }) => enabled), [false, false, false, false]);
+  function renderInsights(usage: unknown) {
+    return renderToStaticMarkup(createElement(Receipt, {
+      options: {
+        ...DEFAULT_OPTIONS,
+        modules: DEFAULT_OPTIONS.modules.map((module) => ({ ...module, enabled: enabledIds.includes(module.id) })),
+      },
+      summary: summarizeUsage(usage), selection: { period: "all" },
+      extensionData: {}, extensionErrors: {},
+    }));
+  }
+  const markup = renderInsights({
+    from: "2026-12-23", date: "2026-12-26", calls: 10, errors: 2, unpriced: 1, moreAgents: 2,
+    input: 600, output: 300, cacheRead: 100, cacheWrite: 0, reasoning: 100,
+    agents: [{ name: "Local", models: [{ model: "model-one", provider: "Provider" }] }],
+    days: [
+      { date: "2026-12-22", calls: 200 }, { date: "2026-12-23", calls: 0 },
+      { date: "2026-12-24", calls: 5 }, { date: "2026-12-24", calls: 2 }, { date: "2026-12-25", calls: 3 },
+      { date: "2026-12-27", calls: 200 }, { date: "bad-date", calls: 300 },
+    ],
+  });
+  for (const id of enabledIds) assert.match(markup, new RegExp(`class="receipt-section module-${id}`));
+  const content = markup.replace(/<[^>]+>/g, "");
+  assert.match(content, /成功率80%错误率20%/);
+  assert.match(content, /输入占比60%输出占比30%缓存读取占比10%/);
+  assert.doesNotMatch(content, /缓存写入占比/);
+  assert.match(content, /活跃天数2活跃日均调用5单日峰值调用2026-12-247/);
+  assert.match(content, /可见应用1可见模型接口未展开全部模型明细1可识别供应商1未展开应用2未计价调用1/);
+  assert.doesNotMatch(renderInsights({}), /module-(quality|token-mix|activity|coverage)/);
+  assert.match(renderInsights({ calls: 1, errors: 2 }).replace(/<[^>]+>/g, ""), /成功率0%错误率100%/);
 });
 
 test("receipt groups app and model rows, shows provider stamps, seconds and omits zero details", () => {
@@ -114,7 +148,6 @@ test("receipt groups app and model rows, shows provider stamps, seconds and omit
     selection: { period: "all" },
     extensionData: {},
     extensionErrors: {},
-    backgroundImage: "",
   }));
 
   assert.match(markup, /class="receipt-section module-models/);

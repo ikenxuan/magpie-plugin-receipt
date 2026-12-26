@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CatalogBrandIcon, catalogBrandTint, catalogVendorName, formatAgentName, resolveBrand, resolveCatalogBrand } from "../web/brands.ts";
+import { CatalogBrandIcon, catalogBrandTint, catalogVendorName, formatAgentName, resolveBrand, resolveCatalogBrand } from "../web/models/brands.ts";
 
 test("resolves model brands from ids and hints", () => {
   assert.equal(resolveBrand("model", "deepseek-flash", "deepseek").key, "DeepSeek");

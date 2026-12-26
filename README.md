@@ -7,15 +7,15 @@
 - 通过 Magpie 的 `usage:day` 权限读取今日、近 7 日、近 30 日或全部历史数据，也可按当前时区指定日期和区间。
 - 趋势图按区间长度选择日、周、月、季度或年，显示所选区间的起止时间。长区间只减少横轴标签，不截去早期用量。
 - 插件监听 `usage.jsonl` 变化，并以 30 秒轮询作为兜底。
-- 费用总额、Token、调用数、缓存、模型、应用、趋势、备注、条码和落款都能从组件库添加或移除，支持改名、拖拽和键盘排序。
+- 费用、Token、调用、缓存、模型、供应商、趋势、备注、条码和落款都能从模块库添加或移除，支持改名、拖拽和键盘排序。可选预设还包括请求质量、Token 构成、活跃概况和数据覆盖；只使用现有 `usage:day` 权限，缺少数据的模块不会在票面显示。
 - 在“内容”中选择 Token 的分组数字、紧凑单位或完整单位格式，按原值、千、百万、十亿换算，或自动选择单位。
 - 票面底部提供可调高度的 Code 39 仿条形码。条码数据由当前日期和调用次数生成。
-- 支持暖白纸张、纯色、自定义 PNG/JPEG/WebP 图片和透明背景。
-- 内置 8 款字体，分为现代无衬线、编辑衬线、打印小票和像素复古四类，覆盖 Instrument Sans、Instrument Serif、IBM Plex Mono、Courier Prime、Space Mono、Press Start 2P、Silkscreen 和 VT323。
+- 外观预设包含 12 套不同布局，每套都有高明度浅色与低明度深色配色，并绑定适合版式的字体；也可以自定义票面颜色。
+- 内置 15 款字体，分为现代无衬线、编辑衬线、打印小票和像素复古四类，覆盖 Instrument Sans、Instrument Serif、IBM Plex Mono、Courier Prime、Space Mono、Inconsolata、Share Tech Mono、JetBrains Mono、Sometype Mono、Press Start 2P、Silkscreen、VT323、DotGothic 16、Workbench 和缝合像素 10px。列表按家族分组并显示实际字形示例，包含窄字面等宽和中西文混排的像素字体。
 - 票面的店面名称、小票标题、周期与时间、费用总额、模块标题、明细正文、明细数值、条码与落款共 8 个区域可以分别指定字体或跟随默认字体。
 - 最多上传 12 个自定义 WOFF2、WOFF、TTF、OTF 字体，支持预览、移除与自动回退；字体会保存为插件资源并在预览和导出时加载。
 - 支持 PNG、JPEG、WebP 和 SVG 导出。票面以 720 px 固定排版，1×、2×、3×、4× 分别导出 720、1440、2160、2880 px 宽度，所有文字、间距与条码等比例放大。
-- 点击「复制渲染图片」可直接粘贴 PNG。新版 Magpie 优先使用官方 `image.copy` bridge；独立 Web、旧版 bridge 或局域网 HTTP 下回退到剪贴板 API 与浏览器图片文档复制功能（建议 Chrome 或 Edge）。浏览器不允许自动复制时，可在弹出的原图上右键或长按选择「复制图片」。
+- 进入「导出」不会预先生成图片。点击「复制渲染图片」时优先使用浏览器剪贴板 API；局域网 HTTP 或权限受限时，依次尝试 Magpie 的 `image.copy` 和浏览器图片文档复制。若都不可用，可在弹出的原图上右键或长按选择「复制图片」。
 - 设置面板分为概览、模型、内容、外观、模块和导出，支持键盘切换。GSAP 让前后两页同时横向滑动；系统开启“减少动态效果”时直接切换。
 - 窄屏使用上下布局，桌面面板固定在页首，超出视口时可独立滚动。默认隐藏滚动条，避免切换标签页时内容宽度跳变。
 - 相同模型 ID 跨供应商、跨应用合并费用、调用次数与 Token，模型分项只显示模型 ID。
@@ -92,7 +92,7 @@ pnpm dev
 
 ## 扩展模块
 
-在 `web/extensions.ts` 中注册本地数据源和小票模块。数据源只应读取用户明确配置的本地数据，页面会给每个数据源 10 秒超时，并把异常显示在对应模块中。
+在 `web/domain/extensions.ts` 中注册本地数据源和小票模块。数据源只应读取用户明确配置的本地数据，页面会给每个数据源 10 秒超时，并把异常显示在对应模块中。
 
 ~~~ts
 import type { ExtensionDataSource, ExtensionModuleDefinition } from "./core.ts";
@@ -142,15 +142,14 @@ pnpm build
 
 ## 页面服务和数据存储
 
-插件入口 `index.mjs` 导出的 `PageService` 启动本地服务，监听 Magpie 配置目录中的 `usage.jsonl` 变化；实际用量通过 `usage:day` 接口读取。上传的字体与背景保存在该目录下的 `magpie-plugin-receipt/fonts` 和 `magpie-plugin-receipt/backgrounds`。资源以内容哈希命名，设置只保存资源 ID，不会把字体或图片的 Base64 内容写入 Magpie 的页面选项。旧版本保存的单个自定义字体会在首次读取设置时迁移到资源目录。
+插件入口 `index.mjs` 导出的 `PageService` 启动本地服务，监听 Magpie 配置目录中的 `usage.jsonl` 变化；实际用量通过 `usage:day` 接口读取。上传的字体保存在该目录下的 `magpie-plugin-receipt/fonts`。资源以内容哈希命名，设置只保存资源 ID，不会把字体的 Base64 内容写入 Magpie 的页面选项。旧版本保存的单个自定义字体会在首次读取设置时迁移到资源目录。
 
-服务接口使用页面会话令牌保护。字体、背景和导出的文件会校验扩展名与文件签名，导出文件写入当前用户的 Downloads 目录。页面服务只接受本机回环请求或 Magpie 页面允许的 Origin。
+服务接口使用页面会话令牌保护。字体和导出的文件会校验扩展名与文件签名，导出文件写入当前用户的 Downloads 目录。页面服务只接受本机回环请求或 Magpie 页面允许的 Origin。
 
 ## 导出说明
 
-- PNG 保留透明背景。
-- WebP 保留透明背景，浏览器不支持 WebP 编码时会在页面状态中提示失败。
-- JPEG 会自动用白色或当前纸张颜色填充透明区域。
+- PNG 和 WebP 采用当前主题的纸面颜色；浏览器不支持 WebP 编码时会在页面状态中提示失败。
+- JPEG 使用当前主题的纸面颜色作为底色。
 - 所有格式均以同一份 720 px 排版导出，手机与桌面保持相同构图。2× 的宽度为 1440 px，高度为 1× 的两倍。SVG 嵌入内置字体与已上传的字体数据，使用 foreignObject，适合在现代浏览器中打开。
 - 位图导出上限为每边 16384 px、总计 4000 万像素。长票据超出限制时，可降低倍率、减少模块或选择 SVG。
 
@@ -158,19 +157,21 @@ pnpm build
 
 ~~~text
 src/index.ts              Magpie PageService 源码入口
-src/server.ts             页面服务、模型元数据、资源上传和导出接口
+src/server.ts             页面服务生命周期与请求分发
+src/server/               页面、HTTP、模型元数据、字体存储和导出接口
 web/plugin.html           插件跳转入口，构建后为 dist/page/index.html
 web/bootstrap.ts          连接 Magpie 本地页面服务
 web/app.html              插件页面入口
 web/index.html            独立 Web 应用入口
 web/app.tsx               React 应用入口
-web/workspace.tsx         HeroUI 控制面板与预览布局
-web/model-config.tsx      归并规则编辑、价格估算与目录刷新
-web/model-pickers.tsx     模型与计价选择器、分组搜索和虚拟列表
-web/receipt.tsx           小票组件和格式化
-web/trend.tsx             趋势聚合与图表
-web/core.ts               用量汇总、计价、日期和模块逻辑
-web/extensions.ts         可插拔数据源和模块入口
+web/controls/             统计区间、模块排序、控制面板与预览布局
+web/models/               模型归并、模型/计价选择器和品牌图标
+web/receipt/              小票组件、趋势图、统计模块和图片导出
+web/domain/               用量、计价、日期、模块、字体与配置，入口为 core.ts
+web/domain/billing.ts     New API 计价表达式求值器
+web/domain/extensions.ts  可插拔数据源和模块入口
+web/platform/             Magpie bridge、设置存储和剪贴板适配
+web/appearance/           主题、布局和字体控制
 web/style.css             Tailwind CSS、HeroUI 样式和字体入口
 web/fonts/                随插件分发的字体及许可证
 tests/                    核心逻辑、页面服务和浏览器测试
@@ -181,4 +182,4 @@ scripts/check.ts          发行文件检查
 
 ## 许可
 
-本项目使用 MIT License。随插件分发的 Instrument Serif、Instrument Sans、IBM Plex Mono、Courier Prime、Space Mono、Press Start 2P、Silkscreen 和 VT323 字体保留各自的 OFL 许可证，许可证文件位于源码的 `web/fonts/` 和插件安装包的 `page/fonts/` 对应子目录中。
+本项目使用 MIT License。所有随插件分发的字体保留各自的 OFL 许可证；缝合像素同时附带 Ark Pixel、Boutique Bitmap 和 Galmuri 的许可证声明。许可证文件位于源码的 `web/fonts/` 和插件安装包的 `page/fonts/` 对应子目录中。
