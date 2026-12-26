@@ -17,14 +17,13 @@
     "receipt"
   ],
   "files": [
-    "index.mjs",
-    "server.mjs",
+    "*.mjs",
     "page",
     "README.md",
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "magpie": {
     "name": "费用小票",

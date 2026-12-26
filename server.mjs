@@ -5,23 +5,23 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-// server.ts
-const sourcePageDirectory = fileURLToPath(new URL("./page/", import.meta.url));
-const ASSET_LIMIT = 25165824;
-const METADATA_ENDPOINTS = {
+// src/server.ts
+var sourceDirectoryName = path.basename(path.dirname(fileURLToPath(import.meta.url)));
+var sourcePageDirectory = fileURLToPath(new URL(sourceDirectoryName === "src" ? "../web/" : "./page/", import.meta.url));
+var ASSET_LIMIT = 25165824;
+var METADATA_ENDPOINTS = {
 	prices: "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json",
 	models: "https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/models.json",
 	vendors: "https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/vendors.json"
 };
-const METADATA_TYPES = [
+var METADATA_TYPES = [
 	"prices",
 	"models",
 	"vendors"
 ];
-const METADATA_TIMEOUT_MS = 8e3;
-const METADATA_RESPONSE_LIMIT = 8388608;
-const TYPES = {
+var METADATA_TIMEOUT_MS = 8e3;
+var METADATA_RESPONSE_LIMIT = 8388608;
+var TYPES = {
 	".html": "text/html; charset=utf-8",
 	".js": "text/javascript; charset=utf-8",
 	".mjs": "text/javascript; charset=utf-8",
@@ -370,5 +370,4 @@ async function startReceiptServer({ directory, pageDirectory = sourcePageDirecto
 		}
 	};
 }
-
 export { startReceiptServer };

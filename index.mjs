@@ -1,7 +1,6 @@
 import { setTimeout } from "node:timers/promises";
 import { startReceiptServer } from "./server.mjs";
-
-// index.ts
+// src/index.ts
 async function PageService(input, options = {}) {
 	for (;;) try {
 		await startReceiptServer({
@@ -14,5 +13,4 @@ async function PageService(input, options = {}) {
 		await setTimeout(200);
 	}
 }
-
 export { PageService };
