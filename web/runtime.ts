@@ -108,11 +108,9 @@ async function request(path: string, body?: Blob) {
   return response.json();
 }
 
-export async function getMetadata(type: keyof typeof endpoints, force: boolean, source = endpoints[type]): Promise<unknown> {
-  if (!standalone && source === endpoints[type]) return request(`api/metadata/${type}${force ? "?refresh=1" : ""}`);
-  const url = new URL(source);
-  if (url.protocol !== "https:") throw new Error("请输入有效的 HTTPS 地址");
-  const response = await fetch(url, { signal: AbortSignal.timeout(10_000), cache: force ? "reload" : "default", credentials: "omit", referrerPolicy: "no-referrer" });
+export async function getMetadata(type: keyof typeof endpoints, force: boolean): Promise<unknown> {
+  if (!standalone) return request(`api/metadata/${type}${force ? "?refresh=1" : ""}`);
+  const response = await fetch(endpoints[type], { signal: AbortSignal.timeout(10_000), cache: force ? "reload" : "default", credentials: "omit", referrerPolicy: "no-referrer" });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const payload = await response.json();
   if (payload?.success === false) throw new Error("接口未返回有效数据");

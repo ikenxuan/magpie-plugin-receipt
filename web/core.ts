@@ -161,7 +161,6 @@ export type ReceiptOptions = {
   tokenFormat?: string;
   tokenUnit?: string;
   modelMappings?: ModelMapping[];
-  priceConfigUrl?: string;
 };
 type UnknownRecord = Record<string, unknown>;
 type BillingValue = number | string | boolean | null;

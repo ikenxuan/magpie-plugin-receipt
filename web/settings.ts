@@ -5,7 +5,7 @@ import {
   type ModelMapping, type ReceiptOptions,
 } from "./core.ts";
 import { dataSources, receiptModules } from "./extensions.ts";
-import { asDataURL, endpoints, readAsset, storeAsset, type connect } from "./runtime.ts";
+import { asDataURL, readAsset, storeAsset, type connect } from "./runtime.ts";
 
 export type Options = Required<ReceiptOptions>;
 export type Update = (patch: Partial<Options>) => void;
@@ -28,7 +28,9 @@ function readMappings(saved: unknown): ModelMapping[] {
 
 export async function loadSettings(bridge: Bridge) {
   const saved = await bridge.options.get();
-  const source = saved && typeof saved === "object" && !Array.isArray(saved) ? saved as Record<string, unknown> : {};
+  const source = saved && typeof saved === "object" && !Array.isArray(saved) ? { ...saved as Record<string, unknown> } : {};
+  const removedPriceSource = Object.hasOwn(source, "priceConfigUrl");
+  delete source.priceConfigUrl;
   const text = (value: unknown, fallback: string, limit = 40) => typeof value === "string" ? value.slice(0, limit) : fallback;
   const choice = (value: unknown, choices: string[]) => typeof value === "string" && choices.includes(value) ? value : choices[0];
   const color = (value: unknown, fallback: string) => typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value) ? value : fallback;
@@ -64,11 +66,10 @@ export async function loadSettings(bridge: Bridge) {
     barcodeHeight: Math.min(240, Math.max(64, Number(source.barcodeHeight) || DEFAULT_OPTIONS.barcodeHeight)),
     fontId, customFonts, fontRegions: normalizeFontRegions(source.fontRegions, customFonts.map((font) => font.id)),
     customFontId: customFonts[0]?.assetId || "", customFont: customFonts[0]?.name || "",
-    priceConfigUrl: typeof source.priceConfigUrl === "string" && /^https:\/\//i.test(source.priceConfigUrl) ? source.priceConfigUrl : endpoints.prices,
     modelMappings: readMappings(source.modelMappings),
   };
   if (migrated) Object.assign(options, { fontData: "", fontFormat: "" });
-  return { options, migrated, warning };
+  return { options, migrated: migrated || removedPriceSource, warning };
 }
 
 export function useSettings(bridge: Bridge, initial: Awaited<ReturnType<typeof loadSettings>>) {

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { formatAgentName, resolveBrand } from "../web/brands.ts";
+import { catalogVendorName, formatAgentName, resolveBrand, resolveCatalogBrand } from "../web/brands.ts";
 
 test("resolves model brands from ids and hints", () => {
   assert.equal(resolveBrand("model", "deepseek-flash", "deepseek").key, "DeepSeek");
@@ -60,6 +60,98 @@ test("does not infer a brand from an unrelated provider prefix", () => {
   assert.equal(resolveBrand("model", "deepseek/gpt-4o").key, "OpenAI");
   assert.equal(resolveBrand("model", "notdeepseekish-model").key, "model");
   assert.equal(resolveBrand("model", "mygpt-model").key, "model");
+});
+
+test("matches catalog aliases conservatively without changing receipt brand matching", () => {
+  assert.equal(resolveCatalogBrand("model", "opaque-42", { icon: "DeepSeek.Color", vendor: "Unknown" }).key, "DeepSeek");
+  assert.equal(resolveCatalogBrand("model", "opaque-42", { vendor: "Anthropic" }).key, "Anthropic");
+  assert.equal(resolveCatalogBrand("model", "opaque-42", { vendor: "DeepSeek" }).key, "DeepSeek");
+  assert.equal(resolveCatalogBrand("model", "opaque-42", { vendor: "OpenAI" }).key, "OpenAI");
+  assert.equal(resolveCatalogBrand("model", "opaque-42", { vendor: "MiniMax (minimax.io)" }).key, "Minimax");
+  assert.equal(resolveCatalogBrand("provider", "Alibaba (China)").key, "Alibaba");
+  assert.equal(resolveCatalogBrand("provider", "Tencent TokenHub").key, "Tencent");
+  assert.equal(resolveCatalogBrand("provider", "Volcengine Ark Coding Plan").key, "Volcengine");
+  assert.equal(resolveCatalogBrand("model", "gateway__deepseek__v4_flash").key, "DeepSeek");
+  assert.equal(resolveCatalogBrand("model", "vendor/customClaudeV5").key, "Claude");
+  assert.equal(resolveCatalogBrand("model", "vendor/customDeepSeekV4").key, "DeepSeek");
+  assert.equal(resolveCatalogBrand("model", "deepseek/gpt-4o").key, "OpenAI");
+  assert.equal(resolveCatalogBrand("model", "deepseek/custom-model").key, "model");
+  assert.equal(resolveCatalogBrand("model", "openai/custom-model").key, "model");
+  assert.equal(resolveCatalogBrand("model", "mydeepseekish-model").key, "model");
+  assert.equal(resolveCatalogBrand("provider", "startup-company").key, "provider");
+  assert.equal(resolveBrand("provider", "Volcengine Ark").key, "Doubao");
+  assert.equal(resolveBrand("provider", "Anthropic").key, "Claude");
+  assert.equal(resolveBrand("provider", "Google").key, "Gemini");
+  assert.equal(resolveBrand("provider", "Alibaba").key, "provider");
+  assert.equal(resolveBrand("model", "gateway__deepseek__v4_flash").key, "model");
+});
+
+test("uses provider logos for price options and model logos for IDs, even with the same metadata", () => {
+  for (const [id, icon, vendor, providerKey, modelKey] of [
+    ["claude-sonnet-5", "Claude.Color", "Anthropic", "Anthropic", "Claude"],
+    ["gemini-3.1-pro", "Gemini.Color", "Google", "Google", "Gemini"],
+    ["qwen3", "Qwen.Color", "Alibaba (China)", "Alibaba", "Qwen"],
+    ["kimi-k2", "Kimi.Color", "Moonshot AI", "Moonshot", "Kimi"],
+    ["hunyuan-x", "Hunyuan", "Tencent TokenHub", "Tencent", "Hunyuan"],
+    ["doubao-seed-1.6", "Doubao", "Volcengine Ark", "Volcengine", "Doubao"],
+  ]) {
+    const metadata = { icon, vendor, vendorInfo: { icon, name: vendor } };
+    const provider = resolveCatalogBrand("provider", id, metadata);
+    assert.equal(provider.key, providerKey, vendor);
+    assert.match(renderToStaticMarkup(createElement(provider.Icon)), /<svg[^>]*fill="currentColor"/);
+    assert.equal(resolveCatalogBrand("provider", vendor).key, providerKey, vendor);
+    assert.equal(resolveCatalogBrand("model", id, metadata).key, modelKey, id);
+    assert.equal(resolveCatalogBrand("model", id, { vendor }).key, modelKey, id);
+    assert.equal(resolveCatalogBrand("model", id, { vendorInfo: { icon: providerKey } }).key, modelKey, id);
+  }
+  const crossVendor = { icon: "Claude.Color", vendor: "Google", vendorInfo: { icon: "Google.Color" } };
+  assert.equal(resolveCatalogBrand("model", "vendor/claude-5", crossVendor).key, "Claude");
+  assert.equal(resolveCatalogBrand("provider", "vendor/claude-5", crossVendor).key, "Google");
+  assert.equal(resolveCatalogBrand("provider", "claude-5", { icon: "Claude.Color", vendor: "Alibaba" }).key, "Alibaba");
+  assert.equal(resolveCatalogBrand("provider", "claude-5", { vendorInfo: { name: "Google", icon: "Claude.Color" } }).key, "Google");
+  assert.equal(resolveCatalogBrand("model", "qwen3", { icon: "DeepSeek.Color", vendor: "Alibaba" }).key, "DeepSeek");
+  assert.equal(resolveCatalogBrand("model", "proxy__qwen3", { icon: "Unknown", vendor: "Google" }).key, "Qwen");
+  assert.equal(resolveCatalogBrand("model", "opaque", { vendorInfo: { icon: "Anthropic" } }).key, "Anthropic");
+});
+
+test("matches long unknown model IDs without inferring brands from arbitrary fragments", () => {
+  const prefix = "deepseek/" + "tool-mygpt-mydeepseekish-payload-".repeat(100);
+  assert.equal(resolveCatalogBrand("model", prefix + "qwen3-coder").key, "Qwen");
+  for (let index = 0; index < 1000; index += 1) {
+    assert.equal(resolveCatalogBrand("model", `${prefix}${index}`).key, "model");
+  }
+});
+
+test("uses actual catalog icon hints and canonical vendor labels with monochrome icons", () => {
+  for (const [icon, key, vendor] of [
+    ["Qwen.Color", "Qwen", "Alibaba"],
+    ["AntGroup.Color", "AntGroup", "Bailing"],
+    ["Claude.Color", "Claude", "Anthropic"],
+    ["Gemini.Color", "Gemini", "Google"],
+    ["Meta", "Llama", "Meta"],
+    ["Moonshot", "Moonshot", "Moonshot AI"],
+    ["Morph", "Morph", "Morph"],
+    ["XAI", "XAI", "xAI"],
+    ["ZAI", "ZAI", "Z.AI"],
+    ["XiaomiMiMo", "XiaomiMiMo", "Xiaomi"],
+    ["Hunyuan", "Hunyuan", "Tencent"],
+    ["Stepfun", "Stepfun", "StepFun"],
+  ]) {
+    const brand = resolveCatalogBrand("model", "opaque-model-id", { icon, vendor: "Unrelated Vendor" });
+    assert.equal(brand.key, key, icon);
+    assert.equal(catalogVendorName(brand), vendor, icon);
+    const svg = renderToStaticMarkup(createElement(brand.Icon, { size: 24 }));
+    assert.match(svg, /<svg[^>]*fill="currentColor"/);
+    assert.doesNotMatch(svg, /(?:fill|stroke)="#[\da-f]+"/i);
+  }
+  assert.equal(resolveCatalogBrand("model", "opaque", { vendorInfo: { icon: "Cohere.Color" } }).key, "Cohere");
+  assert.equal(resolveCatalogBrand("model", "opaque", { icon: " DeepSeek.Color " }).key, "DeepSeek");
+  assert.equal(resolveCatalogBrand("model", "opaque", { vendorInfo: { name: "Sakana AI" } }).key, "Sakana");
+  assert.equal(resolveCatalogBrand("provider", "Z.AI").key, "ZAI");
+  assert.equal(resolveCatalogBrand("provider", "MiniMax Token Plan (minimax.io)").key, "Minimax");
+  assert.equal(catalogVendorName(resolveCatalogBrand("model", "qwen3-coder")), "Alibaba");
+  assert.equal(catalogVendorName(resolveCatalogBrand("model", "unknown")), "");
+  assert.equal(catalogVendorName({ key: "constructor", Icon: resolveBrand("model", "unknown").Icon }), "");
 });
 
 test("formats common agent names", () => {

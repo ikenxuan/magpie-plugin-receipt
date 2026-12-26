@@ -10,7 +10,7 @@ import {
 import Receipt from "./receipt.tsx";
 import Workspace from "./workspace.tsx";
 import {
-  asDataURL, connect, dateInZone, endpoints, getMetadata, message, readAsset, sampleUsage, saveImage, standalone,
+  asDataURL, connect, dateInZone, getMetadata, message, readAsset, sampleUsage, saveImage, standalone,
   storeAsset, watchUsage,
 } from "./runtime.ts";
 import { builtinFaces, type Bridge, type Options, extensions, loadSettings, registerFonts, useAssets, useSettings } from "./settings.ts";
@@ -56,7 +56,6 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
   const [priceConfig, setPriceConfig] = useState<PriceConfig | null>(null);
   const [priceError, setPriceError] = useState("");
   const [priceLoading, setPriceLoading] = useState(false);
-  const [priceUrl, setPriceUrl] = useState(options.priceConfigUrl || endpoints.prices);
   const [models, setModels] = useState<ModelData>({ vendors: [], catalog: [], errors: "" });
   const [usageStatus, setUsageStatus] = useState("");
   const [importStatus, setImportStatus] = useState("");
@@ -67,25 +66,20 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
   const pending = useRef(false);
   const refreshPending = useRef(false);
   const metadataRequestId = useRef(0);
-  const metadataRequest = useRef<{ requestId: number; url: string; promise: Promise<boolean> } | null>(null);
+  const metadataRequest = useRef<{ requestId: number; promise: Promise<boolean> } | null>(null);
 
   const currentSummary = useMemo(() => rawSummary
     ? applyModelPricing(rawSummary, options, priceConfig, new Date(), models.catalog)
     : null, [rawSummary, options, priceConfig, models.catalog, tick]);
-  useEffect(() => {
-    if (!options.priceConfigUrl) return;
-    setPriceUrl(options.priceConfigUrl);
-  }, [options.priceConfigUrl]);
-
-  const fetchMetadata = useCallback((force = false, url = options.priceConfigUrl || endpoints.prices): Promise<boolean> => {
+  const fetchMetadata = useCallback((force = false): Promise<boolean> => {
     const activeRequest = metadataRequest.current;
-    if (!force && activeRequest?.url === url) return activeRequest.promise;
+    if (!force && activeRequest) return activeRequest.promise;
 
     const requestId = ++metadataRequestId.current;
     const promise = (async () => {
       setPriceLoading(true);
       const [prices, vendorResult, modelResult] = await Promise.allSettled([
-        getMetadata("prices", force, url),
+        getMetadata("prices", force),
         getMetadata("vendors", force),
         getMetadata("models", force),
       ]);
@@ -120,9 +114,9 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
     })().finally(() => {
       if (metadataRequest.current?.requestId === requestId) metadataRequest.current = null;
     });
-    metadataRequest.current = { requestId, url, promise };
+    metadataRequest.current = { requestId, promise };
     return promise;
-  }, [options.priceConfigUrl]);
+  }, []);
 
   useEffect(() => { void fetchMetadata(); }, [fetchMetadata]);
 
@@ -225,12 +219,9 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
   };
   const date = (value: string) => { if (standalone) { setSampleMode(true); setImportedMode(false); } setSelection({ period: "day", date: value }); setImportStatus(""); setRefreshStatus(""); };
   const range = (from: string, to: string) => { if (standalone) { setSampleMode(true); setImportedMode(false); } setSelection({ period: "range", from, to, date: "" }); setImportStatus(""); setRefreshStatus(""); };
-  const reloadPrice = async (url: string) => {
-    update({ priceConfigUrl: url });
-    setPriceUrl(url);
-    await fetchMetadata(true, url);
+  const reloadPrice = async () => {
+    await fetchMetadata(true);
     setTick((value) => value + 1);
-    await refresh();
   };
 
   const addFont = async (file: File): Promise<string> => storeAsset("fonts", file);
@@ -307,7 +298,7 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
     <div id="connection-indicator" data-state={loading ? "connecting" : currentSummary ? "live" : "error"} hidden aria-live="polite">{loading ? "正在连接" : currentSummary ? "实时更新" : "无法连接"}</div>
     <Workspace
       options={options} update={update} selection={selection} summary={currentSummary} rawSummary={rawSummary}
-      catalogs={models.catalog} priceConfig={priceConfig} priceUrl={priceUrl} priceError={priceError} catalogError={models.errors}
+      catalogs={models.catalog} priceConfig={priceConfig} priceError={priceError} catalogError={models.errors}
       usageStatus={usageStatus} importStatus={importStatus} usageLoading={loading}
       refreshStatus={refreshStatus} refreshing={refreshing} refreshAvailable={!importedMode}
       money={(usd: number) => formatMoneyValue(usd, options, currentSummary)}

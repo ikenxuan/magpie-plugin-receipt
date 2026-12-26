@@ -8,7 +8,7 @@ import { chromium } from "playwright-core";
 import { preview } from "vite";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const racePriceUrl = "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-race-test.json";
+const legacyPriceUrl = "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-legacy.json";
 const endpoints = new Map([
   ["/llm-metadata/api/i18n/zh/newapi/vendors.json", {
     success: true,
@@ -38,14 +38,98 @@ test("standalone Web app renders examples, imports usage and persists settings",
     ? { executablePath: process.env.RECEIPT_BROWSER }
     : { channel: "chrome" });
   context.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, serviceWorkers: "block" });
+  await context.test("settings pages slide in both directions without a scrollbar shift or stale panels", async (motion) => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1280 }, reducedMotion: "no-preference", serviceWorkers: "block" });
+    motion.after(() => page.close());
+    page.setDefaultTimeout(8_000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.stack || error.message));
+    await page.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === origin) return route.continue();
+      const metadata = endpoints.get(url.pathname);
+      return url.origin === "https://basellm.github.io" && metadata ? route.fulfill({ json: metadata }) : route.abort();
+    });
+    await page.clock.install();
+    await page.goto(origin);
+    await page.locator('#connection-indicator[data-state="live"]').waitFor({ state: "attached" });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await page.clock.pauseAt(Date.now() + 60_000);
+
+    const viewport = page.locator("[data-settings-pages]");
+    const layout = () => viewport.evaluate((stage) => {
+      const frame = stage.getBoundingClientRect();
+      const sidebar = stage.closest<HTMLElement>('.sidebar > [data-slot="scroll-shadow"]')!;
+      const root = document.documentElement;
+      return {
+        widths: [root.clientWidth, sidebar.clientWidth, stage.clientWidth],
+        scrollbars: [getComputedStyle(root).scrollbarWidth, getComputedStyle(sidebar).scrollbarWidth],
+        shadow: {
+          mode: sidebar.dataset.scrollShadowMode,
+          faded: sidebar.hasAttribute("data-top-scroll") || sidebar.hasAttribute("data-bottom-scroll") || sidebar.hasAttribute("data-top-bottom-scroll"),
+        },
+        horizontalOverflow: Math.max(root.scrollWidth - root.clientWidth, sidebar.scrollWidth - sidebar.clientWidth),
+        scrollable: /auto|scroll/.test(getComputedStyle(sidebar).overflowY) && sidebar.scrollHeight > sidebar.clientHeight + 1,
+        panels: stage.querySelectorAll('[role="tabpanel"]').length,
+        pages: [...stage.querySelectorAll<HTMLElement>("[data-settings-page]")].map((wrapper) => {
+          const bounds = wrapper.getBoundingClientRect();
+          const content = wrapper.querySelector<HTMLElement>(".settings-panel")!;
+          return {
+            id: wrapper.dataset.settingsPage,
+            offset: bounds.left - frame.left,
+            inert: Boolean(content.closest("[inert]")),
+            visible: content.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+              Math.min(frame.right, bounds.right) - Math.max(frame.left, bounds.left) > 1,
+          };
+        }),
+      };
+    });
+    const initial = await layout();
+    assert.equal(initial.scrollable, false, "the short overview should fit the sidebar");
+    const checkFrame = async (selected: string, outgoing?: string, direction = 1) => {
+      const frame = await layout();
+      assert.deepEqual(frame.scrollbars, ["none", "none"], "document and sidebar scrollbars must stay hidden");
+      assert.deepEqual(frame.shadow, { mode: "manual", faded: false }, "the sticky tabs must not fade behind a scroll shadow");
+      assert.deepEqual(frame.widths, initial.widths, "switching between short and tall tabs must not narrow the content");
+      assert.ok(frame.horizontalOverflow <= 1, `sliding pages must stay clipped: ${JSON.stringify(frame)}`);
+      assert.equal(frame.panels, 1, "only the current page should expose a tabpanel");
+      assert.equal(frame.pages.length, outgoing ? 2 : 1);
+      const current = frame.pages.find((item) => item.id === selected);
+      assert.ok(current?.visible && !current.inert, `expected active ${selected} page: ${JSON.stringify(frame)}`);
+      if (outgoing) {
+        const previous = frame.pages.find((item) => item.id === outgoing);
+        assert.ok(previous?.visible && previous.inert, "the outgoing page should remain visible but not interactive");
+        assert.ok(previous.offset * direction < -1 && current.offset * direction > 1, `incorrect slide direction: ${JSON.stringify(frame)}`);
+      } else {
+        assert.ok(Math.abs(current.offset) < 1, "the selected page should settle flush with the viewport");
+      }
+      return frame;
+    };
+    const select = (id: string) => page.locator(`[data-settings-tab="${id}"]`).click();
+    await select("modules");
+    await page.clock.runFor(96);
+    await checkFrame("modules", "overview");
+    await page.clock.runFor(500);
+    assert.equal((await checkFrame("modules")).scrollable, true, "long settings must still scroll without a visible scrollbar");
+    await select("overview");
+    await page.clock.runFor(96);
+    await checkFrame("overview", "modules", -1);
+    await select("modules");
+    await page.clock.runFor(600);
+    await checkFrame("modules");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await select("overview");
+    await page.clock.runFor(16);
+    await checkFrame("overview");
+    assert.deepEqual(errors, []);
+  });
+
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", serviceWorkers: "block" });
   page.setDefaultTimeout(8_000);
   const pageErrors: string[] = [];
   const blockedExternal: string[] = [];
-  const requestedMetadata = new Set<string>();
   const metadataRequests: string[] = [];
   let delayNextPriceResponse = true;
-  let racePriceRequests = 0;
   let failPriceRequests = false;
   const screenshotDirectory = process.env.RECEIPT_SCREENSHOTS;
   if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
@@ -59,14 +143,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
     const url = new URL(route.request().url());
     if (url.origin === origin) return route.continue();
     const metadata = endpoints.get(url.pathname);
-    if (url.href === racePriceUrl) {
-      racePriceRequests += 1;
-      if (racePriceRequests === 1) await new Promise((resolve) => setTimeout(resolve, 500));
-      const billingExpr = racePriceRequests === 1 ? { "deepseek-flash": "p * 0.15" } : {};
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { billing_expr: billingExpr } }) });
-    }
     if (url.origin === "https://basellm.github.io" && metadata) {
-      requestedMetadata.add(url.pathname);
       metadataRequests.push(url.pathname);
       if (delayNextPriceResponse && url.pathname === "/llm-metadata/api/newapi/ratio_config-v1-base.json") {
         delayNextPriceResponse = false;
@@ -81,6 +158,11 @@ test("standalone Web app renders examples, imports usage and persists settings",
     return route.abort();
   });
 
+  await page.addInitScript((priceConfigUrl) => {
+    if (localStorage.getItem("receipt-options") === null) {
+      localStorage.setItem("receipt-options", JSON.stringify({ priceConfigUrl }));
+    }
+  }, legacyPriceUrl);
   await page.goto(origin, { waitUntil: "domcontentloaded" });
   const initialRefreshButton = page.getByRole("button", { name: "正在刷新用量和模型目录" });
   await initialRefreshButton.waitFor();
@@ -100,7 +182,10 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await page.waitForFunction(() => document.querySelector("#connection-indicator")?.getAttribute("data-state") === "live");
   await page.locator("#last-updated").filter({ hasText: "Web 示例账单 · 当前区间" }).waitFor();
   await screenshot("receipt-workspace-1440.png");
-  const refreshButton = page.getByRole("button", { name: "刷新用量和模型目录" });
+  const refreshButton = page.getByRole("button", { name: "刷新用量和模型目录", exact: true });
+  await refreshButton.waitFor();
+  await page.waitForFunction(() => !Object.hasOwn(JSON.parse(localStorage.getItem("receipt-options") || "{}"), "priceConfigUrl"));
+  assert.deepEqual([...metadataRequests].sort(), [...endpoints.keys()].sort(), "initial load must ignore the legacy price URL and request each official source once");
   const waitForMetadataRefresh = () => Promise.all([...endpoints.keys()].map((endpoint) => page.waitForResponse((response) => new URL(response.url()).pathname === endpoint && response.ok())));
   delayNextPriceResponse = true;
   const initialRefreshResponses = waitForMetadataRefresh();
@@ -220,18 +305,17 @@ test("standalone Web app renders examples, imports usage and persists settings",
 
   await page.locator('[role="tab"][data-settings-tab="models"]').click();
   await page.waitForFunction(() => [...document.querySelectorAll("#model-price-source-status")].some((node) => node.textContent?.includes("1 个官方价格模型")));
-  for (const endpoint of endpoints.keys()) assert.ok(requestedMetadata.has(endpoint), `missing metadata request ${endpoint}`);
-  const priceInterface = page.getByRole("textbox", { name: "价格接口" });
-  await priceInterface.fill(racePriceUrl);
-  const requestCountBeforeRace = metadataRequests.filter((endpoint) => endpoint === "/llm-metadata/api/newapi/ratio_config-v1-base.json").length;
-  await page.getByRole("button", { name: "应用价格接口并重新读取" }).click();
-  await page.waitForFunction(() => [...document.querySelectorAll("#model-price-source-status")].some((node) => node.textContent?.includes("1 个官方价格模型")));
-  assert.equal(racePriceRequests, 1, "updating the URL and starting a forced refresh should share one in-flight price request");
-  assert.equal(metadataRequests.filter((endpoint) => endpoint === "/llm-metadata/api/newapi/ratio_config-v1-base.json").length, requestCountBeforeRace,
-    "custom price URL should not trigger a duplicate request to the default price interface");
-  await page.waitForTimeout(600);
-  assert.match(await page.locator("#model-price-source-status").innerText(), /1 个官方价格模型/,
-    "late automatic metadata requests must not overwrite the forced refresh result");
+  assert.equal(await page.getByRole("textbox", { name: "价格接口" }).count(), 0, "users cannot change the price source");
+  const reloadCatalog = page.getByRole("button", { name: "重新读取价格和模型目录", exact: true });
+  const beforeReload = metadataRequests.length;
+  delayNextPriceResponse = true;
+  const catalogResponses = waitForMetadataRefresh();
+  await reloadCatalog.click();
+  assert.equal(await reloadCatalog.isDisabled(), true, "catalog refresh should be disabled while loading");
+  await catalogResponses;
+  await reloadCatalog.and(page.locator(":enabled")).waitFor();
+  assert.match(await page.locator("#model-price-source-status").innerText(), /1 个官方价格模型/);
+  assert.deepEqual(metadataRequests.slice(beforeReload).sort(), [...endpoints.keys()].sort(), "catalog refresh should request each official source once");
 
   await page.locator('[role="tab"][data-settings-tab="content"]').click();
   const fontTrigger = page.getByTestId("font-default").locator('[data-slot="autocomplete-trigger"]');

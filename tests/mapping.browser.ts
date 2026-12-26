@@ -12,7 +12,7 @@ const ids = ["deepseek-v4.1-flash", "vendor/deepseek-v4.1-flash-free"];
 const longCatalogId = `deepseek-${"upstream-id-".repeat(16)}flash`;
 const longPriceId = `price-${"provider-specific-".repeat(16)}flash`;
 const longModelDescription = "DeepSeek provider-specific compatibility model with a deliberately long model interface description for narrow popover regression checks. ".repeat(2);
-const expandedCatalog = Array.from({ length: 120 }, (_, index) => ({
+const expandedCatalog = Array.from({ length: 1200 }, (_, index) => ({
   model_name: `catalog-${index % 2 ? "deepseek" : "minimax"}-model-${String(index).padStart(3, "0")}`,
   vendor_name: index % 2 ? "DeepSeek" : "MiniMax",
   description: `Official model interface ${index} · ${index % 2 ? "DeepSeek" : "MiniMax"}`,
@@ -41,6 +41,7 @@ const observedModels = [
   { model: ids[0], providerId: "deepseek", providerName: "DeepSeek", calls: 1, cost: 2, input: 500_000, output: 100_000, cacheRead: 150_000 },
   { model: ids[0], providerId: "relay", providerName: "备用网关", calls: 0, cost: 0, input: 0, output: 0, cacheRead: 0 },
   { model: ids[1], providerId: "minimax", providerName: "MiniMax", calls: 1, cost: 2, input: 500_000, output: 100_000, cacheRead: 150_000 },
+  { model: "relay/customClaudeV5", providerId: "relay", providerName: "备用网关", calls: 0, cost: 0, input: 0, output: 0, cacheRead: 0 },
 ];
 
 async function isolatedPlugin(context: TestContext) {
@@ -133,6 +134,7 @@ test("retains Magpie wall and panel transparency while removing base control def
 test("add and restore a priced rule in an isolated receipt page", async (context) => {
   const { browserContext, base, bridge, directory } = await isolatedPlugin(context);
   const page = await browserContext.newPage();
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(`
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -192,9 +194,17 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: path.join(screenshotDirectory, name), fullPage, animations: "disabled" });
   };
-  const modelPicker = page.locator('[data-testid="model-ids"]');
-  const expectedPriceCount = Object.keys(metadata.prices.billing_expr).length;
+  const draft = page.getByTestId("new-rule");
+  const modelPicker = draft.getByTestId("model-ids");
+  const expectedPriceCount = Object.keys(metadata.prices.billing_expr).length.toLocaleString("zh-CN");
   await page.locator("#model-price-source-status").filter({ hasText: `${expectedPriceCount} 个官方价格` }).waitFor();
+  const refreshPrices = page.getByRole("button", { name: "重新读取价格和模型目录" });
+  await refreshPrices.hover();
+  const tooltip = page.getByRole("tooltip");
+  await tooltip.waitFor();
+  assert.match(await tooltip.innerText(), /供应商目录[\s\S]*vendors\.json[\s\S]*模型目录[\s\S]*models\.json[\s\S]*价格表[\s\S]*ratio_config-v1-base\.json/);
+  await screenshot("receipt-price-sources.png", false);
+  await page.mouse.move(0, 0);
   const modelTrigger = modelPicker.locator('[data-slot="autocomplete-trigger"]');
   const popover = page.locator('[data-slot="autocomplete-popover"]:visible');
   const searchModels = popover.locator('input');
@@ -215,7 +225,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     assert.ok(layout.right <= layout.viewport + 1, `model autocomplete should stay inside viewport (${layout.right} > ${layout.viewport})`);
     assert.ok(layout.listHeight <= 320, `model options should remain in the bounded HeroUI list (${layout.listHeight})`);
     await option.click();
-    await page.locator(`[aria-label="移除模型 ID ${id}"]`).waitFor();
+    await draft.locator(`[aria-label="移除模型 ID ${id}"]`).waitFor();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await popover.waitFor({ state: "hidden" });
@@ -226,6 +236,19 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await initialPopover.getByText("模型接口", { exact: true }).waitFor();
   assert.ok((await initialPopover.innerText()).includes("DeepSeek"), "model directory should show vendor names");
   assert.ok((await initialPopover.innerText()).includes("MiniMax"), "model interface section should show its vendor names");
+  const checkVirtualList = async (lastId: string) => {
+    const list = popover.locator('[data-slot="list-box"]');
+    const options = list.getByRole("option");
+    await options.first().waitFor();
+    assert.ok(await options.count() < 80, "large directories must only mount a small window of options");
+    await list.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    await options.filter({ hasText: lastId }).waitFor();
+    assert.ok(await options.count() < 80, "scrolling must recycle options");
+    await list.evaluate((node) => { node.scrollTop = 0; });
+  };
+  await screenshot("receipt-model-choices.png", false);
+  await initialPopover.locator('[data-brand="Claude"] svg').first().waitFor();
+  await checkVirtualList("catalog-minimax-model-998");
   const unfilteredMetrics = await initialPopover.evaluate((node) => {
     const list = node.querySelector<HTMLElement>('[data-slot="list-box"]');
     return { height: node.getBoundingClientRect().height, listHeight: list?.clientHeight ?? 0, listScrollHeight: list?.scrollHeight ?? 0 };
@@ -239,6 +262,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   const sharedProviderChoice = page.getByRole("option").filter({ hasText: ids[0] }).first();
   await sharedProviderChoice.waitFor();
   assert.match(await sharedProviderChoice.innerText(), /DeepSeek.*备用网关.*官方模型接口已收录/);
+  assert.equal(await sharedProviderChoice.locator('[data-brand="DeepSeek"] svg').count(), 1);
   await searchModels.fill(longCatalogId);
   const longModelChoice = page.getByRole("option").filter({ hasText: longCatalogId }).first();
   await longModelChoice.waitFor();
@@ -251,9 +275,9 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await page.keyboard.press("Escape");
   await popover.waitFor({ state: "hidden" });
   await addModel(ids[0]);
-  assert.equal(await page.locator('[aria-label="归并显示名称"]').inputValue(), "deepseek");
+  const draftName = draft.locator('[aria-label="归并显示名称"]');
+  assert.equal(await draftName.inputValue(), "deepseek");
   await addModel(ids[1]);
-  const draft = page.locator("#model-config-root");
   assert.match(await draft.locator('[data-testid="price-model"] [data-slot="autocomplete-trigger"]').innerText(), /DeepSeek.*deepseek-flash.*DeepSeek V4\.1 Flash/);
   const choosePrice = async (picker: Locator, id: string) => {
     await picker.locator('[data-slot="autocomplete-trigger"]').click();
@@ -265,9 +289,9 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await option.click();
     await visiblePricePopover.waitFor({ state: "hidden" });
   };
-  const assertLongPriceLayout = async (picker: Locator) => {
+  const assertLongPriceLayout = async (picker: Locator, minVisibleWidth = 0, maxVisibleWidth = 192) => {
     const layout = await picker.locator('[data-slot="autocomplete-trigger"]').evaluate((trigger) => {
-      const value = trigger.querySelector<HTMLElement>("[title]")!;
+      const value = trigger.querySelector<HTMLElement>("span[title]")!;
       const triggerBounds = trigger.getBoundingClientRect();
       const sidebarBounds = trigger.closest<HTMLElement>(".sidebar")!.getBoundingClientRect();
       const shadow = trigger.closest<HTMLElement>(".sidebar")!.querySelector<HTMLElement>(':scope > [data-slot="scroll-shadow"][data-orientation="vertical"]')!;
@@ -279,49 +303,94 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       };
     });
     assert.ok(layout.triggerFits, `price trigger should fit in the sidebar: ${JSON.stringify(layout)}`);
-    assert.ok(layout.visibleValueWidth <= 192 && layout.fullValueWidth > layout.visibleValueWidth,
+    assert.ok(layout.visibleValueWidth > minVisibleWidth && layout.visibleValueWidth <= maxVisibleWidth && layout.fullValueWidth > layout.visibleValueWidth,
       `selected long price should use an ellipsized value: ${JSON.stringify(layout)}`);
     assert.ok(layout.horizontalOverflow <= 1, `long prices must not widen the internal sidebar scroller: ${JSON.stringify(layout)}`);
   };
   const draftPricePicker = draft.locator('[data-testid="price-model"]');
+  await draftPricePicker.locator('[data-slot="autocomplete-trigger"]').click();
+  await popover.getByText("计价方式", { exact: true }).waitFor();
+  await popover.getByTitle("DeepSeek", { exact: true }).waitFor();
+  await screenshot("receipt-price-choices.png", false);
+  await checkVirtualList("catalog-minimax-model-1198");
+  await searchModels.fill("deepseek-flash");
+  const priceOption = popover.getByRole("option").filter({ hasText: "DeepSeek V4.1 Flash" });
+  await priceOption.waitFor();
+  assert.equal(await priceOption.locator('[data-brand="DeepSeek"] svg').count(), 1);
+  await popover.getByTitle("MiniMax", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await popover.waitFor({ state: "hidden" });
   await choosePrice(draftPricePicker, longPriceId);
   await page.setViewportSize({ width: 320, height: 900 });
   await assertLongPriceLayout(draftPricePicker);
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await assertLongPriceLayout(draftPricePicker, 192, 560);
   await choosePrice(draftPricePicker, "自动匹配");
+  await draftName.click();
+  const compactModelOptions = await modelPicker.locator("select option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value).filter(Boolean));
+  const compactPriceOptions = await draftPricePicker.locator("select option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value).filter(Boolean));
+  assert.equal(compactModelOptions.length, 2,
+    "a closed, unfocused model picker should only retain its selected collection items");
+  assert.equal(compactPriceOptions.length, 1,
+    "a closed, unfocused price picker should only retain its selected collection item");
   const draftIds = page.locator('[aria-label="待归并模型 ID"]');
   assert.equal(await draftIds.locator('button[aria-label^="移除模型 ID "]').count(), 2);
   await draftIds.locator(`[aria-label="移除模型 ID ${ids[1]}"]`).click();
   assert.equal(await draftIds.locator('button[aria-label^="移除模型 ID "]').count(), 1);
   await addModel(ids[1]);
   assert.equal(await draftIds.locator('button[aria-label^="移除模型 ID "]').count(), 2);
-  await page.locator('#model-config-root button').filter({ hasText: "添加归并规则" }).click();
+  await draft.getByRole("button", { name: "添加归并规则" }).click();
   assert.deepEqual(errors, []);
   await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings?.some((mapping: { ids: string[] }) => mapping.ids.length === 2));
   await page.reload();
   await modelTab.click();
-  assert.match(await page.innerText("#model-config-root"), /\$0\.2709/);
-  const pricesReloaded = page.waitForResponse((response) => response.url().includes("/api/metadata/prices?refresh=1") && response.ok());
-  await page.getByRole("button", { name: "重新读取价格和模型目录" }).click();
-  await pricesReloaded;
+  const savedRules = page.locator('[data-slot="accordion"]');
+  const items = savedRules.locator('[data-slot="accordion-item"]');
+  const deepseekRule = items.filter({ hasText: "deepseek" }).first();
+  const expandDeepseek = async () => {
+    const trigger = deepseekRule.locator('[data-slot="accordion-trigger"]');
+    if (await trigger.getAttribute("aria-expanded") !== "true") await trigger.click();
+    await deepseekRule.getByTestId("edit-rule").waitFor();
+  };
+  assert.equal(await savedRules.getByTestId("edit-rule").count(), 0);
+  await expandDeepseek();
+  await deepseekRule.getByText(/当前区间估算 \$0\.2709/).waitFor();
+  const reloaded = ["prices", "models", "vendors"].map((endpoint) => page.waitForResponse((response) => response.url().includes(`/api/metadata/${endpoint}?refresh=1`) && response.ok()));
+  await refreshPrices.click();
+  await Promise.all(reloaded);
   await page.locator("#model-price-source-status").filter({ hasText: new RegExp(`${expectedPriceCount} 个官方价格`) }).waitFor();
   assert.match(await page.innerText("#model-price-source-status"), new RegExp(`${expectedPriceCount} 个官方价格`));
-  const savedRules = page.locator('[aria-label="已保存的模型归并规则"]');
-  const deepseekRule = savedRules.locator("li").filter({ hasText: "deepseek" }).first();
   assert.match(await deepseekRule.locator('[data-testid="price-model"] [data-slot="autocomplete-trigger"]').innerText(), /DeepSeek.*deepseek-flash/);
   assert.match(await page.innerText("#model-config-root"), /当前区间估算 \$0\.2709/);
   const savedPricePicker = deepseekRule.locator('[data-testid="price-model"]');
+  const savedName = deepseekRule.locator('[aria-label="归并显示名称"]');
+  await draftName.fill("另一条规则");
+  await savedName.fill("修改中");
+  await deepseekRule.locator(`[aria-label="移除模型 ID ${ids[0]}"]`).click();
+  await deepseekRule.getByRole("button", { name: "取消编辑" }).click();
+  assert.equal(await savedName.inputValue(), "deepseek");
+  assert.equal(await deepseekRule.locator('button[aria-label^="移除模型 ID "]').count(), 2);
   await choosePrice(savedPricePicker, longPriceId);
   await page.setViewportSize({ width: 320, height: 900 });
   await assertLongPriceLayout(savedPricePicker);
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await deepseekRule.getByRole("button", { name: "保存规则" }).click();
+  await page.waitForFunction((priceId) => JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings[0].priceModel === priceId, longPriceId);
+  assert.equal(await draftName.inputValue(), "另一条规则", "saving an existing rule must leave the add form intact");
   await choosePrice(savedPricePicker, "自动匹配");
+  await deepseekRule.getByRole("button", { name: "保存规则" }).click();
+  await page.waitForFunction(() => !JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings[0].priceModel);
+  await draftName.fill("");
   assert.match(await deepseekRule.innerText(), /当前区间估算 \$0\.2709/);
+  await savedName.scrollIntoViewIfNeeded();
+  await screenshot("receipt-rule-inline.png", false);
 
   const assertLayout = async (width: number, { dark = false, screenshotName }: { dark?: boolean; screenshotName?: string } = {}) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
     await modelTab.click();
+    await expandDeepseek();
     await page.locator('[aria-label="deepseek 上游模型 ID"]').waitFor();
     if (screenshotName) await screenshot(screenshotName);
     assert.equal(await page.locator(".settings-panel:visible").count(), 1,
@@ -367,9 +436,10 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     assert.equal(periodLabels.compact !== "none", width <= 520);
     assert.ok(modelSelect && modelSelect.width >= 150,
       `model selector is too narrow at ${width}px (${modelSelect?.width ?? "missing"})`);
-    const priceUrl = await page.getByRole("textbox", { name: "价格接口" }).boundingBox();
-    assert.ok(priceUrl && priceUrl.width >= 150,
-      `price URL input is too narrow at ${width}px (${priceUrl?.width ?? "missing"})`);
+    assert.equal(await page.getByRole("textbox", { name: "价格接口" }).count(), 0);
+    const refresh = await refreshPrices.boundingBox();
+    assert.ok(refresh && refresh.x >= layout.controls.left && refresh.x + refresh.width <= layout.controls.right,
+      `price refresh button should fit in the sidebar at ${width}px`);
     const tabIds = await page.locator('[role="tab"][data-settings-tab]').evaluateAll((tabs) => (
       tabs.map((tab) => (tab as HTMLElement).dataset.settingsTab || "")
     ));
@@ -520,7 +590,9 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await selectByLabel("图片格式", /PNG/);
   await selectByLabel("清晰度", /2×/);
   await page.getByRole("button", { name: "复制渲染图片" }).click();
-  await page.locator(".settings-panel:visible [role='status']").filter({ hasText: /图片已复制/ }).waitFor();
+  const copyStatus = page.locator(".settings-panel:visible [role='status']").filter({ hasText: /图片已复制|复制失败|未允许自动复制/ });
+  await copyStatus.waitFor({ timeout: 15_000 });
+  assert.match(await copyStatus.innerText(), /图片已复制/);
   assert.deepEqual(await page.evaluate(() => (window as typeof window & { copiedTypes?: string[] }).copiedTypes), ["image/png"]);
   const copiedImage = await page.evaluate(async () => {
     const blob = (window as typeof window & { copiedPng?: Blob }).copiedPng;
@@ -642,7 +714,26 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.reload();
   await page.locator('[role="tab"][data-settings-tab="models"]').click();
-  await page.locator('[aria-label="已保存的模型归并规则"]').locator("li").nth(23).waitFor();
+  await items.nth(23).waitFor();
+  assert.equal(await savedRules.getByTestId("edit-rule").count(), 0, "collapsed rules should not mount editors in advance");
+  const firstRule = items.nth(0);
+  const firstTrigger = firstRule.locator('[data-slot="accordion-trigger"]');
+  await firstTrigger.click();
+  const firstName = firstRule.locator('[aria-label="归并显示名称"]');
+  await firstName.fill("第一条独立草稿");
+  await items.nth(1).locator('[data-slot="accordion-trigger"]').click();
+  assert.equal(await savedRules.getByTestId("edit-rule").filter({ visible: true }).count(), 2);
+  await firstTrigger.click();
+  const compactSavedOptions = await firstRule.getByTestId("model-ids").locator("select option")
+    .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value).filter(Boolean));
+  assert.equal(compactSavedOptions.length, 1,
+    "a collapsed, unfocused saved rule should keep its original model ID in the compact collection");
+  await firstTrigger.click();
+  assert.equal(await firstName.inputValue(), "第一条独立草稿");
+  await firstRule.getByRole("button", { name: "保存规则" }).click();
+  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings[0].name === "第一条独立草稿");
+  await items.nth(1).getByRole("button", { name: "删除 expanded rule 1", exact: true }).click();
+  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("options") || "{}").modelMappings.length === 23);
   const stickyState = await page.locator(".sidebar").evaluate((node) => ({
     position: getComputedStyle(node).position,
     scrollHeight: node.querySelector<HTMLElement>(".scroll-shadow")?.scrollHeight || 0,

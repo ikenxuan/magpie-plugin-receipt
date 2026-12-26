@@ -23,6 +23,29 @@ import Minimax from "@lobehub/icons/es/Minimax/components/Mono.js";
 import Zhipu from "@lobehub/icons/es/Zhipu/components/Mono.js";
 import ChatGLM from "@lobehub/icons/es/ChatGLM/components/Mono.js";
 import Grok from "@lobehub/icons/es/Grok/components/Mono.js";
+import Alibaba from "@lobehub/icons/es/Alibaba/components/Mono.js";
+import Anthropic from "@lobehub/icons/es/Anthropic/components/Mono.js";
+import AntGroup from "@lobehub/icons/es/AntGroup/components/Mono.js";
+import Arcee from "@lobehub/icons/es/Arcee/components/Mono.js";
+import Cohere from "@lobehub/icons/es/Cohere/components/Mono.js";
+import Google from "@lobehub/icons/es/Google/components/Mono.js";
+import Inception from "@lobehub/icons/es/Inception/components/Mono.js";
+import LongCat from "@lobehub/icons/es/LongCat/components/Mono.js";
+import Nova from "@lobehub/icons/es/Nova/components/Mono.js";
+import Perplexity from "@lobehub/icons/es/Perplexity/components/Mono.js";
+import Poolside from "@lobehub/icons/es/Poolside/components/Mono.js";
+import SenseNova from "@lobehub/icons/es/SenseNova/components/Mono.js";
+import Stepfun from "@lobehub/icons/es/Stepfun/components/Mono.js";
+import Tencent from "@lobehub/icons/es/Tencent/components/Mono.js";
+import Upstage from "@lobehub/icons/es/Upstage/components/Mono.js";
+import Volcengine from "@lobehub/icons/es/Volcengine/components/Mono.js";
+import Hunyuan from "@lobehub/icons/es/Hunyuan/components/Mono.js";
+import Moonshot from "@lobehub/icons/es/Moonshot/components/Mono.js";
+import Morph from "@lobehub/icons/es/Morph/components/Mono.js";
+import Sakana from "@lobehub/icons/es/Sakana/components/Mono.js";
+import XAI from "@lobehub/icons/es/XAI/components/Mono.js";
+import XiaomiMiMo from "@lobehub/icons/es/XiaomiMiMo/components/Mono.js";
+import ZAI from "@lobehub/icons/es/ZAI/components/Mono.js";
 import Meta from "@lobehub/icons/es/Meta/components/Mono.js";
 import Mistral from "@lobehub/icons/es/Mistral/components/Mono.js";
 import Doubao from "@lobehub/icons/es/Doubao/components/Mono.js";
@@ -74,6 +97,29 @@ const icons = {
   CodeBuddy,
   CodeGeeX,
   Copilot,
+  Alibaba,
+  Anthropic,
+  AntGroup,
+  Arcee,
+  Cohere,
+  Google,
+  Inception,
+  LongCat,
+  Nova,
+  Perplexity,
+  Poolside,
+  SenseNova,
+  Stepfun,
+  Tencent,
+  Upstage,
+  Volcengine,
+  Hunyuan,
+  Moonshot,
+  Morph,
+  Sakana,
+  XAI,
+  XiaomiMiMo,
+  ZAI,
 } satisfies Record<string, BrandIcon>;
 
 const fallbackIcons: Record<BrandKind, BrandIcon> = {
@@ -221,6 +267,147 @@ export function resolveBrand(kind: BrandKind, name: string, hint?: string): Bran
     }
   }
   return { key: kind, Icon: fallbackIcons[kind] };
+}
+
+type CatalogKey = keyof typeof icons;
+
+const catalogModelPatterns: Array<{ key: CatalogKey; aliases: string[] }> = [
+  ...modelPatterns,
+  { key: "DeepSeek", aliases: ["deep seek"] },
+  { key: "OpenAI", aliases: ["open ai"] },
+  { key: "Minimax", aliases: ["mini max"] },
+  { key: "Arcee", aliases: ["arcee"] },
+  { key: "Cohere", aliases: ["cohere", "command"] },
+  { key: "Inception", aliases: ["inception", "mercury"] },
+  { key: "LongCat", aliases: ["longcat", "long cat"] },
+  { key: "Nova", aliases: ["nova"] },
+  { key: "Perplexity", aliases: ["perplexity", "sonar"] },
+  { key: "Poolside", aliases: ["poolside"] },
+  { key: "SenseNova", aliases: ["sensenova", "sense nova", "sensechat", "sense chat"] },
+  { key: "Stepfun", aliases: ["stepfun", "step fun"] },
+  { key: "Hunyuan", aliases: ["hunyuan", "hun yuan"] },
+  { key: "Upstage", aliases: ["upstage", "solar"] },
+  { key: "Moonshot", aliases: ["moonshot", "moon shot"] },
+  { key: "Morph", aliases: ["morph"] },
+  { key: "Sakana", aliases: ["sakana"] },
+  { key: "XiaomiMiMo", aliases: ["xiaomi", "mimo", "mi mo"] },
+  { key: "ZAI", aliases: ["z ai", "zai"] },
+];
+
+const catalogIconKeys = new Map<string, CatalogKey>([
+  ...Object.keys(icons).map((key) => [key.toLowerCase(), key as CatalogKey] as const),
+  ["meta", "Llama"],
+]);
+
+const vendorIcons: Partial<Record<CatalogKey, CatalogKey>> = {
+  Claude: "Anthropic",
+  ClaudeCode: "Anthropic",
+  Codex: "OpenAI",
+  Gemini: "Google",
+  GeminiCLI: "Google",
+  Kimi: "Moonshot",
+  Qwen: "Alibaba",
+  Zhipu: "ZAI",
+  ChatGLM: "ZAI",
+  Grok: "XAI",
+  Hunyuan: "Tencent",
+  Doubao: "Volcengine",
+};
+
+const catalogVendorNames: Partial<Record<CatalogKey, string>> = {
+  DeepSeek: "DeepSeek",
+  Anthropic: "Anthropic",
+  OpenAI: "OpenAI",
+  Google: "Google",
+  Cursor: "Cursor",
+  Moonshot: "Moonshot AI",
+  Alibaba: "Alibaba",
+  AntGroup: "Bailing",
+  Arcee: "Arcee",
+  Cohere: "Cohere",
+  Inception: "Inception",
+  LongCat: "LongCat",
+  Minimax: "MiniMax",
+  ZAI: "Z.AI",
+  XAI: "xAI",
+  Llama: "Meta",
+  Mistral: "Mistral",
+  Nova: "Nova",
+  Perplexity: "Perplexity",
+  Poolside: "Poolside",
+  Sakana: "Sakana AI",
+  SenseNova: "SenseNova",
+  Stepfun: "StepFun",
+  Tencent: "Tencent",
+  Upstage: "Upstage",
+  Volcengine: "Volcengine",
+  Morph: "Morph",
+  XiaomiMiMo: "Xiaomi",
+};
+
+function catalogWords(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function catalogMatcher(patterns: typeof catalogModelPatterns) {
+  const aliases = new Map<string, CatalogKey>();
+  for (const pattern of patterns) {
+    for (const alias of pattern.aliases) {
+      const words = catalogWords(alias);
+      if (!aliases.has(words)) aliases.set(words, pattern.key);
+    }
+  }
+  const boundary = new RegExp(`(?:^| )(${[...aliases.keys()].join("|")})(?= |\\d|$)`);
+  return (value: unknown): CatalogKey | undefined => {
+    if (typeof value !== "string" || !value) return undefined;
+    const finalPart = value.split(/[\/:@|]+/).at(-1) || "";
+    const direct = boundary.exec(catalogWords(finalPart));
+    if (direct) return aliases.get(direct[1]);
+    const folded = finalPart.replace(/([a-z])([A-Z])/g, "$1 $2");
+    if (folded === finalPart) return undefined;
+    const fuzzy = boundary.exec(catalogWords(folded));
+    return fuzzy ? aliases.get(fuzzy[1]) : undefined;
+  };
+}
+
+const matchModel = catalogMatcher(catalogModelPatterns);
+const matchVendor = catalogMatcher([
+  { key: "Alibaba", aliases: ["alibaba", "aliyun"] },
+  { key: "AntGroup", aliases: ["antgroup", "ant group", "bailing"] },
+  { key: "Tencent", aliases: ["tencent"] },
+  { key: "Volcengine", aliases: ["volcengine", "volc engine"] },
+  { key: "XAI", aliases: ["xai", "x ai", "spacexsi", "space xsi"] },
+  ...providerPatterns,
+  ...catalogModelPatterns,
+]);
+
+function iconHint(hint: unknown): CatalogKey | undefined {
+  if (typeof hint !== "string" || !hint) return undefined;
+  return catalogIconKeys.get(hint.trim().replace(/\.(?:color|mono|combine|text|avatar)$/i, "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase());
+}
+
+export function resolveCatalogBrand(
+  kind: "model" | "provider",
+  id: string,
+  model?: { vendor?: string; icon?: string; vendorInfo?: Record<string, unknown> } | null,
+): BrandResolution {
+  if (kind === "model") {
+    const key = iconHint(model?.icon) ?? matchModel(id);
+    if (key) return { key, Icon: icons[key] };
+  }
+  const vendorHint = iconHint(model?.vendorInfo?.icon);
+  const vendor = (vendorHint && !vendorIcons[vendorHint] ? vendorHint : undefined)
+    ?? matchVendor(model?.vendorInfo?.name) ?? matchVendor(model?.vendor) ?? vendorHint
+    ?? (kind === "provider" ? matchVendor(id) ?? iconHint(model?.icon) : undefined);
+  if (!vendor) return { key: kind, Icon: fallbackIcons[kind] };
+  const key = vendorIcons[vendor] ?? vendor;
+  return { key, Icon: icons[key] };
+}
+
+export function catalogVendorName(brand: BrandResolution): string {
+  if (!Object.hasOwn(icons, brand.key)) return "";
+  const key = brand.key as CatalogKey;
+  return catalogVendorNames[vendorIcons[key] ?? key] ?? "";
 }
 
 const agentNameAliases: Record<string, string> = {

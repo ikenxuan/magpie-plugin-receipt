@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @import "@heroui/styles";
 
+html {
+  scrollbar-width: none;
+}
+
 :where(html[data-magpie-wall], html[data-magpie-panel]) .workspace-shell {
   background-color: transparent;
 }
