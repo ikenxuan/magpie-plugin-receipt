@@ -63,6 +63,8 @@ pnpm dev
 
 插件和页面都使用严格 TypeScript。Vite 构建 Node.js 插件入口、本地服务、页面启动脚本和 React 应用。界面使用 HeroUI React v3 和 Tailwind CSS v4。
 
+文件选择遵循 HeroUI 组件边界：`@heroui/react@3.2.9` 没有导出 FileTrigger，因此上传入口只使用 `react-aria-components` 的 `FileTrigger` 打开文件对话框；可见按钮仍由 HeroUI Button 渲染，不另外封装原生文件输入或交互组件。
+
 | 命令 | 用途 |
 | --- | --- |
 | `pnpm build` | 同时生成 `dist/` 插件安装包和 `dist-web/` 独立静态站点 |
