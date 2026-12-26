@@ -1,5 +1,5 @@
 import { setTimeout } from "node:timers/promises";
-import { startReceiptServer } from "./server.mjs";
+import { t as startReceiptServer } from "./server-CZ-Vk_WP.mjs";
 // src/index.ts
 async function PageService(input, options = {}) {
 	for (;;) try {
