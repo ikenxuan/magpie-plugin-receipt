@@ -5,6 +5,63 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_OPTIONS, summarizeUsage } from "../web/core.ts";
 import Receipt from "../web/receipt.tsx";
 
+function renderBill(usage: unknown, currency = "USD") {
+  return renderToStaticMarkup(createElement(Receipt, {
+    options: {
+      ...DEFAULT_OPTIONS, currency, decimals: 2,
+      modules: DEFAULT_OPTIONS.modules.map((module) => ({
+        ...module, enabled: ["cost", "models", "providers"].includes(module.id),
+      })),
+    },
+    summary: summarizeUsage(usage),
+    selection: { period: "all" },
+    extensionData: {}, extensionErrors: {}, backgroundImage: "",
+  }));
+}
+
+test("receipt excludes zero and displayed-zero rows in the active currency", () => {
+  const usage = {
+    rate: 7,
+    agents: [
+      { name: "ZeroAgent", models: [{ model: "free", provider: "FreeProvider", cost: 0, calls: 9 }] },
+      { name: "TinyAgent", models: [{ model: "tiny", provider: "TinyProvider", cost: .001, calls: 1 }] },
+    ],
+  };
+  const usd = renderBill(usage);
+  assert.doesNotMatch(usd, /module-models|module-providers/);
+  const cny = renderBill(usage, "CNY");
+  assert.doesNotMatch(cny, /ZeroAgent|FreeProvider|其余模型费用|其余供应商费用/);
+  assert.match(cny, /TinyAgent/);
+  assert.match(cny, /TinyProvider/);
+  assert.match(cny, /¥0\.01/);
+});
+
+test("receipt counts paid hidden rows and upstream omissions without attributing missing costs to providers", () => {
+  const models = Array.from({ length: 13 }, (_, index) => ({
+    model: `model-${index}`, provider: `provider-${index}`, cost: 1, calls: 1,
+  }));
+  const markup = renderBill({
+    cost: 20, moreAgents: 2,
+    agents: [{ name: "Paid", cost: 16, moreModels: 3, models: [
+      ...models, { model: "free-model", provider: "free-provider", cost: 0, calls: 1 },
+    ] }],
+  });
+  assert.equal(markup.match(/class="receipt-model-row/g)?.length, 12);
+  assert.equal(markup.match(/class="receipt-provider-row/g)?.length, 12);
+  assert.doesNotMatch(markup, /free-model|free-provider/);
+  const text = markup.replace(/<[^>]+>/g, "");
+  assert.match(text, /其余模型费用（剩余 4 个）\$4\.00/);
+  assert.match(text, /其余应用费用（剩余 2 个）\$4\.00/);
+  assert.match(text, /其余供应商费用（剩余 1 个）\$1\.00/);
+});
+
+test("receipt emphasizes the title and keeps short money values unbroken", () => {
+  const markup = renderBill({ rate: 6.5, calls: 1, cost: .2 }, "CNY");
+  assert.match(markup, /id="receipt-title-text"[^>]*text-\[76px\][^>]*>全部账单/);
+  assert.match(markup, /receipt-period-row[^>]*text-\[18px\]/);
+  assert.match(markup, /whitespace-nowrap" data-fit-number="true">¥1\.30/);
+});
+
 test("receipt groups app and model rows, shows provider stamps, seconds and omits zero details", () => {
   const summary = summarizeUsage({
     from: "2026-12-25",

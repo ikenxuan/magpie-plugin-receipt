@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -105,7 +106,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
       cacheRead: 1_000,
       cacheWrite: 400,
       models: [{
-        model: "imported-usage-model",
+        model: "imported-usage-model-with-a-very-long-provider-specific-version-that-must-wrap",
         calls: 7,
         cost: 12.34,
         input: 10_000,
@@ -124,6 +125,38 @@ test("standalone Web app renders examples, imports usage and persists settings",
   assert.match(await page.locator("#receipt-period-text").innerText(), new RegExp(today));
   assert.match(await page.locator(".module-models").innerText(), /imported-usage-model/);
   assert.match(await page.locator(".total-cost").innerText(), /12/);
+
+  await page.locator('[data-settings-tab="export"]').click();
+  await page.getByRole("button", { name: /图片格式/ }).click();
+  await page.getByRole("option", { name: /SVG/ }).click();
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("button", { name: /SVG 导出小票/ }).click();
+  const markup = await readFile(await (await downloaded).path(), "utf8");
+  const layout = await page.evaluate(async (svg) => {
+    const frame = document.createElement("iframe");
+    frame.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    await new Promise<void>((resolve) => { frame.onload = () => resolve(); document.body.append(frame); });
+    const exported = frame.contentDocument!;
+    await exported.fonts.ready;
+    const rows = ["#receipt-title-text", ".module-cost .receipt-line-value", ".receipt-model-row span.min-w-0"]
+      .map((selector) => {
+        const [preview, image] = [document, exported].map((doc) => {
+          const element = doc.querySelector(selector)!;
+          const range = doc.createRange();
+          range.selectNodeContents(element.querySelector("[data-fit-number]") || element);
+          return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+        });
+        return { preview, image };
+      });
+    const heading = exported.querySelector<HTMLElement>("#receipt-title-text")!.style.whiteSpace;
+    URL.revokeObjectURL(frame.src);
+    frame.remove();
+    return { rows, heading };
+  }, markup);
+  assert.equal(layout.heading, "nowrap", "prevent fractional rounding from reflowing single-line headings");
+  assert.equal(layout.rows[1].preview, 1, "amounts should stay on one line");
+  assert.ok(layout.rows[2].preview > 1, "the long model ID must wrap in the preview");
+  for (const row of layout.rows) assert.equal(row.image, row.preview, "SVG must preserve preview line count");
 
   await page.getByRole("button", { name: "恢复示例" }).click();
   await page.waitForFunction(() => !document.querySelector(".module-models")?.textContent?.includes("imported-usage-model"));

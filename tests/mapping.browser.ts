@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { chromium } from "playwright-core";
 import { startReceiptServer } from "../src/server.ts";
 
@@ -21,7 +21,7 @@ const metadata = {
   } },
 };
 
-test("add and restore a priced rule in an isolated receipt page", async (context) => {
+async function isolatedPlugin(context: TestContext) {
   const directory = await mkdtemp(path.join(tmpdir(), "receipt-ui-"));
   const service = await startReceiptServer({ directory, pageDirectory: fileURLToPath(new URL("../dist/page/", import.meta.url)), port: 0, downloads: directory,
     metadataFetcher: async (type) => ({ success: true, data: metadata[type] }),
@@ -37,27 +37,18 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     ? { executablePath: process.env.RECEIPT_BROWSER }
     : { channel: "chrome" });
   context.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, serviceWorkers: "block" });
-  await page.addInitScript(`
-    class TestClipboardItem {
-      constructor(items) { this.types = Object.keys(items); this.items = items; }
-    }
-    Object.defineProperty(window, "ClipboardItem", { configurable: true, value: TestClipboardItem });
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { write: async (items) => {
-        window.copiedTypes = items[0]?.types || [];
-        window.copiedPng = items[0]?.items?.["image/png"];
-      } },
-    });
-  `);
-  page.setDefaultTimeout(5000);
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(`${error.message}\n${error.stack || ""}`));
-  await page.route("**/*", (route) => {
+  const browserContext = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: "block" });
+  await browserContext.route("**/*", async (route) => {
     const url = route.request().url();
-    if (new URL(url).origin !== base) return route.abort();
-    if (url !== bridge) return route.continue();
+    const { origin, pathname, search } = new URL(url);
+    if (origin !== base && origin !== "http://receipt.test") return route.abort();
+    if (pathname !== new URL(bridge).pathname) {
+      if (origin === base) return route.continue();
+      if (pathname === "/api/events") return route.fulfill({ status: 204 });
+      const session = route.request().headers()["x-receipt-session"];
+      const response = await browserContext.request.get(`${base}${pathname}${search}`, { headers: session ? { "x-receipt-session": session } : {} });
+      return route.fulfill({ response });
+    }
     return route.fulfill({ contentType: "text/javascript", body: `window.magpie = {
       ready: Promise.resolve(), visible: true, onVisibility() {},
       options: { get: () => JSON.parse(sessionStorage.getItem('options')), set: value => sessionStorage.setItem('options', JSON.stringify(value)) },
@@ -75,6 +66,24 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       }
     };` });
   });
+  return { browserContext, base, bridge, directory };
+}
+
+test("add and restore a priced rule in an isolated receipt page", async (context) => {
+  const { browserContext, base, bridge, directory } = await isolatedPlugin(context);
+  const page = await browserContext.newPage();
+  await page.addInitScript(`
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write: async ([item]) => {
+        window.copiedPng = await item.getType("image/png");
+        window.copiedTypes = item.types;
+      } },
+    });
+  `);
+  page.setDefaultTimeout(5000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(`${error.message}\n${error.stack || ""}`));
   await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
   const modelTab = page.locator('[role="tab"][data-settings-tab="models"]');
   await modelTab.click();
@@ -87,10 +96,13 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   });
   const addModel = async (id: string) => {
     await searchModels.fill(id);
-    await page.waitForFunction((modelId) => document.querySelector(`[role="option"][data-key="${CSS.escape(modelId)}"]`) !== null, id);
+    await page.locator(`[role="option"][data-key="${id}"]`).waitFor();
     await searchModels.press("ArrowDown");
     await searchModels.press("Enter");
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[aria-label="搜索模型目录"]')?.value === "");
+    await page.locator(`[aria-label="移除模型 ID ${id}"]`).waitFor();
+    await searchModels.press("Tab");
+    await page.locator('[role="listbox"][aria-label="模型目录结果"]').waitFor({ state: "detached" });
   };
   await addModel(ids[0]);
   assert.equal(await page.locator('[aria-label="归并显示名称"]').inputValue(), "deepseek");
@@ -173,6 +185,19 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     const tabIds = await page.locator('[role="tab"][data-settings-tab]').evaluateAll((tabs) => (
       tabs.map((tab) => (tab as HTMLElement).dataset.settingsTab || "")
     ));
+    const tabLayout = await page.locator('[role="tab"][data-settings-tab]').evaluateAll((tabs) => {
+      const list = tabs[0]?.parentElement?.getBoundingClientRect();
+      return tabs.map((tab) => {
+        const rect = tab.getBoundingClientRect();
+        return { visible: rect.width > 0 && rect.height > 0, left: rect.left, right: rect.right, listLeft: list?.left, listRight: list?.right };
+      });
+    });
+    assert.equal(tabLayout.length, 6, "all settings tabs should be present");
+    for (const tab of tabLayout) {
+      assert.ok(tab.visible, `settings tab should remain visible at ${width}px`);
+      assert.ok(tab.left >= (tab.listLeft || 0) - 1 && tab.right <= (tab.listRight || width) + 1,
+        `settings tab should fit inside its HeroUI list at ${width}px`);
+    }
     const tabLabels = new Map([
       ["overview", "概览"],
       ["export", "导出"],
@@ -262,7 +287,9 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   assert.ok(copiedImage.sampled > 0, "clipboard should render an icon in the receipt");
   assert.ok(copiedImage.chroma <= 16, `printed icons in the copied PNG should remain effectively monochrome (chroma ${copiedImage.chroma})`);
   await page.getByRole("button", { name: "PNG 导出小票" }).click();
-  await page.locator(".settings-panel:visible [role='status']").filter({ hasText: /PNG 已生成/ }).waitFor();
+  const exportStatus = page.locator(".settings-panel:visible [role='status']").filter({ hasText: /PNG 已生成|导出失败/ });
+  await exportStatus.waitFor({ timeout: 15_000 });
+  assert.match(await exportStatus.innerText(), /PNG 已生成/);
   const exportedFiles = await readdir(directory);
   assert.ok(exportedFiles.some((name) => /^magpie-receipt-.*\.png$/.test(name)), "PNG export should stay inside the isolated test directory");
 
@@ -306,6 +333,13 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await page.locator(".module-models .receipt-model-row").first().waitFor();
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
+    const tabs = await page.getByRole("tab").evaluateAll((nodes) => nodes.map((tab) => {
+      const range = document.createRange();
+      range.selectNodeContents(tab.firstChild!);
+      return { top: tab.getBoundingClientRect().top, lines: range.getClientRects().length, overflow: tab.scrollWidth > tab.clientWidth };
+    }));
+    assert.equal(tabs.length, 6);
+    assert.ok(tabs.every((tab) => tab.top === tabs[0].top && tab.lines === 1 && !tab.overflow), `settings tabs must fit on one line at ${width}px`);
     for (const selector of [".module-models .receipt-model-row", ".module-providers .receipt-provider-row"]) {
       const rows = await page.locator(selector).evaluateAll((nodes) => nodes.map((node) => {
         const content = node.querySelector(":scope > div > div");
@@ -359,4 +393,37 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   });
   assert.ok(internalScroll >= 80, "tall settings panel should scroll internally without leaving the page");
   assert.deepEqual(errors, []);
+});
+
+test("HTTP plugin copies a full-size PNG without the async clipboard API", async (context) => {
+  const { browserContext, base, bridge } = await isolatedPlugin(context);
+  const lan = await browserContext.newPage();
+  lan.setDefaultTimeout(10_000);
+  const lanBridge = bridge.replace(base, "http://receipt.test");
+  await lan.route("http://receipt.test/host", (route) => route.fulfill({
+    contentType: "text/html",
+    body: `<textarea></textarea><iframe width="1200" height="800" src="/?bridge=${encodeURIComponent(lanBridge)}"></iframe>`,
+  }));
+  await lan.goto("http://receipt.test/host", { waitUntil: "domcontentloaded" });
+  const plugin = lan.frameLocator("iframe");
+  await plugin.locator('[data-settings-tab="export"]').click();
+  assert.equal(await plugin.locator("body").evaluate(() => window.isSecureContext), false);
+  const height = await plugin.locator("#receipt").evaluate(async (node) => {
+    await document.fonts.ready;
+    return Math.ceil(parseFloat(getComputedStyle(node).height));
+  });
+  await plugin.getByRole("button", { name: "复制渲染图片" }).click();
+  await plugin.getByText("图片已复制，可以直接粘贴。", { exact: true }).first().waitFor();
+  assert.equal(await plugin.locator("iframe").count(), 0);
+  await lan.evaluate(() => {
+    document.addEventListener("paste", async (event) => {
+      event.preventDefault();
+      const png = event.clipboardData?.files[0];
+      const image = png?.type === "image/png" ? await createImageBitmap(png) : null;
+      document.body.dataset.dimensions = image ? `${image.width}x${image.height}` : String(event.clipboardData?.types);
+    }, { once: true });
+  });
+  await lan.locator("textarea").press("ControlOrMeta+v");
+  await lan.waitForFunction(() => document.body.dataset.dimensions !== undefined);
+  assert.equal(await lan.locator("body").getAttribute("data-dimensions"), `1440x${height * 2}`);
 });

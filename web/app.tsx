@@ -225,7 +225,8 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
       return `@font-face{font-family:"${family}";font-weight:${weight};font-style:${style};src:url(data:${mime};base64,${data}) format("${format}")}`;
     }).join("");
     const clone = source.cloneNode(true) as HTMLElement;
-    copyComputed(source, clone);
+    copyComputedStyles(source, clone);
+    clone.lang = source.closest<HTMLElement>("[lang]")?.lang || document.documentElement.lang;
     clone.style.transform = "none";
     clone.style.width = `${RECEIPT_BASE_WIDTH}px`;
     clone.style.height = "auto";
@@ -233,20 +234,19 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
     clone.style.boxShadow = "none";
     clone.style.overflow = "hidden";
     clone.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
-    const height = Math.max(1, Math.ceil(source.scrollHeight));
+    const height = Math.max(1, Math.ceil(parseFloat(getComputedStyle(source).height) || source.scrollHeight));
     const paper = options.background === "transparent" ? "transparent" : safeColor(options.paper, "#ffffff");
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${RECEIPT_BASE_WIDTH}" height="${height}" viewBox="0 0 ${RECEIPT_BASE_WIDTH} ${height}"><title>Magpie 费用小票</title><foreignObject x="0" y="0" width="${RECEIPT_BASE_WIDTH}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${RECEIPT_BASE_WIDTH}px;height:${height}px;overflow:hidden"><style>${embeddedFaces}</style>${new XMLSerializer().serializeToString(clone)}</div></foreignObject></svg>`;
     return { width: RECEIPT_BASE_WIDTH, height, markup: svg, paper, name: `magpie-receipt-${currentSummary.from || currentSummary.date}-${currentSummary.date}`.replace(/[^a-z0-9_-]+/gi, "-") };
   };
 
-  const exportImage = async (format: string, scale: number) => {
-    const fileFormat = format as ExportFormat;
+  const renderImage = async (fileFormat: ExportFormat, scale: number) => {
     if (!Number.isInteger(scale) || scale < 1 || scale > 4) throw new Error("请选择 1× 至 4× 清晰度");
     const svg = await renderReceiptSVG();
     const width = svg.width * scale;
     const height = svg.height * scale;
     if (fileFormat !== "svg" && (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS)) throw new Error("图片尺寸超出浏览器绘图范围，请降低倍率或改用 SVG");
-    if (fileFormat === "svg") return saveImage(new Blob([svg.markup], { type: "image/svg+xml;charset=utf-8" }), svg.name, "svg");
+    if (fileFormat === "svg") return { blob: new Blob([svg.markup], { type: "image/svg+xml;charset=utf-8" }), name: svg.name };
     const image = new Image();
     const data = await blobToDataURL(new Blob([svg.markup], { type: "image/svg+xml;charset=utf-8" }));
     await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error("无法渲染小票图片")); image.src = data; });
@@ -262,23 +262,14 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
     const mime = fileFormat === "jpeg" ? "image/jpeg" : fileFormat === "webp" ? "image/webp" : "image/png";
     const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => result ? resolve(result) : reject(new Error("浏览器无法生成图像")), mime, .94));
     if (blob.type !== mime) throw new Error(`${fileFormat.toUpperCase()} 编码当前不可用`);
-    return saveImage(blob, svg.name, fileFormat);
+    return { blob, name: svg.name };
   };
 
-  const copyImage = async (scale: number) => {
-    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("当前浏览器不支持直接复制图片，请使用导出按钮");
-    const svg = await renderReceiptSVG();
-    const image = new Image();
-    image.src = await blobToDataURL(new Blob([svg.markup], { type: "image/svg+xml;charset=utf-8" }));
-    await image.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = svg.width * scale;
-    canvas.height = svg.height * scale;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("浏览器无法建立剪贴板图片");
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => result ? resolve(result) : reject(new Error("图片渲染失败")), "image/png"));
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+  const renderPng = async (scale: number): Promise<Blob> => (await renderImage("png", scale)).blob;
+  const exportImage = async (format: string, scale: number) => {
+    const fileFormat = format as ExportFormat;
+    const { blob, name } = await renderImage(fileFormat, scale);
+    return saveImage(blob, name, fileFormat);
   };
 
   return <>
@@ -289,7 +280,7 @@ function LoadedApp({ bridge, initial }: { bridge: Bridge; initial: Awaited<Retur
       money={(usd: number) => formatMoneyValue(usd, options, currentSummary)}
       loadingPrice={priceLoading} saveStatus={initial.warning || saveStatus} assets={assets} onPeriod={period} onDate={date}
       onRange={range} onRefresh={() => { void refresh(); void fetchMetadata(); }} onImport={importUsage} onRestoreSample={restoreSample}
-      onReloadPrice={reloadPrice} onExport={(format, scale) => exportImage(format, scale)} onCopy={copyImage}
+      onReloadPrice={reloadPrice} onExport={exportImage} onCopy={renderPng}
       onFont={addFont} onBackground={addBackground} />
     <p className="sr-only" role="status" aria-live="polite">{usageStatus} {importStatus}</p>
   </>;
@@ -312,11 +303,18 @@ function copyComputedStyles(source: Element, target: Element) {
     const property = style.item(index);
     element.style.setProperty(property, style.getPropertyValue(property));
   }
+  if (source instanceof HTMLElement && !source.childElementCount && source.textContent?.trim() && style.whiteSpace === "normal") {
+    const range = document.createRange();
+    range.selectNodeContents(source);
+    const fragments = [...range.getClientRects()];
+    if (fragments.length && fragments.every((fragment) => fragment.top < fragments[0].bottom && fragment.bottom > fragments[0].top)) {
+      element.style.whiteSpace = "nowrap";
+    }
+  }
   [...source.children].forEach((child, index) => {
     if (target.children[index]) copyComputedStyles(child, target.children[index]);
   });
 }
-const copyComputed = copyComputedStyles;
 
 function blobToBase64(blob: Blob) {
   return new Promise<string>((resolve, reject) => {

@@ -317,6 +317,7 @@ export async function startReceiptServer({ directory, pageDirectory = sourcePage
           `style-src 'self' ${localOrigin} 'unsafe-inline'`,
           `font-src 'self' ${localOrigin} data:`,
           `img-src 'self' ${localOrigin} data: blob:`,
+          "frame-src blob:",
           `connect-src 'self' ${localOrigin} https:`,
           "base-uri 'none'",
           "form-action 'none'",

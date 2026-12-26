@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type JSX, type ReactNode } from "react";
 import {
   Button, Card, Checkbox, ColorField, ColorSwatch, Description, Input, Label,
-  ListBox, Select, Tabs, TextField, parseColor,
+  ListBox, Modal, Select, Tabs, TextField, parseColor,
 } from "@heroui/react";
 import { ArrowDown, ArrowUp, Check, Clipboard, Download, Moon, RefreshCw, ReceiptText, Sun, Trash2 } from "lucide-react";
 import {
@@ -11,6 +11,7 @@ import {
 } from "./core.ts";
 import ModelConfig, { type ModelConfigProps } from "./model-config.tsx";
 import Receipt from "./receipt.tsx";
+import { copyReceipt } from "./clipboard.ts";
 import { endpoints, message, standalone } from "./runtime.ts";
 import { type Options, type Update } from "./settings.ts";
 
@@ -49,22 +50,22 @@ function SettingGroup({ label, children }: { label: string; children: ReactNode 
   return <section className="grid min-w-0 gap-3" aria-label={label}><div className="flex items-center gap-2"><span className="h-px flex-1 bg-separator" /><h3 className="m-0 shrink-0 text-xs font-semibold tracking-wide text-muted">{label}</h3><span className="h-px flex-1 bg-separator" /></div>{children}</section>;
 }
 
-function SettingsTabs({ section, onSection, options, update, onFont, removeFont, fontStatus, setApplyUploadedFont, applyUploadedFont, assets, onBackground, backgroundStatus, setBackgroundStatus, moveModule, toggleModule, renameModule, busy, summary, format, setFormat, scale, setScale, exportStatus, onExport, onCopy, modelProps }: {
+function SettingsTabs({ section, onSection, options, update, onFont, removeFont, fontStatus, setApplyUploadedFont, applyUploadedFont, assets, onBackground, backgroundStatus, setBackgroundStatus, moveModule, toggleModule, renameModule, busy, preparing, summary, format, setFormat, scale, setScale, exportStatus, onExport, onCopy, modelProps }: {
   section: string; onSection(value: string): void; options: Options; update: Update;
   onFont(event: ChangeEvent<HTMLInputElement>): void; removeFont(id: string): void; fontStatus: string;
   setApplyUploadedFont(value: boolean): void; applyUploadedFont: boolean;
   assets: WorkspaceProps["assets"]; onBackground(event: ChangeEvent<HTMLInputElement>): void;
   backgroundStatus: string; setBackgroundStatus(value: string): void;
   moveModule(id: string, direction: number): void; toggleModule(id: string): void; renameModule(id: string, title: string): void;
-  busy: boolean; summary: UsageSummary | null; format: string; setFormat(value: string): void;
+  busy: boolean; preparing: boolean; summary: UsageSummary | null; format: string; setFormat(value: string): void;
   scale: number; setScale(value: number): void; exportStatus: string; onExport(): void; onCopy(): void;
   modelProps: ModelConfigProps;
 }) {
   const settings = [{ id: "overview", label: "概览" }, { id: "models", label: "模型" }, { id: "content", label: "内容" }, { id: "appearance", label: "外观" }, { id: "modules", label: "模块" }, { id: "export", label: "导出" }];
-  return <Tabs className="grid min-w-0" selectedKey={section} onSelectionChange={(key) => onSection(String(key))}>
-    <Tabs.ListContainer className="sticky top-0 z-20 grid grid-cols-3 rounded-t-2xl border-b border-separator bg-surface p-2 sm:grid-cols-6">
-      <Tabs.List className="col-span-full grid grid-cols-3 gap-1 sm:grid-cols-6" aria-label="工作台设置分类">
-        {settings.map((item) => <Tabs.Tab className="min-h-11 min-w-0 rounded-lg px-2 text-xs font-medium" key={item.id} id={item.id} data-settings-tab={item.id}>{item.label}<Tabs.Indicator /></Tabs.Tab>)}
+  return <Tabs className="min-w-0" selectedKey={section} onSelectionChange={(key) => onSection(String(key))}>
+    <Tabs.ListContainer className="sticky top-0 z-20 rounded-t-2xl border-b border-separator bg-surface p-2">
+      <Tabs.List className="flex w-full gap-1 rounded-xl border border-separator bg-surface-secondary p-1" aria-label="工作台设置分类">
+        {settings.map((item) => <Tabs.Tab className="min-h-11 min-w-0 w-auto flex-1 rounded-lg px-1 text-xs font-medium whitespace-nowrap sm:px-2" key={item.id} id={item.id} data-settings-tab={item.id}>{item.label}<Tabs.Indicator /></Tabs.Tab>)}
       </Tabs.List>
     </Tabs.ListContainer>
     <Tabs.Panel className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5" id="overview"><div className="grid gap-1"><h2 className="m-0 text-base font-semibold">实时账单</h2><p className="m-0 text-xs text-muted">选择周期，预览按费用、用量和趋势重新计算。</p></div></Tabs.Panel>
@@ -88,7 +89,7 @@ function SettingsTabs({ section, onSection, options, update, onFont, removeFont,
       <div className="grid gap-1"><h2 className="m-0 text-base font-semibold">复制与导出</h2><p className="m-0 text-xs text-muted">使用未缩放的 720 px 排版渲染；复制为 PNG，可直接粘贴渲染结果。</p></div>
       <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2"><Choice label="图片格式" value={format} items={EXPORT_FORMATS} onChange={setFormat} /><Choice label="清晰度" value={String(scale)} items={EXPORT_SCALES} onChange={(value) => setScale(Number(value))} /></div>
       <Button className="min-h-12 w-full" isDisabled={!summary || busy} variant="primary" onPress={onExport}>{format === "svg" ? <Download aria-hidden="true" className="size-4" /> : <Download aria-hidden="true" className="size-4" />}{busy ? "正在渲染…" : `${format.toUpperCase()} 导出小票`}</Button>
-      <Button className="min-h-12 w-full" isDisabled={!summary || busy} variant="secondary" onPress={onCopy}><Clipboard aria-hidden="true" className="size-4" />复制渲染图片</Button>
+      <Button className="min-h-12 w-full" isDisabled={!summary || busy || preparing} variant="secondary" onPress={onCopy}><Clipboard aria-hidden="true" className="size-4" />{preparing ? "正在准备图片…" : "复制渲染图片"}</Button>
       <p className="m-0 text-sm text-muted" role="status" aria-live="polite">{exportStatus}</p>
       {standalone && <p className="m-0 rounded-xl border border-separator bg-surface px-3 py-2 text-xs text-muted">独立 Web 将文件下载至浏览器默认下载目录。</p>}
     </Tabs.Panel>
@@ -124,7 +125,7 @@ export type WorkspaceProps = {
   onRestoreSample(): void;
   onReloadPrice(url: string): void;
   onExport(format: string, scale: number): void;
-  onCopy(scale: number): void;
+  onCopy(scale: number): Promise<Blob>;
   money(usd: number): string;
   onFont(file?: File): Promise<string>;
   onBackground(file?: File): Promise<string>;
@@ -139,6 +140,28 @@ export default function Workspace({ options, update, selection, summary, rawSumm
   const [format, setFormat] = useState("png");
   const [scale, setScale] = useState(2);
   const [busy, setBusy] = useState(false);
+  const [preparedPng, setPreparedPng] = useState<Blob | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  useLayoutEffect(() => {
+    setPreparedPng(null);
+    const prepare = section === "export" && Boolean(summary) && !window.isSecureContext;
+    setPreparing(prepare);
+    if (!prepare) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const png = await onCopy(scale);
+        if (active) setPreparedPng(png);
+      } catch (error) {
+        if (active) setStatus(`图片准备失败：${message(error)}`);
+      } finally {
+        if (active) setPreparing(false);
+      }
+    }, 100);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [section, summary, selection, options, assets.background, priceError, scale]);
+  const [copyPreview, setCopyPreview] = useState("");
+  useEffect(() => () => { if (copyPreview) URL.revokeObjectURL(copyPreview); }, [copyPreview]);
   const [fontStatus, setFontStatus] = useState("");
   const [applyUploadedFont, setApplyUploadedFont] = useState(true);
   const [backgroundStatus, setBackgroundStatus] = useState("");
@@ -199,7 +222,23 @@ export default function Workspace({ options, update, selection, summary, rawSumm
   const onFontChange = (event: ChangeEvent<HTMLInputElement>) => { void uploadFont(event.currentTarget.files?.[0]); event.currentTarget.value = ""; };
   const onBackgroundChange = async (event: ChangeEvent<HTMLInputElement>) => { const file = event.currentTarget.files?.[0]; if (!file) return; setBackgroundStatus("正在上传背景…"); try { const backgroundId = await onBackground(file); update({ background: "image", backgroundId }); setBackgroundStatus(`已载入 ${file.name}`); } catch (error) { setBackgroundStatus(`上传失败：${message(error)}`); } finally { event.currentTarget.value = ""; } };
   const onExportClick = async () => { setBusy(true); setStatus("正在渲染小票…"); try { await onExport(format, scale); setStatus(`${format.toUpperCase()} 已生成。`); } catch (error) { setStatus(`导出失败：${message(error)}`); } finally { setBusy(false); } };
-  const onCopyClick = async () => { setBusy(true); setStatus("正在复制小票…"); try { await onCopy(scale); setStatus("图片已复制，可以直接粘贴。"); } catch (error) { setStatus(`复制失败：${message(error)}`); } finally { setBusy(false); } };
+  const onCopyClick = async () => {
+    setBusy(true);
+    setStatus("正在复制小票…");
+    try {
+      const preview = await copyReceipt(preparedPng ? Promise.resolve(preparedPng) : onCopy(scale));
+      if (preview) {
+        setCopyPreview(URL.createObjectURL(preview));
+        setStatus("浏览器未允许自动复制，请在图片上右键或长按复制。");
+      } else {
+        setStatus("图片已复制，可以直接粘贴。");
+      }
+    } catch (error) {
+      setStatus(`复制失败：${message(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
   const models = options.modelMappings;
   const editingOptions = { modelMappings: models };
 
@@ -218,12 +257,25 @@ export default function Workspace({ options, update, selection, summary, rawSumm
           </Card.Content>
         </Card>
 
-        <Card className="min-w-0 overflow-visible rounded-2xl border border-separator bg-surface shadow-sm"><SettingsTabs section={section} onSection={setSection} options={options} update={update} onFont={onFontChange} removeFont={(id) => update({ customFonts: options.customFonts.filter((font) => font.id !== id), fontId: options.fontId === id ? "instrument-sans" : options.fontId })} fontStatus={fontStatus} setApplyUploadedFont={setApplyUploadedFont} applyUploadedFont={applyUploadedFont} assets={assets} onBackground={onBackgroundChange} backgroundStatus={backgroundStatus} setBackgroundStatus={setBackgroundStatus} moveModule={moveModule} toggleModule={toggleModule} renameModule={renameModule} busy={busy} summary={summary} format={format} setFormat={setFormat} scale={scale} setScale={setScale} exportStatus={status} onExport={onExportClick} onCopy={onCopyClick} modelProps={{ catalog: catalogs, priceConfig, priceUrl, loading: loadingPrice, priceError, catalogError, rawSummary, summary, mappings: editingOptions.modelMappings, onMappingsChange: saveRule, onReload: onReloadPrice, money }} />
+        <Card className="min-w-0 overflow-visible rounded-2xl border border-separator bg-surface shadow-sm"><SettingsTabs section={section} onSection={setSection} options={options} update={update} onFont={onFontChange} removeFont={(id) => update({ customFonts: options.customFonts.filter((font) => font.id !== id), fontId: options.fontId === id ? "instrument-sans" : options.fontId })} fontStatus={fontStatus} setApplyUploadedFont={setApplyUploadedFont} applyUploadedFont={applyUploadedFont} assets={assets} onBackground={onBackgroundChange} backgroundStatus={backgroundStatus} setBackgroundStatus={setBackgroundStatus} moveModule={moveModule} toggleModule={toggleModule} renameModule={renameModule} busy={busy} preparing={preparing} summary={summary} format={format} setFormat={setFormat} scale={scale} setScale={setScale} exportStatus={status} onExport={onExportClick} onCopy={onCopyClick} modelProps={{ catalog: catalogs, priceConfig, priceUrl, loading: loadingPrice, priceError, catalogError, rawSummary, summary, mappings: editingOptions.modelMappings, onMappingsChange: saveRule, onReload: onReloadPrice, money }} />
         </Card>
         <p className="m-0 px-1 text-sm text-muted" role="status" aria-live="polite">{saveStatus}</p>
       </aside>
 
       <section id="receipt-preview" className="receipt-column grid min-w-0 content-start gap-3" aria-label="小票预览"><div className="flex min-w-0 flex-wrap items-end justify-between gap-2 px-1"><div className="grid gap-0.5"><span className="font-mono text-[10px] font-semibold tracking-[.14em] text-muted">LIVE PREVIEW</span><h1 className="m-0 text-xl font-semibold tracking-tight">小票预览</h1></div><span className="text-xs tabular-nums text-muted">720 px · 等比缩放</span></div><div id="receipt-frame" ref={previewFrame} className="receipt-frame relative min-w-0 w-full overflow-hidden rounded-sm bg-surface-secondary shadow-xl" data-background={options.background}><div id="receipt-root"><Receipt options={options} summary={summary} selection={selection} extensionData={{}} extensionErrors={{}} backgroundImage={assets.background} priceConfigError={priceError} loadError={status.includes("读取失败") ? status : ""} /></div></div></section>
     </main>
+    <Modal.Backdrop isOpen={Boolean(copyPreview)} onOpenChange={(open) => { if (!open) setCopyPreview(""); }}>
+      <Modal.Container scroll="inside">
+        <Modal.Dialog>
+          <Modal.CloseTrigger />
+          <Modal.Header><Modal.Heading>复制小票图片</Modal.Heading></Modal.Header>
+          <Modal.Body>
+            <p className="text-sm text-muted">浏览器未允许自动复制。请右键或长按下方小票，选择「复制图片」。</p>
+            {copyPreview && <img className="h-auto w-full" src={copyPreview} alt="已渲染的 PNG 小票" />}
+          </Modal.Body>
+          <Modal.Footer><Button slot="close" variant="secondary">关闭</Button></Modal.Footer>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
   </div>;
 }

@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { formatAgentName, resolveBrand } from "../web/brands.ts";
 
 test("resolves model brands from ids and hints", () => {
@@ -15,6 +17,7 @@ test("resolves model brands from ids and hints", () => {
   assert.equal(resolveBrand("model", "mistral-large-latest").key, "Mistral");
   assert.equal(resolveBrand("model", "doubao-seed-1.6").key, "Doubao");
 });
+
 test("resolves agent and provider brands", () => {
   assert.equal(resolveBrand("agent", "claude-code").key, "ClaudeCode");
   assert.equal(resolveBrand("agent", "Gemini CLI").key, "GeminiCLI");
@@ -26,6 +29,28 @@ test("resolves agent and provider brands", () => {
   assert.equal(resolveBrand("provider", "deepseek", "magpie/deepseek").key, "DeepSeek");
   assert.equal(resolveBrand("provider", "Zhipu AI").key, "Zhipu");
   assert.equal(resolveBrand("provider", "MiniMax").key, "Minimax");
+});
+
+test("matches named devices, OS versions and runtime user agents with monochrome marks", () => {
+  for (const [label, key] of [
+    ["炫炫的Windows", "Windows"], ["Windows11", "Windows"], ["Windows 11 Pro", "Windows"], ["win32", "Windows"],
+    ["macOS", "Apple"], ["Ubuntu 24.04 LTS", "Ubuntu"], ["Debian GNU/Linux 12", "Debian"],
+    ["Linux Mint", "LinuxMint"], ["Arch Linux", "ArchLinux"], ["Fedora 42", "Fedora"], ["Linux", "Linux"],
+    ["Bun", "Bun"], ["bun/1.2.3", "Bun"], ["Node.js v24.1.0", "Node.js"], ["deno/2.0", "Deno"],
+  ]) {
+    const brand = resolveBrand("agent", label);
+    assert.equal(brand.key, key, label);
+    const svg = renderToStaticMarkup(createElement(brand.Icon, { size: 40 }));
+    assert.match(svg, /<svg[^>]*fill="currentColor"/);
+    assert.match(svg, /<path /);
+  }
+  assert.equal(resolveBrand("provider", "炫炫的Windows").key, "Windows");
+  assert.equal(resolveBrand("agent", "未知应用", "bun").key, "Bun");
+  assert.equal(resolveBrand("agent", "Claude Code", "Windows").key, "ClaudeCode");
+  assert.equal(resolveBrand("model", "Bun").key, "model");
+  for (const name of ["bundle", "bun-company", "windowsill", "node-graph", "linux/custom"]) {
+    assert.equal(resolveBrand("agent", name).key, "agent");
+  }
 });
 
 test("does not infer a brand from an unrelated provider prefix", () => {

@@ -48,12 +48,34 @@ function moneyParts(usd: number, options: ReceiptOptions, summary: UsageSummary 
   const integer = count(Number(whole));
   const decimal = fraction ? `.${fraction}` : "";
   const symbol = rate ? "¥" : "$";
-  return { target, rate, integer, decimal, symbol };
+  return { target, rate, integer, decimal, symbol, nonzero: whole !== "0" || /[1-9]/.test(decimal) };
 }
 
 export function formatMoney(usd: number, options: ReceiptOptions, summary: UsageSummary | null): string {
   const { symbol, integer, decimal } = moneyParts(usd, options, summary);
   return `${symbol}${integer}${decimal}`;
+}
+
+function paidRows<T extends { cost: number }>(rows: T[], options: ReceiptOptions, summary: UsageSummary, more = 0, total = 0) {
+  const paid = rows.filter(({ cost }) => moneyParts(cost, options, summary).nonzero);
+  const items = paid.slice(0, 12);
+  const hidden = paid.slice(items.length);
+  const sum = (entries: T[]) => entries.reduce((value, entry) => value + entry.cost, 0);
+  const missingCost = more > 0 ? Math.max(0, total - sum(rows)) : 0;
+  const remaining = hidden.length + more;
+  const remainder = sum(hidden) + missingCost;
+  const amount = moneyParts(remainder, options, summary).nonzero ? formatMoney(remainder, options, summary) : "";
+  return { items, remaining, amount };
+}
+
+function Remainder({ label, remaining, amount }: { label: string; remaining: number; amount: string }) {
+  if (!amount) return null;
+  return (
+    <div className="flex items-baseline justify-between gap-4 pt-1 text-[22px] text-(--receipt-muted)">
+      <span>{label}（剩余 {count(remaining)} 个）</span>
+      <span className="shrink-0 whitespace-nowrap [font-family:var(--receipt-font-values)]">{amount}</span>
+    </div>
+  );
 }
 
 function periodText(summary: UsageSummary, selection: UsageSelection) {
@@ -129,7 +151,7 @@ function Line({ label, value, strong, hint, text, prefix }: LineProps) {
         </span>
       </span>
       <span className={`receipt-line-value min-w-0 text-right [font-family:var(--receipt-font-values)] ${strong ? "text-[34px]" : "text-[.94em]"}`}>
-        {text || value.length < 9 ? value : <span className="inline-block whitespace-nowrap" data-fit-number>{value}</span>}
+        {text ? value : <span className="inline-block whitespace-nowrap" data-fit-number>{value}</span>}
       </span>
     </div>
   );
@@ -195,10 +217,7 @@ function ApplicationRow({
   options: ReceiptOptions;
   summary: UsageSummary;
 }) {
-  const visibleModels = agent.models.filter((model) => model.calls > 0 || model.cost > 0 || model.tokens > 0).slice(0, 12);
-  const visibleCost = visibleModels.reduce((total, model) => total + model.cost, 0);
-  const restCost = Math.max(0, agent.cost - visibleCost);
-  const hasMore = agent.moreModels > 0 || agent.models.length > visibleModels.length;
+  const { items, remaining, amount } = paidRows(agent.models, options, summary, agent.moreModels, agent.cost);
   const parentHint = compactHint(agent.calls, agent.tokens, options);
   return (
     <div className="receipt-application border-b border-(--receipt-rule) pb-5 last:border-b-0">
@@ -207,22 +226,17 @@ function ApplicationRow({
         <div className="min-w-0 flex-1 text-left">
           <div className="flex min-w-0 items-baseline justify-between gap-4">
             <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{formatAgentName(agent.name, agent.id)}</span>
-            {agent.cost > 0 && <span className="shrink-0 text-[.94em] text-right [font-family:var(--receipt-font-values)]">{formatMoney(agent.cost, options, summary)}</span>}
+            <span className="shrink-0 whitespace-nowrap text-[.94em] text-right [font-family:var(--receipt-font-values)]">{formatMoney(agent.cost, options, summary)}</span>
           </div>
           {parentHint && <small className="mt-1 block text-[20px] font-normal text-(--receipt-muted) [font-family:var(--receipt-font-values)]">{parentHint}</small>}
         </div>
       </div>
-      {visibleModels.length > 0 && (
+      {(items.length > 0 || amount) && (
         <div className="ml-8 grid gap-2 border-l-2 border-dotted border-(--receipt-rule) pl-4">
-          {visibleModels.map((model, index) => (
+          {items.map((model, index) => (
             <ModelRow key={`${agent.id}-${model.name}-${index}`} model={model} options={options} summary={summary} />
           ))}
-          {hasMore && restCost > 0 && (
-            <div className="flex items-baseline justify-between gap-4 pt-1 text-[22px] text-(--receipt-muted)">
-              <span>其余模型费用</span>
-              <span className="shrink-0 [font-family:var(--receipt-font-values)]">{formatMoney(restCost, options, summary)}</span>
-            </div>
-          )}
+          <Remainder label="其余模型费用" remaining={remaining} amount={amount} />
         </div>
       )}
     </div>
@@ -237,7 +251,7 @@ function ModelRow({ model, options, summary }: { model: ModelSummary; options: R
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-baseline justify-between gap-3">
           <span className="min-w-0 text-[24px] [overflow-wrap:anywhere]">{model.name}</span>
-          {model.cost > 0 && <span className="shrink-0 text-right text-[24px] [font-family:var(--receipt-font-values)]">{formatMoney(model.cost, options, summary)}</span>}
+          <span className="shrink-0 whitespace-nowrap text-right text-[24px] [font-family:var(--receipt-font-values)]">{formatMoney(model.cost, options, summary)}</span>
         </div>
         {hint && <small className="mt-0.5 block text-[18px] text-(--receipt-muted) [font-family:var(--receipt-font-values)]">{hint}</small>}
       </div>
@@ -253,7 +267,7 @@ function ProviderRow({ provider, options, summary }: { provider: ProviderSummary
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-baseline justify-between gap-3">
           <span className="min-w-0 text-[24px] [overflow-wrap:anywhere]">{provider.name}</span>
-          {provider.cost > 0 && <span className="shrink-0 text-right text-[24px] [font-family:var(--receipt-font-values)]">{formatMoney(provider.cost, options, summary)}</span>}
+          <span className="shrink-0 whitespace-nowrap text-right text-[24px] [font-family:var(--receipt-font-values)]">{formatMoney(provider.cost, options, summary)}</span>
         </div>
         {hint && <small className="mt-0.5 block text-[18px] text-(--receipt-muted) [font-family:var(--receipt-font-values)]">{hint}</small>}
       </div>
@@ -406,39 +420,25 @@ function ReceiptSection({ module, summary, options, extensionData, extensionErro
       ...(summary.cacheUnknown > 0 ? [{ label: "缓存状态未知", value: count(summary.cacheUnknown) }] : []),
     ]);
     case "models": {
-      const items = summary.agents.filter((agent) => agent.calls > 0 || agent.cost > 0 || agent.tokens > 0).slice(0, 12);
-      const displayedCost = items.reduce((sum, item) => sum + item.cost, 0);
-      const remainder = Math.max(0, summary.cost - displayedCost);
-      const incomplete = items.length < summary.agents.length || summary.moreAgents > 0;
+      const { items, remaining, amount } = paidRows(summary.agents, options, summary, summary.moreAgents, summary.cost);
+      if (!items.length && !amount) return null;
       return (
-        <Section module={module} meta={`${count(items.length)} 个应用 · 模型明细`}>
+        <Section module={module} meta={`${count(items.length + (amount ? remaining : 0))} 个应用 · 模型明细`}>
           <div className="receipt-line-list grid gap-4">
             {items.map((agent, index) => <ApplicationRow key={`${agent.id}-${index}`} agent={agent} options={options} summary={summary} />)}
-            {!items.length && <p className="m-0 text-center text-[24px] text-(--receipt-muted)">暂无应用调用</p>}
-            {incomplete && remainder > 0 && (
-              <div className="flex items-baseline justify-between gap-4 pt-1 text-[22px] text-(--receipt-muted)">
-                <span>其余应用费用</span>
-                <span className="shrink-0 [font-family:var(--receipt-font-values)]">{money(remainder)}</span>
-              </div>
-            )}
+            <Remainder label="其余应用费用" remaining={remaining} amount={amount} />
           </div>
         </Section>
       );
     }
     case "providers": {
-      const items = summary.providers.filter((provider) => provider.calls > 0 || provider.cost > 0 || provider.tokens > 0).slice(0, 12);
-      const remainder = Math.max(0, summary.cost - items.reduce((sum, provider) => sum + provider.cost, 0));
-      const incomplete = items.length < summary.providers.length;
+      const { items, remaining, amount } = paidRows(summary.providers, options, summary);
+      if (!items.length) return null;
       return (
-        <Section module={module} meta={`${count(items.length)} 个供应商`}>
+        <Section module={module} meta={`${count(items.length + remaining)} 个供应商`}>
           <div className="receipt-line-list grid gap-1">
             {items.map((provider, index) => <ProviderRow key={`${provider.id}-${index}`} provider={provider} options={options} summary={summary} />)}
-            {!items.length && <p className="m-0 py-1 text-center text-[22px] text-(--receipt-muted)">暂无供应商调用</p>}
-            {incomplete && remainder > 0 && (
-              <div className="flex items-baseline justify-between gap-3 pt-1 text-[20px] text-(--receipt-muted)">
-                <span>其余供应商费用</span><span className="shrink-0 [font-family:var(--receipt-font-values)]">{money(remainder)}</span>
-              </div>
-            )}
+            <Remainder label="其余供应商费用" remaining={remaining} amount={amount} />
           </div>
         </Section>
       );
@@ -498,10 +498,10 @@ export default function Receipt({ options, summary, selection, extensionData, ex
     >
       <header className="receipt-header border-b-2 border-(--receipt-rule) pb-8">
         <span id="receipt-brand" className="block text-[24px] font-[550] tracking-[.06em] [font-family:var(--receipt-font-brand)]">{options.brand}</span>
-        <h2 id="receipt-title-text" className="my-6 text-[48px] leading-tight font-[650] tracking-[-.04em] [overflow-wrap:anywhere] [font-family:var(--receipt-font-title)]">{title}</h2>
-        <div className="receipt-period-row flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 text-[24px] text-(--receipt-muted) [font-family:var(--receipt-font-period)]">
+        <h2 id="receipt-title-text" className="my-6 text-[76px] leading-tight font-[650] tracking-[-.04em] [overflow-wrap:anywhere] [font-family:var(--receipt-font-title)]">{title}</h2>
+        <div className="receipt-period-row flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 text-[18px] text-(--receipt-muted) [font-family:var(--receipt-font-period)]">
           <span>账单周期</span>
-          <span id="receipt-period-text" className="text-[22px]">{summary ? periodText(summary, selection) : loadError ? "—" : "读取中"}</span>
+          <span id="receipt-period-text" className="max-w-full whitespace-nowrap" data-fit-number>{summary ? periodText(summary, selection) : loadError ? "—" : "读取中"}</span>
         </div>
       </header>
       <div id="receipt-sections" className="receipt-sections">

@@ -1,5 +1,11 @@
 import type { ComponentType } from "react";
 import { Bot, Box } from "lucide-react";
+import {
+  SiAlmalinux, SiAlpinelinux, SiAndroid, SiApple, SiArchlinux, SiBun, SiCentos, SiDebian,
+  SiDeepin, SiDeno, SiFedora, SiFreebsd, SiGentoo, SiKalilinux, SiLinux, SiLinuxmint,
+  SiManjaro, SiNixos, SiNodedotjs, SiOpensuse, SiPopos, SiRedhat, SiRockylinux, SiUbuntu,
+} from "react-icons/si";
+import Windows from "@lobehub/icons/es/Microsoft/components/Mono.js";
 import DeepSeek from "@lobehub/icons/es/DeepSeek/components/Mono.js";
 import Claude from "@lobehub/icons/es/Claude/components/Mono.js";
 import ClaudeCode from "@lobehub/icons/es/ClaudeCode/components/Mono.js";
@@ -76,6 +82,41 @@ const fallbackIcons: Record<BrandKind, BrandIcon> = {
   provider: Box,
 };
 
+const platforms: Array<[RegExp, BrandResolution]> = [
+  [/^(?:(?:microsoft )?windows(?: nt| server)?|win(?:32|64|10|11))$/, { key: "Windows", Icon: Windows }],
+  [/^(?:mac ?os(?: x)?|os x|darwin|ios|ipados)$/, { key: "Apple", Icon: SiApple }],
+  [/^android$/, { key: "Android", Icon: SiAndroid }],
+  [/^freebsd$/, { key: "FreeBSD", Icon: SiFreebsd }],
+  [/^(?:gnu )?linux$/, { key: "Linux", Icon: SiLinux }],
+  [/^ubuntu$/, { key: "Ubuntu", Icon: SiUbuntu }],
+  [/^debian(?: gnu linux)?$/, { key: "Debian", Icon: SiDebian }],
+  [/^arch(?: ?linux)?$/, { key: "ArchLinux", Icon: SiArchlinux }],
+  [/^fedora(?: linux)?$/, { key: "Fedora", Icon: SiFedora }],
+  [/^centos(?: stream| linux)?$/, { key: "CentOS", Icon: SiCentos }],
+  [/^(?:red ?hat(?: enterprise linux)?|rhel)$/, { key: "RedHat", Icon: SiRedhat }],
+  [/^open ?suse(?: leap| tumbleweed)?$/, { key: "openSUSE", Icon: SiOpensuse }],
+  [/^linux ?mint$/, { key: "LinuxMint", Icon: SiLinuxmint }],
+  [/^manjaro(?: linux)?$/, { key: "Manjaro", Icon: SiManjaro }],
+  [/^alpine(?: ?linux)?$/, { key: "AlpineLinux", Icon: SiAlpinelinux }],
+  [/^kali(?: ?linux)?$/, { key: "KaliLinux", Icon: SiKalilinux }],
+  [/^gentoo(?: linux)?$/, { key: "Gentoo", Icon: SiGentoo }],
+  [/^nix ?os$/, { key: "NixOS", Icon: SiNixos }],
+  [/^pop! ?os$/, { key: "Pop!_OS", Icon: SiPopos }],
+  [/^rocky ?linux$/, { key: "RockyLinux", Icon: SiRockylinux }],
+  [/^alma ?linux$/, { key: "AlmaLinux", Icon: SiAlmalinux }],
+  [/^deepin$/, { key: "Deepin", Icon: SiDeepin }],
+  [/^bun(?: ?js| shell| runtime| exe)?$/, { key: "Bun", Icon: SiBun }],
+  [/^node(?: ?js| exe)?$/, { key: "Node.js", Icon: SiNodedotjs }],
+  [/^deno(?: ?js| exe)?$/, { key: "Deno", Icon: SiDeno }],
+];
+
+function platformBrand(value: string): BrandResolution | undefined {
+  const label = value.slice(value.lastIndexOf("的") + 1).trim().replaceAll("-", " ");
+  const name = normalize(label);
+  const unversioned = normalize(label.replace(/[_ /@]?v?\d+(?:\.\d+)*(?:\s+(?:lts|pro|home|enterprise))?$/i, ""));
+  return platforms.find(([pattern]) => pattern.test(name) || pattern.test(unversioned))?.[1];
+}
+
 const agentPatterns: Array<{ key: keyof typeof icons; aliases: string[] }> = [
   { key: "ClaudeCode", aliases: ["claudecode", "claude-code", "claude code"] },
   { key: "GeminiCLI", aliases: ["geminicli", "gemini-cli", "gemini cli"] },
@@ -143,6 +184,7 @@ const providerPatterns: Array<{ key: keyof typeof icons; aliases: string[] }> = 
 function normalize(value: string): string {
   return value.trim().toLocaleLowerCase().replace(/[\u2010-\u2015_./:@|]+/g, " ").replace(/\s+/g, " ");
 }
+
 function candidates(value: string): string[] {
   const normalized = normalize(value);
   const parts = value.trim().split(/[\/:@|]+/).map(normalize).filter(Boolean);
@@ -169,10 +211,15 @@ function findBrand(kind: BrandKind, values: string[]): keyof typeof icons | unde
 }
 
 export function resolveBrand(kind: BrandKind, name: string, hint?: string): BrandResolution {
-  const nameValues = candidates(name);
-  const hintValues = hint ? candidates(hint) : [];
-  const key = findBrand(kind, nameValues) ?? findBrand(kind, hintValues);
-  if (key) return { key, Icon: icons[key] };
+  for (const value of [name, hint]) {
+    if (!value) continue;
+    const key = findBrand(kind, candidates(value));
+    if (key) return { key, Icon: icons[key] };
+    if (kind !== "model") {
+      const platform = platformBrand(value);
+      if (platform) return platform;
+    }
+  }
   return { key: kind, Icon: fallbackIcons[kind] };
 }
 
