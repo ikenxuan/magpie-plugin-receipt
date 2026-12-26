@@ -8,6 +8,7 @@ import { chromium, type Locator, type Page } from "playwright-core";
 import { startReceiptServer } from "../src/server.ts";
 import { RECEIPT_THEMES } from "../web/domain/core.ts";
 import { magpieBaseStyles } from "./fixtures/magpie-base.ts";
+import { sampleSvgPathFill } from "./fixtures/svg-path.ts";
 
 const upstreamIcon = (shapes: string) => ({
   src: `data:image/svg+xml;base64,${Buffer.from(
@@ -241,7 +242,15 @@ async function copiedStampPixels(page: Page) {
     const stamps = [...receipt.querySelectorAll<HTMLElement>(".receipt-stamp")].map((stamp) => {
       const box = stamp.getBoundingClientRect();
       const glyphs = [...stamp.querySelectorAll<SVGGeometryElement>("[data-stamp-glyph] path")].map(
-        (glyph) => ({ glyph, inverse: glyph.getScreenCTM()!.inverse() }),
+        (glyph) => ({
+          glyph,
+          geometry: new Path2D(glyph.getAttribute("d") || ""),
+          fillRule:
+            getComputedStyle(glyph).fillRule === "evenodd"
+              ? ("evenodd" as const)
+              : ("nonzero" as const),
+          inverse: glyph.getScreenCTM()!.inverse(),
+        }),
       );
       const left = Math.max(
         0,
@@ -268,9 +277,10 @@ async function copiedStampPixels(page: Page) {
           const pixel = sampler.pixel(column, row);
           tonalError = Math.max(tonalError, pixel.error);
           if (
-            !glyphs.some(({ glyph, inverse }) =>
-              glyph.isPointInFill(point.matrixTransform(inverse)),
-            )
+            !glyphs.some(({ geometry, fillRule, inverse }) => {
+              const local = point.matrixTransform(inverse);
+              return context.isPointInPath(geometry, local.x, local.y, fillRule);
+            })
           )
             continue;
           if (pixel.coverage > 0.9) printed += 1;
@@ -282,9 +292,10 @@ async function copiedStampPixels(page: Page) {
               new DOMPoint(point.x, point.y - bounds.height / canvas.height),
               new DOMPoint(point.x, point.y + bounds.height / canvas.height),
             ].every((neighbor) =>
-              glyphs.some(({ glyph, inverse }) =>
-                glyph.isPointInFill(neighbor.matrixTransform(inverse)),
-              ),
+              glyphs.some(({ geometry, fillRule, inverse }) => {
+                const local = neighbor.matrixTransform(inverse);
+                return context.isPointInPath(geometry, local.x, local.y, fillRule);
+              }),
             )
           )
             missingInk += 1;
@@ -395,11 +406,12 @@ test("receipt stamps preserve outlines and thermal texture in every light and da
   await page.locator('#receipt .receipt-stamp[data-brand="Codex"]').waitFor();
   for (const name of ["Local Tool", "Local Cloud"]) {
     const path = page.locator(`#receipt .receipt-stamp[title="${name}"] [data-stamp-glyph] > path`);
-    const shape = await path.evaluate((element: SVGPathElement) => ({
-      center: element.isPointInFill(new DOMPoint(16.5, 16.5)),
-      margin: element.isPointInFill(new DOMPoint(1.5, 1.5)),
-      edge: element.isPointInFill(new DOMPoint(7.5, 16.5)),
-    }));
+    await path.waitFor({ state: "visible" });
+    const shape = await path.evaluate(sampleSvgPathFill, {
+      center: [16.5, 16.5],
+      margin: [1.5, 1.5],
+      edge: [7.5, 16.5],
+    });
     assert.deepEqual(
       shape,
       { center: true, margin: false, edge: name === "Local Cloud" },
@@ -407,28 +419,34 @@ test("receipt stamps preserve outlines and thermal texture in every light and da
     );
   }
   for (const name of ["Pale Badge", "Dark Badge"]) {
-    const shape = await page
-      .locator(`#receipt .receipt-stamp[title="${name}"] [data-stamp-glyph] > path`)
-      .evaluate((element: SVGPathElement) => ({
-        center: element.isPointInFill(new DOMPoint(16.5, 16.5)),
-        corner: element.isPointInFill(new DOMPoint(0.5, 0.5)),
-        background: element.isPointInFill(new DOMPoint(3.5, 16.5)),
-        outline: element.isPointInFill(new DOMPoint(24.5, 16.5)),
-      }));
+    const path = page.locator(`#receipt .receipt-stamp[title="${name}"] [data-stamp-glyph] > path`);
+    await path.waitFor({ state: "visible" });
+    const shape = await path.evaluate(sampleSvgPathFill, {
+      center: [16.5, 16.5],
+      corner: [0.5, 0.5],
+      background: [3.5, 16.5],
+      outline: [24.5, 16.5],
+    });
     assert.deepEqual(
       shape,
       { center: false, corner: false, background: false, outline: true },
       `${name} must preserve its linework instead of printing the badge background`,
     );
   }
-  const codexShape = await page
-    .locator('#receipt .receipt-stamp[data-brand="Codex"] [data-stamp-glyph] path')
-    .evaluate((element: SVGPathElement) => ({
+  const codexPath = page.locator(
+    '#receipt .receipt-stamp[data-brand="Codex"] [data-stamp-glyph] path',
+  );
+  await codexPath.waitFor({ state: "visible" });
+  const codexShape = {
+    ...(await codexPath.evaluate((element: SVGPathElement) => ({
       fillRule: getComputedStyle(element).fillRule,
       clipRule: element.getAttribute("clip-rule"),
-      body: element.isPointInFill(new DOMPoint(12, 12)),
-      terminalCutout: element.isPointInFill(new DOMPoint(14, 15.4)),
-    }));
+    }))),
+    ...(await codexPath.evaluate(sampleSvgPathFill, {
+      body: [12, 12],
+      terminalCutout: [14, 15.4],
+    })),
+  };
   assert.deepEqual(codexShape, {
     fillRule: "evenodd",
     clipRule: "evenodd",
