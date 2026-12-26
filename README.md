@@ -28,9 +28,9 @@
 2. 例如，将多个供应商的 DeepSeek ID 归为 `deepseek`，自动匹配 `deepseek-flash`。核对模型资料、单价和区间估算，也可在“计价方式”中按供应商选择官方模型或保留上游原始费用。
 3. 点击“添加归并规则”，小票会合并对应的调用量、Token 和费用。修改时，在“已保存的模型归并”中展开对应规则即可就地编辑、保存或删除，支持同时展开多条规则独立编辑。
 
-“选择模型 ID”和“计价方式”均采用分组虚拟列表，显示图标和说明，可按模型 ID、供应商或说明搜索。图标未能精确匹配时会尝试模糊匹配。
+“选择模型 ID”和“计价方式”均采用分组虚拟列表，显示彩色图标和说明，可按模型 ID、供应商或说明搜索。图标未能精确匹配时会尝试模糊匹配。小票预览和导出的应用、模型及供应商图标跟随票面文字颜色，优先使用本地单色图标；未识别的应用和供应商会尝试从上游图片提取轮廓，无法提取时使用通用图标。
 
-数据源固定为 BaseLLM 的[供应商目录](https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/vendors.json)、[模型目录](https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/models.json)和[价格表](https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json)，不支持自定义地址。将鼠标悬停在“模型目录与价格”的刷新按钮上可查看三个接口的文件名和用途，点击即可重新请求并按 New API 的 `billing_expr` 重算费用。插件通过本地服务读取并缓存数据；独立 Web 应用由浏览器直接请求。
+数据源固定为 BaseLLM 的[供应商目录](https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/vendors.json)、[模型目录](https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/models.json)和[价格表](https://basellm.github.io/llm-metadata/api/newapi/ratio_config-v1-base.json)，不支持自定义地址。悬停在“模型目录与价格”的刷新按钮上可查看三个接口的文件名和用途。点击文件名在新标签页打开 JSON，点击刷新按钮则重新请求并按 New API 的 `billing_expr` 重算费用。插件通过本地服务读取并缓存数据；独立 Web 应用由浏览器直接请求。
 
 价格按汇总用量估算。时段定价使用当前时间计算，不能从日汇总还原逐次请求的时间、上下文和历史费率。需核对实际账单时，请选择“保留上游原始费用”。
 
