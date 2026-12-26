@@ -9,6 +9,7 @@ import { startReceiptServer } from "../src/server.ts";
 import { RECEIPT_THEMES } from "../web/domain/core.ts";
 import { magpieBaseStyles } from "./fixtures/magpie-base.ts";
 import { sampleSvgPathFill } from "./fixtures/svg-path.ts";
+import { capturePrintPixels, comparePrintPixels } from "./fixtures/thermal-pixels.ts";
 
 const upstreamIcon = (shapes: string) => ({
   src: `data:image/svg+xml;base64,${Buffer.from(
@@ -462,32 +463,36 @@ test("receipt stamps preserve outlines and thermal texture in every light and da
       await panel.getByText(mode === "dark" ? "深色模式" : "浅色模式", { exact: true }).click();
       const result = await page.locator("#receipt").evaluate((receipt) => {
         const ink = getComputedStyle(receipt).color;
+        const content = receipt.querySelector<HTMLElement>(":scope > .receipt-print-content")!;
+        const printStyle = getComputedStyle(content);
         const stamps = [...receipt.querySelectorAll<HTMLElement>(".receipt-stamp")];
         return {
           ink: getComputedStyle(receipt).getPropertyValue("--receipt-ink"),
+          print: {
+            enabled: receipt.getAttribute("data-thermal-texture"),
+            texture: content.dataset.printTexture,
+            mask: printStyle.maskImage.startsWith('url("data:image/svg+xml,'),
+            mode: printStyle.maskMode,
+            size: printStyle.maskSize,
+          },
           brands: stamps.map((stamp) => stamp.dataset.brand ?? ""),
-          patternIds: stamps.map((stamp) => stamp.querySelector("pattern")?.id),
           mismatches: stamps
             .filter((stamp) => {
               const svg = stamp.querySelector<SVGSVGElement>(":scope > svg");
-              const pattern = svg?.querySelector<SVGPatternElement>(":scope > defs > pattern");
-              const texture = pattern?.querySelector("path");
               const glyph = svg?.querySelector<SVGGElement>(":scope > g[data-stamp-glyph]");
               const path = glyph?.querySelector("path");
               const vector = glyph?.querySelector(":scope > svg");
               return (
                 !svg ||
-                svg.dataset.printTexture !== "thermal" ||
-                !pattern ||
-                pattern.getAttribute("patternUnits") !== "objectBoundingBox" ||
-                !texture ||
-                getComputedStyle(texture).fill !== ink ||
+                svg.dataset.printTexture !== "none" ||
                 !glyph ||
-                glyph.getAttribute("fill") !== `url(#${pattern.id})` ||
+                glyph.getAttribute("fill") !== "currentColor" ||
                 !path ||
-                !getComputedStyle(path).fill.includes(pattern.id) ||
-                (vector && vector.getAttribute("fill") !== `url(#${pattern.id})`) ||
-                stamp.querySelector("mask, filter, image, img, [opacity], [fill-opacity]") ||
+                getComputedStyle(path).fill !== ink ||
+                (vector && vector.getAttribute("fill") !== "currentColor") ||
+                stamp.querySelector(
+                  "pattern, mask, filter, image, img, [opacity], [fill-opacity]",
+                ) ||
                 stamp.childElementCount !== 1 ||
                 getComputedStyle(stamp).filter !== "none" ||
                 getComputedStyle(stamp).opacity !== "1"
@@ -497,6 +502,13 @@ test("receipt stamps preserve outlines and thermal texture in every light and da
         };
       });
       assert.equal(result.ink, theme[mode].ink);
+      assert.deepEqual(result.print, {
+        enabled: "true",
+        texture: "thermal",
+        mask: true,
+        mode: "alpha",
+        size: "8px 8px",
+      });
       assert.deepEqual(result.brands.sort(), [
         "Codex",
         "DeepSeek",
@@ -509,7 +521,6 @@ test("receipt stamps preserve outlines and thermal texture in every light and da
         "provider",
         "provider",
       ]);
-      assert.equal(new Set(result.patternIds).size, result.brands.length);
       assert.deepEqual(result.mismatches, [], `${theme.name} ${mode} must print in receipt ink`);
       if (process.env.RECEIPT_SCREENSHOTS && theme.id === "classic") {
         await mkdir(process.env.RECEIPT_SCREENSHOTS, { recursive: true });
@@ -561,6 +572,115 @@ test("receipt stamps preserve outlines and thermal texture in every light and da
       }
     }
   }
+});
+
+test("thermal printing covers text, chart, barcode and icons in PNG while preserving the paper and saved toggle", async (context) => {
+  const { browserContext, base, bridge } = await isolatedPlugin(context);
+  const page = await browserContext.newPage();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(`
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write: async ([item]) => {
+        window.copiedPng = await item.getType("image/png");
+      } },
+    });
+  `);
+  await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
+  await page.locator("#receipt .receipt-stamp").first().waitFor();
+  const content = page.locator("#receipt > .receipt-print-content");
+  const appearance = page.locator('[data-settings-tab="appearance"]');
+  const texture = page.getByRole("switch", { name: "热敏打印纹理", exact: true });
+  const setTexture = async (enabled: boolean) => {
+    await appearance.click();
+    if ((await texture.isChecked()) !== enabled) {
+      await texture.focus();
+      await texture.press("Space");
+    }
+    await page.waitForFunction((expected) => {
+      const saved = JSON.parse(sessionStorage.getItem("options") || "{}");
+      const receipt = document.querySelector<HTMLElement>("#receipt");
+      const content = receipt?.querySelector<HTMLElement>(":scope > .receipt-print-content");
+      return (
+        saved.thermalTexture === expected &&
+        receipt?.dataset.thermalTexture === String(expected) &&
+        content?.dataset.printTexture === (expected ? "thermal" : "none")
+      );
+    }, enabled);
+    assert.equal(await texture.isChecked(), enabled);
+    assert.equal(
+      await content.evaluate((node) => getComputedStyle(node).maskImage !== "none"),
+      enabled,
+    );
+  };
+  const capture = async (key: string) => {
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    if (process.env.RECEIPT_SCREENSHOTS) {
+      await mkdir(process.env.RECEIPT_SCREENSHOTS, { recursive: true });
+      for (const [name, selector] of Object.entries({
+        text: ".total-cost",
+        chart: ".module-trend",
+        barcode: "#barcode-wrap",
+      })) {
+        await page.locator(`#receipt ${selector}`).screenshot({
+          path: path.join(process.env.RECEIPT_SCREENSHOTS, `receipt-thermal-${key}-${name}.png`),
+          animations: "disabled",
+        });
+      }
+    }
+    await page.locator('[data-settings-tab="export"]').click();
+    await page.evaluate(() => {
+      delete (window as typeof window & { copiedPng?: Blob }).copiedPng;
+    });
+    await page.getByRole("button", { name: "复制渲染图片" }).click();
+    await page.waitForFunction(
+      () => (window as typeof window & { copiedPng?: Blob }).copiedPng instanceof Blob,
+      undefined,
+      { timeout: 15_000 },
+    );
+    const size = await page.evaluate(capturePrintPixels, key);
+    assert.equal(size.width, 1440);
+    assert.ok(size.height > 0);
+  };
+  await appearance.click();
+  assert.equal(await texture.isChecked(), true, "thermal printing should be enabled by default");
+  await setTexture(false);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("#receipt .receipt-stamp").first().waitFor();
+  await appearance.click();
+  assert.equal(await texture.isChecked(), false, "disabled texture must survive a reload");
+  for (const mode of ["light", "dark"]) {
+    await appearance.click();
+    await page.getByText(mode === "dark" ? "深色模式" : "浅色模式", { exact: true }).click();
+    await setTexture(false);
+    await capture(`${mode}-off`);
+    await setTexture(true);
+    await capture(`${mode}-on`);
+    const result = await page.evaluate(comparePrintPixels, mode);
+    assert.equal(result.sameSize, true, `${mode} texture must not alter the PNG dimensions`);
+    for (const [name, region] of Object.entries(result.regions)) {
+      assert.equal(region.sameBounds, true, `${mode} ${name} texture must not move content`);
+      assert.equal(region.opaque, true, `${mode} ${name} must retain an opaque paper background`);
+      if (name === "paper")
+        assert.equal(region.changed, 0, `${mode} texture must not draw an overlay on the paper`);
+      else {
+        assert.ok(region.changed > 4, `${mode} ${name} must visibly acquire thermal gaps in PNG`);
+        assert.ok(
+          region.sourceInk > 4 && region.retainedInk > region.sourceInk / 2,
+          `${mode} ${name} must retain its original ink and shape`,
+        );
+        assert.ok(
+          region.unexpectedInk <= region.sourceInk * 0.02,
+          `${mode} ${name} may only remove ink toward the paper color`,
+        );
+      }
+    }
+  }
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("#receipt .receipt-stamp").first().waitFor();
+  await appearance.click();
+  assert.equal(await texture.isChecked(), true, "enabled texture must survive a reload");
+  assert.equal(await content.getAttribute("data-print-texture"), "thermal");
 });
 
 test("add and restore a priced rule in an isolated receipt page", async (context) => {

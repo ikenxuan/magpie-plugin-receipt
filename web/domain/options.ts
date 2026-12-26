@@ -17,6 +17,7 @@ export type ReceiptOptions = {
   paper: string;
   ink: string;
   accent: string;
+  thermalTexture: boolean;
   currency: string;
   decimals: number;
   barcodeHeight: number;
@@ -44,6 +45,7 @@ export const DEFAULT_OPTIONS: ReceiptOptions = {
   paper: "#f8f4ec",
   ink: "#282821",
   accent: "#ad593f",
+  thermalTexture: true,
   currency: "auto",
   decimals: 4,
   barcodeHeight: 128,

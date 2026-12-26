@@ -13,6 +13,7 @@ import {
   Radio,
   RadioGroup,
   Select,
+  Switch,
   parseColor,
 } from "@heroui/react";
 import type { JSX } from "react";
@@ -172,6 +173,18 @@ export default function AppearanceControls({
             </Radio>
           </div>
         </RadioGroup>
+        <Switch
+          isSelected={options.thermalTexture}
+          onChange={(thermalTexture) => update({ thermalTexture })}
+        >
+          <Switch.Content>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+            热敏打印纹理
+          </Switch.Content>
+          <Description>给文字、图标、图表和条码添加细微的断墨效果，纸面保持不变。</Description>
+        </Switch>
       </section>
       <section aria-label="票面配色" className="grid min-w-0 gap-3">
         <h2 className="m-0 text-base font-medium">票面配色</h2>

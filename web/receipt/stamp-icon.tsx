@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { resolveBrand, type BrandKind } from "../models/brands.ts";
 import { STAMP_GRID } from "./stamps.ts";
+import { THERMAL_PATTERN_PATH, useLocalPrintTexture } from "./thermal-print.tsx";
 
 export function StampIcon({
   kind,
@@ -16,9 +17,10 @@ export function StampIcon({
   size?: number;
 }) {
   const patternId = `receipt-print-${useId().replaceAll(":", "")}`;
+  const localTexture = useLocalPrintTexture();
   const brand = resolveBrand(kind, name, hint);
   const Icon = brand.Icon;
-  const paint = `url(#${patternId})`;
+  const paint = localTexture ? `url(#${patternId})` : "currentColor";
   return (
     <span
       aria-hidden="true"
@@ -32,24 +34,22 @@ export function StampIcon({
         height={size}
         viewBox={`0 0 ${STAMP_GRID} ${STAMP_GRID}`}
         fill="currentColor"
-        data-print-texture="thermal"
+        data-print-texture={localTexture ? "thermal" : "none"}
       >
-        <defs>
-          <pattern
-            id={patternId}
-            width={0.25}
-            height={0.25}
-            patternUnits="objectBoundingBox"
-            viewBox="0 0 8 8"
-            preserveAspectRatio="none"
-          >
-            <path
-              fill="currentColor"
-              fillRule="evenodd"
-              d="M0 0H8V3.75H0ZM0 4H8V7.75H0ZM1 1h.65v.65H1ZM5.25 2.25h.55v.6h-.55ZM3 5h.6v.65H3ZM6.5 6.25h.5v.55h-.5Z"
-            />
-          </pattern>
-        </defs>
+        {localTexture && (
+          <defs>
+            <pattern
+              id={patternId}
+              width={0.25}
+              height={0.25}
+              patternUnits="objectBoundingBox"
+              viewBox="0 0 8 8"
+              preserveAspectRatio="none"
+            >
+              <path fill="currentColor" fillRule="evenodd" d={THERMAL_PATTERN_PATH} />
+            </pattern>
+          </defs>
+        )}
         <g data-stamp-glyph fill={paint}>
           {brand.key === kind && path ? (
             <path d={path} shapeRendering="crispEdges" />

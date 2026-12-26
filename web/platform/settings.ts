@@ -135,6 +135,10 @@ export async function loadSettings(bridge: Bridge) {
     paper: themePalette?.paper || color(source.paper, DEFAULT_OPTIONS.paper),
     ink: themePalette?.ink || color(source.ink, DEFAULT_OPTIONS.ink),
     accent: themePalette?.accent || color(source.accent, DEFAULT_OPTIONS.accent),
+    thermalTexture:
+      typeof source.thermalTexture === "boolean"
+        ? source.thermalTexture
+        : DEFAULT_OPTIONS.thermalTexture,
     barcodeHeight: Math.min(
       240,
       Math.max(64, Number(source.barcodeHeight) || DEFAULT_OPTIONS.barcodeHeight),
