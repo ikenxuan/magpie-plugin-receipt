@@ -1,6 +1,7 @@
 import "./style.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Link, Spinner } from "@heroui/react";
 import {
   RECEIPT_BASE_WIDTH, applyModelPricing, customFontFamily,
   fontMimeForAsset, getPeriodRange, normalizeModelCatalog, summarizeUsage,
@@ -21,7 +22,7 @@ const MAX_IMAGE_SIDE = 16_384;
 const MAX_IMAGE_PIXELS = 40_000_000;
 
 function Loading({ error }: { error: string }) {
-  return <main className="grid min-h-dvh w-full place-content-center gap-3 bg-background px-5 text-center text-foreground"><div className="mx-auto size-9 animate-spin rounded-full border-2 border-separator border-t-accent motion-reduce:animate-none" role="status" aria-label="正在载入" /><h1 className="m-0 text-lg font-semibold">费用小票</h1><p role="alert" className="m-0 max-w-xl break-words text-sm text-muted">{error}</p><a href="./" className="min-h-11 text-sm text-accent">重新打开</a></main>;
+  return <main className="grid min-h-dvh w-full place-content-center justify-items-center gap-3 bg-background px-5 text-center text-foreground"><Spinner color="accent" size="lg" aria-label="正在载入" /><h1 className="m-0 text-lg font-semibold">费用小票</h1><p role="alert" className="m-0 max-w-xl break-words text-sm text-muted">{error}</p><Link href="./">重新打开</Link></main>;
 }
 
 function App() {

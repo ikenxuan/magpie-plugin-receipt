@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,6 +67,40 @@ test("standalone Web app renders examples, imports usage and persists settings",
   assert.match(await page.locator(".module-models").innerText(), /deepseek|claude/i, "example model usage should be visible");
   assert.match(await page.locator("body").innerText(), /示例/);
   await page.waitForFunction(() => document.querySelector("#connection-indicator")?.getAttribute("data-state") === "live");
+
+  const screenshotDirectory = process.env.RECEIPT_SCREENSHOTS;
+  if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
+  await page.locator('[data-settings-tab="appearance"]').click();
+  const paperPicker = page.getByRole("button", { name: /纸张/ }).first();
+  await paperPicker.click();
+  await page.getByRole("slider").first().waitFor();
+  assert.equal(await page.getByRole("textbox", { name: "纸张十六进制颜色" }).count(), 1);
+  if (screenshotDirectory) {
+    await page.screenshot({ path: path.join(screenshotDirectory, "receipt-color-picker-open-1440.png") });
+  }
+  await page.getByRole("textbox", { name: "纸张十六进制颜色" }).fill("#334455");
+  await page.getByRole("textbox", { name: "纸张十六进制颜色" }).press("Enter");
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("receipt-options") || "{}").paper === "#334455");
+  await page.locator('[aria-label="选择颜色 #f3f4f6"]').click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("receipt-options") || "{}").paper === "#f3f4f6");
+  if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, "receipt-color-picker-1440.png"), fullPage: true });
+  await page.keyboard.press("Escape");
+
+  await page.locator('[data-settings-tab="overview"]').click();
+  await page.locator('[data-period="month"]').click();
+  assert.equal(await page.locator('[data-period="month"]').getAttribute("data-selected"), "true");
+  await page.getByRole("button", { name: "指定日期或日期区间" }).click();
+  assert.ok(await page.getByRole("spinbutton").count() >= 3, "HeroUI date fields should expose editable date segments");
+  const datePicker = page.locator('[data-slot="date-picker-trigger"]');
+  await datePicker.click();
+  await page.getByRole("grid", { name: "选择统计日期" }).waitFor();
+  await page.keyboard.press("Escape");
+  const dateRangePicker = page.locator('[data-slot="date-range-picker-trigger"]');
+  await dateRangePicker.click();
+  await page.getByRole("grid", { name: "选择统计日期区间" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator('[data-settings-tab="overview"]').click();
+
   await page.locator('[role="tab"][data-settings-tab="models"]').click();
   await page.waitForFunction(() => [...document.querySelectorAll("#model-price-source-status")].some((node) => node.textContent?.includes("1 个官方价格模型")));
   for (const endpoint of endpoints.keys()) assert.ok(requestedMetadata.has(endpoint), `missing metadata request ${endpoint}`);
@@ -116,7 +150,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
       }],
     }],
   };
-  await page.locator("#usage-file").setInputFiles({
+  await page.locator('input[type="file"]').first().setInputFiles({
     name: "gateway-usage.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(imported)),

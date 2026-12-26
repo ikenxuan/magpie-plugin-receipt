@@ -509,7 +509,7 @@ export default function Receipt({ options, summary, selection, extensionData, ex
           <ReceiptSection key={module.id} module={module} options={options} summary={summary} extensionData={extensionData} extensionErrors={extensionErrors} />
         )) : (
           <div className="grid min-h-[320px] content-center justify-items-center gap-4 text-center">
-            {!summary && !loadError && <Spinner className="motion-reduce:animate-none" color="current" size="xl" />}
+            {!summary && !loadError && <Spinner color="current" size="xl" />}
             <p className="text-[36px] font-[550]">{summary ? "小票内容已隐藏" : loadError ? "无法读取网关用量" : "正在读取网关账单"}</p>
             {summary && <small className="text-[24px]">在模块设置中重新启用一个数据模块</small>}
           </div>

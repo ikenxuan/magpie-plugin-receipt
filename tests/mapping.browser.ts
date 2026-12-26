@@ -146,6 +146,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
     await modelTab.click();
     await page.locator('[aria-label="deepseek 上游模型 ID"]').waitFor();
+    if (screenshotName) await screenshot(screenshotName);
     assert.equal(await page.locator(".settings-panel:visible").count(), 1,
       `${width}px should render only the selected settings panel`);
     const layout = await page.evaluate(() => {
@@ -153,14 +154,24 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       const controls = document.querySelector(".sidebar")?.getBoundingClientRect();
       const viewport = window.innerWidth;
       const scrollWidth = document.scrollingElement?.scrollWidth || document.documentElement.scrollWidth;
+      const overflowing = [...document.querySelectorAll<HTMLElement>("body *")]
+        .map((node) => ({ node, rect: node.getBoundingClientRect() }))
+        .filter(({ node, rect }) => rect.width && (rect.left < -1 || rect.right > viewport + 1))
+        .slice(0, 24)
+        .map(({ node, rect }) => {
+          const styles = getComputedStyle(node);
+          const parent = node.parentElement?.getBoundingClientRect();
+          return `${node.tagName.toLowerCase()}${node.getAttribute("data-slot") ? `[data-slot=${node.getAttribute("data-slot")}]` : ""} ${Math.round(rect.left)}..${Math.round(rect.right)} ${styles.width}/${styles.minWidth} parent ${Math.round(parent?.left ?? 0)}..${Math.round(parent?.right ?? 0)} ${node.textContent?.trim().slice(0, 48)}`;
+        });
       return {
         viewport,
         scrollWidth,
         frame: frame && { left: frame.left, right: frame.right, width: frame.width, top: frame.top },
         controls: controls && { left: controls.left, right: controls.right, width: controls.width, top: controls.top },
+        overflowing,
       };
     });
-    assert.ok(layout.scrollWidth <= layout.viewport + 1, `${width}px page overflows horizontally`);
+    assert.ok(layout.scrollWidth <= layout.viewport + 1, `${width}px page overflows horizontally: ${layout.overflowing.join(" | ")}`);
     assert.ok(layout.frame, `receipt-frame is visible at ${width}px`);
     assert.ok(layout.controls, `controls are visible at ${width}px`);
     assert.ok(layout.frame.left >= -1 && layout.frame.right <= layout.viewport + 1, `receipt-frame exceeds ${width}px viewport`);
@@ -212,14 +223,13 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       assert.equal(await page.locator(".settings-panel:visible").count(), 1,
         `${tabId} should display only its own settings`);
       const selectedTabId = await page.locator(`[role="tab"][data-settings-tab="${tabId}"]`).getAttribute("id");
-      const panelTabId = await page.locator(".settings-panel:visible").getAttribute("aria-labelledby");
+      const panelTabId = await page.locator('[role="tabpanel"]:visible').getAttribute("aria-labelledby");
       assert.ok(tabLabels.has(tabId), `Unexpected settings key: ${tabId}`);
       assert.equal(panelTabId, selectedTabId, `${tabId} should activate its matching settings panel`);
       const tabScrollWidth = await page.evaluate(() => document.scrollingElement?.scrollWidth || document.documentElement.scrollWidth);
       assert.ok(tabScrollWidth <= width + 1, `${tabId} overflows horizontally at ${width}px`);
     }
     await modelTab.click();
-    if (screenshotName) await screenshot(screenshotName);
   };
 
   await screenshot("receipt-model-1440.png");
@@ -296,7 +306,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   for (const period of ["month", "all"]) {
     await page.locator(`[data-period="${period}"]`).click();
     await page.waitForFunction((selectedPeriod) => (
-      document.querySelector(`[data-period="${selectedPeriod}"]`)?.getAttribute("aria-pressed") === "true"
+      document.querySelector(`[data-period="${selectedPeriod}"]`)?.getAttribute("data-selected") === "true"
       && (document.querySelector("#connection-indicator") as HTMLElement | null)?.dataset.state === "live"
     ), period);
     const labels = await page.locator(".trend-label").evaluateAll((nodes) => nodes

@@ -1,17 +1,13 @@
 import { useEffect, useMemo, useState, type JSX } from "react";
 import {
-  AlertTriangle,
   Check,
-  ChevronDown,
-  LoaderCircle,
   Pencil,
   Plus,
   RefreshCw,
-  Search,
   Trash2,
-  X,
 } from "lucide-react";
 import {
+  Alert,
   Button,
   Card,
   Chip,
@@ -23,6 +19,9 @@ import {
   ListBox,
   ListLayout,
   Separator,
+  Spinner,
+  Tag,
+  TagGroup,
   TextField,
   Virtualizer,
 } from "@heroui/react";
@@ -187,30 +186,27 @@ function ModelIdTags({
   label: string;
   onRemove: (id: string) => void;
 }): JSX.Element {
+  const tags = ids.map((id) => ({ id }));
+
   return (
-    <div aria-label={label} className="flex min-w-0 flex-wrap gap-2" role="list">
-      {ids.map((id) => (
-        <Chip
-          className="max-w-full gap-1.5 border border-accent/20 bg-accent-soft px-2 text-accent-soft-foreground"
-          key={id}
-          role="listitem"
-          variant="soft"
-        >
-          <Chip.Label className="min-w-0 break-all font-mono text-xs" title={id}>
-            {id}
-          </Chip.Label>
-          <Button
-            aria-label={`移除模型 ID ${id}`}
-            className="-me-1 size-7 min-h-7 shrink-0 rounded-full px-0"
-            isIconOnly
-            onPress={() => onRemove(id)}
-            variant="tertiary"
-          >
-            <X aria-hidden="true" className="size-3.5" />
-          </Button>
-        </Chip>
-      ))}
-    </div>
+    <TagGroup
+      aria-label={label}
+      onRemove={(keys) => {
+        for (const key of keys) onRemove(String(key));
+      }}
+      selectionMode="none"
+      size="sm"
+      variant="surface"
+    >
+      <TagGroup.List items={tags}>
+        {(item) => (
+          <Tag key={item.id} id={item.id} textValue={item.id}>
+            <span className="max-w-[min(64vw,18rem)] wrap-anywhere" title={item.id}>{item.id}</span>
+            <Tag.RemoveButton aria-label={`移除模型 ID ${item.id}`} />
+          </Tag>
+        )}
+      </TagGroup.List>
+    </TagGroup>
   );
 }
 
@@ -236,7 +232,7 @@ function ModelDirectoryPicker({
     <ComboBox
       allowsEmptyCollection
       aria-label="搜索模型目录"
-      className="grid min-w-0 gap-1.5"
+      fullWidth
       inputValue={query}
       isDisabled={choices.length === 0}
       menuTrigger="focus"
@@ -249,46 +245,39 @@ function ModelDirectoryPicker({
       }}
       selectedKey={selectedKey}
     >
-      <Label className="text-xs font-medium text-foreground">选择模型 ID</Label>
-      <ComboBox.InputGroup className="relative min-w-0">
+      <Label>选择模型 ID</Label>
+      <ComboBox.InputGroup>
         <Input
           aria-label="搜索模型目录"
-          className="h-11 min-h-11 w-full rounded-xl pe-10"
+          fullWidth
           placeholder={choices.length ? "搜索模型 ID、厂商或说明…" : catalogError || "正在载入模型目录…"}
         />
-        <ComboBox.Trigger
-          aria-label="显示模型目录"
-          className="absolute end-1 top-1/2 size-9 min-h-9 -translate-y-1/2 rounded-lg px-0 text-muted"
-        >
-          <ChevronDown aria-hidden="true" className="size-4" />
-        </ComboBox.Trigger>
+        <ComboBox.Trigger aria-label="显示模型目录" />
       </ComboBox.InputGroup>
-      <ComboBox.Popover className="w-[var(--trigger-width)] max-w-[min(94vw,38rem)] overflow-hidden rounded-xl border border-default bg-surface shadow-overlay">
+      <ComboBox.Popover>
         {results.length ? (
           <Virtualizer layout={ListLayout} layoutOptions={{ rowHeight: 68 }}>
             <ListBox
               aria-label="模型目录结果"
-              className="max-h-72 overflow-y-auto p-1"
               items={results}
               renderEmptyState={() => <EmptyState>没有匹配的模型。</EmptyState>}
             >
               {(model) => (
                 <ListBox.Item
-                  className="min-w-0 rounded-lg py-2"
                   id={model.id}
                   textValue={`${model.vendorLabel} ${model.id} ${model.description}`}
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate font-mono text-xs font-medium text-foreground" title={model.id}>
+                    <span className="line-clamp-2 min-w-0 wrap-anywhere font-mono text-xs font-medium text-foreground" title={model.id}>
                       {model.id}
                     </span>
-                    <span className="truncate text-xs text-muted">
+                    <span className="line-clamp-1 min-w-0 wrap-anywhere text-xs text-muted">
                       {model.observed ? "当前使用 · " : "模型目录 · "}{model.vendorLabel}
                       {model.description ? ` · ${model.description}` : ""}
                     </span>
                   </div>
                   {model.observed ? (
-                    <Chip className="ms-auto shrink-0" color="success" size="sm" variant="soft">
+                    <Chip color="success" size="sm" variant="soft">
                       <Chip.Label>使用中</Chip.Label>
                     </Chip>
                   ) : null}
@@ -298,12 +287,12 @@ function ModelDirectoryPicker({
             </ListBox>
           </Virtualizer>
         ) : (
-          <EmptyState className="p-4 text-sm text-muted">
+          <EmptyState>
             {query ? "没有找到匹配的模型。" : "所选模型 ID 均已添加。"}
           </EmptyState>
         )}
       </ComboBox.Popover>
-      <Description className="text-xs leading-5 text-muted">
+      <Description>
         目录同时包含当前上游用量和官方模型 ID；点击模型后会添加到下面的标签。
       </Description>
     </ComboBox>
@@ -345,7 +334,7 @@ function SearchablePricePicker({
     <ComboBox
       allowsEmptyCollection
       aria-label={ariaLabel}
-      className="grid min-w-0 gap-1.5"
+      fullWidth
       inputValue={isEditing ? query : selected?.label || ""}
       menuTrigger="focus"
       onInputChange={setQuery}
@@ -358,13 +347,11 @@ function SearchablePricePicker({
       }}
       selectedKey={selection}
     >
-      <Label className="text-xs font-medium text-foreground">
-        {label}
-      </Label>
-      <ComboBox.InputGroup className="relative min-w-0">
+      <Label>{label}</Label>
+      <ComboBox.InputGroup>
         <Input
           aria-label={ariaLabel}
-          className="h-11 min-h-11 w-full rounded-xl pe-10"
+          fullWidth
           onFocus={() => {
             setQuery("");
             setIsEditing(true);
@@ -375,23 +362,17 @@ function SearchablePricePicker({
           }}
           placeholder="搜索官方价格…"
         />
-        <ComboBox.Trigger
-          aria-label={`搜索${label}`}
-          className="absolute end-1 top-1/2 size-9 min-h-9 -translate-y-1/2 rounded-lg px-0 text-muted"
-        >
-          <Search aria-hidden="true" className="size-4" />
-        </ComboBox.Trigger>
+        <ComboBox.Trigger aria-label={`搜索${label}`} />
       </ComboBox.InputGroup>
-      <ComboBox.Popover className="w-[var(--trigger-width)] max-w-[min(94vw,38rem)] overflow-hidden rounded-xl border border-default bg-surface shadow-overlay">
+      <ComboBox.Popover>
         <Virtualizer layout={ListLayout} layoutOptions={{ rowHeight: 56 }}>
           <ListBox
             aria-label={`${label}搜索结果`}
-            className="max-h-64 overflow-y-auto p-1"
             items={results}
             renderEmptyState={() => <EmptyState>没有匹配的官方价格模型。</EmptyState>}
           >
             {(option) => (
-              <ListBox.Item className="rounded-lg py-2" id={option.id} textValue={option.label}>
+              <ListBox.Item id={option.id} textValue={option.label}>
                 <span className="min-w-0 flex-1 truncate text-sm text-foreground" title={option.label}>
                   {option.label}
                 </span>
@@ -519,9 +500,7 @@ function PriceSourceCard({
   const [error, setError] = useState("");
   useEffect(() => setDraftUrl(priceUrl), [priceUrl]);
   const expressions = billingExpressions(priceConfig);
-  const summary = priceError
-    ? `价格载入失败：${priceError}`
-    : `${Object.keys(expressions).length.toLocaleString("zh-CN")} 个官方价格模型 · ${catalogError ? `模型目录载入失败：${catalogError}` : "目录已就绪"}`;
+  const summary = `${Object.keys(expressions).length.toLocaleString("zh-CN")} 个官方价格模型 · ${catalogError ? `模型目录载入失败：${catalogError}` : "目录已就绪"}`;
   const reload = (): void => {
     const value = draftUrl.trim() || priceUrl;
     try {
@@ -534,69 +513,76 @@ function PriceSourceCard({
     setDraftUrl(value);
     onReload(value);
   };
-
   return (
-    <Card className="min-w-0 border border-separator bg-surface">
-      <Card.Content className="grid gap-3">
+    <Card>
+      <Card.Header>
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="grid min-w-0 gap-1">
-            <Card.Title className="text-sm font-semibold">模型目录与价格</Card.Title>
-            <Card.Description className="text-xs leading-5">
+            <Card.Title>模型目录与价格</Card.Title>
+            <Card.Description>
               模型清单和 New API 计价表达式会一起用于归并和费用估算。
             </Card.Description>
           </div>
           <Button
             aria-label="重新读取价格和模型目录"
-            className="size-11 min-h-11 shrink-0 rounded-xl px-0"
             isDisabled={loading}
+            isIconOnly
             onPress={reload}
             variant="secondary"
           >
             {loading
-              ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-              : <RefreshCw aria-hidden="true" className="size-4" />}
+              ? <Spinner color="current" size="sm" />
+              : <RefreshCw aria-hidden="true" />}
           </Button>
         </div>
-        <TextField
-          className="grid min-w-0 gap-1.5"
-          isInvalid={Boolean(error)}
-          name="model-price-url"
-          type="url"
-        >
-          <Label className="text-xs font-medium text-foreground">价格接口</Label>
-          <Input
-            aria-describedby="model-price-source-status"
-            aria-label="价格接口"
-            className="h-11 min-h-11 w-full rounded-xl"
-            onChange={(event) => setDraftUrl(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                reload();
-              }
-            }}
-            onBlur={(event) => setDraftUrl(event.target.value.trim())}
-            placeholder="https://…/ratio_config-v1-base.json"
-            value={draftUrl}
-          />
-          <Description
-            aria-live="polite"
-            className={`break-words text-xs leading-5 ${error || priceError ? "text-danger" : "text-muted"}`}
-            id="model-price-source-status"
-            role={error || priceError ? "alert" : "status"}
-          >
-            {error || summary}
-          </Description>
+      </Card.Header>
+      <Card.Content>
+        <div className="grid min-w-0 gap-3">
+          <TextField fullWidth isInvalid={Boolean(error)} name="model-price-url" type="url">
+            <Label>价格接口</Label>
+            <Input
+              aria-describedby="model-price-source-status"
+              aria-label="价格接口"
+              fullWidth
+              onChange={(event) => setDraftUrl(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  reload();
+                }
+              }}
+              onBlur={(event) => setDraftUrl(event.target.value.trim())}
+              placeholder="https://…/ratio_config-v1-base.json"
+              value={draftUrl}
+            />
+            {error ? (
+              <Alert id="model-price-source-status" status="danger">
+                <Alert.Indicator />
+                <Alert.Content>
+                  <Alert.Title>价格接口地址无效</Alert.Title>
+                  <Alert.Description aria-live="polite">{error}</Alert.Description>
+                </Alert.Content>
+              </Alert>
+            ) : priceError ? (
+              <Alert id="model-price-source-status" status="danger">
+                <Alert.Indicator />
+                <Alert.Content>
+                  <Alert.Title>读取价格接口失败</Alert.Title>
+                  <Alert.Description aria-live="polite">{priceError}</Alert.Description>
+                </Alert.Content>
+              </Alert>
+            ) : (
+              <Description aria-live="polite" id="model-price-source-status" role="status">
+                {summary}
+              </Description>
+            )}
+          </TextField>
           {priceUrl !== draftUrl.trim() ? (
-            <Button
-              className="h-10 min-h-10 justify-self-start rounded-xl px-3"
-              onPress={reload}
-              variant="tertiary"
-            >
+            <Button onPress={reload} variant="tertiary">
               应用价格接口并重新读取
             </Button>
           ) : null}
-        </TextField>
+        </div>
       </Card.Content>
     </Card>
   );
@@ -631,59 +617,63 @@ function SavedRule({
     : "自动匹配 · 暂无价格";
 
   return (
-    <Card className="min-w-0 border border-separator bg-surface">
-      <Card.Content className="grid gap-3">
+    <Card>
+      <Card.Header>
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="grid min-w-0 gap-1">
-            <Card.Title className="break-words text-sm font-semibold">{mapping.name}</Card.Title>
-            <Card.Description className="text-xs text-muted">{mapping.ids.length} 个上游模型 ID</Card.Description>
+            <Card.Title><span className="break-words">{mapping.name}</span></Card.Title>
+            <Card.Description>{mapping.ids.length} 个上游模型 ID</Card.Description>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <Button
               aria-label={`编辑 ${mapping.name}`}
-              className="size-11 min-h-11 rounded-xl px-0"
+              isIconOnly
               onPress={() => onEdit(mapping)}
               variant="tertiary"
             >
-              <Pencil aria-hidden="true" className="size-4" />
+              <Pencil aria-hidden="true" />
             </Button>
             <Button
               aria-label={`删除 ${mapping.name}`}
-              className="size-11 min-h-11 rounded-xl px-0 text-danger"
+              isIconOnly
               onPress={() => onDelete(mapping)}
-              variant="tertiary"
+              variant="danger"
             >
-              <Trash2 aria-hidden="true" className="size-4" />
+              <Trash2 aria-hidden="true" />
             </Button>
           </div>
         </div>
-        <ModelIdTags
-          ids={mapping.ids}
-          label={`${mapping.name} 上游模型 ID`}
-          onRemove={(id) => {
-            const remaining = mapping.ids.filter((item) => item !== id);
-            if (remaining.length) onPriceChange({ ...mapping, ids: remaining }, selection);
-            else onDelete(mapping);
-          }}
-        />
-        <Separator variant="secondary" />
-        <SearchablePricePicker
-          ariaLabel={`官方计价模型 ${mapping.name}`}
-          automaticOption={{ id: AUTO_PRICE_MODEL, label: automaticLabel }}
-          label="计价方式"
-          onChange={(value) => onPriceChange(mapping, value)}
-          options={[{ id: ORIGINAL_PRICE_MODEL, label: "保留上游原始费用" }, ...priceOptions]}
-          selection={selection}
-        />
-        <UsagePriceSummary
-          catalog={catalog}
-          ids={mapping.ids}
-          mapping={mapping}
-          money={money}
-          name={mapping.name}
-          priceConfig={priceConfig}
-          rawSummary={rawSummary}
-        />
+      </Card.Header>
+      <Card.Content>
+        <div className="grid gap-3">
+          <ModelIdTags
+            ids={mapping.ids}
+            label={`${mapping.name} 上游模型 ID`}
+            onRemove={(id) => {
+              const remaining = mapping.ids.filter((item) => item !== id);
+              if (remaining.length) onPriceChange({ ...mapping, ids: remaining }, selection);
+              else onDelete(mapping);
+            }}
+          />
+          <Separator variant="secondary" />
+          <SearchablePricePicker
+            ariaLabel={`官方计价模型 ${mapping.name}`}
+            automaticOption={{ id: AUTO_PRICE_MODEL, label: automaticLabel }}
+            label="计价方式"
+            onChange={(value) => onPriceChange(mapping, value)}
+            options={[{ id: ORIGINAL_PRICE_MODEL, label: "保留上游原始费用" }, ...priceOptions]}
+            selection={selection}
+          />
+          <UsagePriceSummary
+            catalog={catalog}
+            ids={mapping.ids}
+            mapping={mapping}
+            money={money}
+            name={mapping.name}
+            priceConfig={priceConfig}
+            rawSummary={rawSummary}
+          />
+        </div>
       </Card.Content>
     </Card>
   );
@@ -825,101 +815,110 @@ export default function ModelConfig({
         priceUrl={priceUrl}
       />
 
-      <Card className="min-w-0 border border-separator bg-surface">
-        <Card.Content className="flex min-w-0 flex-col gap-4">
-          <div className="grid gap-1">
-            <Card.Title className="text-sm font-semibold">
+      <Card>
+        <Card.Header>
+          <Card.Title>
+            <span className="break-words">
               {editingMapping ? `编辑「${editingMapping.name}」` : "新建模型归并"}
-            </Card.Title>
-            <Card.Description className="text-xs leading-5">
-              先选择上游模型 ID，再查看匹配价格并保存归并规则。
-            </Card.Description>
-          </div>
+            </span>
+          </Card.Title>
+          <Card.Description>
+            先选择上游模型 ID，再查看匹配价格并保存归并规则。
+          </Card.Description>
+        </Card.Header>
 
-          <TextField className="grid min-w-0 gap-1.5" name="model-group-name">
-            <Label className="text-xs font-medium text-foreground">归并显示名称</Label>
-            <Input
-              aria-label="归并显示名称"
-              className="h-11 min-h-11 w-full rounded-xl"
-              maxLength={80}
-              onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
-              placeholder="例如 deepseek-flash"
-              value={draft.name}
+        <Card.Content>
+          <div className="grid min-w-0 gap-4">
+            <TextField fullWidth name="model-group-name">
+              <Label>归并显示名称</Label>
+              <Input
+                aria-label="归并显示名称"
+                fullWidth
+                maxLength={80}
+                onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
+                placeholder="例如 deepseek-flash"
+                value={draft.name}
+              />
+            </TextField>
+
+            <ModelDirectoryPicker
+              catalogError={catalogError}
+              choices={choices}
+              onAdd={addModel}
+              selectedIds={draft.ids}
             />
-          </TextField>
 
-          <ModelDirectoryPicker
-            catalogError={catalogError}
-            choices={choices}
-            onAdd={addModel}
-            selectedIds={draft.ids}
-          />
-
-          <div className="grid min-w-0 gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-foreground">待归并的上游 ID</span>
-              {draft.ids.length ? (
-                <Chip color="accent" size="sm" variant="soft">
-                  <Chip.Label>{draft.ids.length} 个</Chip.Label>
-                </Chip>
-              ) : null}
-            </div>
-            {draft.ids.length ? (
-              <ModelIdTags ids={draft.ids} label="待归并模型 ID" onRemove={removeDraftModel} />
-            ) : (
-              <p className="m-0 rounded-xl border border-dashed border-separator px-3 py-3 text-xs leading-5 text-muted">
-                搜索并添加实际使用的上游 ID。添加多个 ID 后会合并统计。
-              </p>
-            )}
-          </div>
-
-          <div className="grid min-w-0 gap-3">
-            <SearchablePricePicker
-              ariaLabel="官方计价模型"
-              automaticOption={{
-                id: AUTO_PRICE_MODEL,
-                label: automaticPrice
-                  ? `自动匹配 · ${priceLabel(findCatalogModel(catalog, automaticPrice), automaticPrice)}`
-                  : "自动匹配 · 暂无价格",
-              }}
-              label="计价方式"
-              onChange={setDraftPrice}
-              options={[{ id: ORIGINAL_PRICE_MODEL, label: "保留上游原始费用" }, ...priceOptions]}
-              selection={selectionValue(draft.mode, draft.mode === "manual" ? draft.priceModel : automaticPrice)}
-            />
-            {draft.mode === "original" ? (
-              <div className="flex items-start gap-2 rounded-xl border border-default bg-surface-secondary p-3 text-xs leading-5 text-foreground">
-                <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />
-                <p className="m-0">保留供应商上报费用，名称、Token 和调用次数仍会归并。</p>
+            <div className="grid min-w-0 gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground">待归并的上游 ID</span>
+                {draft.ids.length ? (
+                  <Chip color="accent" size="sm" variant="soft">
+                    <Chip.Label>{draft.ids.length} 个</Chip.Label>
+                  </Chip>
+                ) : null}
               </div>
-            ) : null}
-            <UsagePriceSummary
-              catalog={catalog}
-              ids={draft.ids}
-              mapping={draftEstimateMapping}
-              money={money}
-              name={draft.name}
-              priceConfig={priceConfig}
-              rawSummary={rawSummary}
-            />
-          </div>
+              {draft.ids.length ? (
+                <ModelIdTags ids={draft.ids} label="待归并模型 ID" onRemove={removeDraftModel} />
+              ) : (
+                <p className="m-0 text-sm text-muted">
+                  搜索并添加实际使用的上游 ID。添加多个 ID 后会合并统计。
+                </p>
+              )}
+            </div>
+
+            <div className="grid min-w-0 gap-3">
+              <SearchablePricePicker
+                ariaLabel="官方计价模型"
+                automaticOption={{
+                  id: AUTO_PRICE_MODEL,
+                  label: automaticPrice
+                    ? `自动匹配 · ${priceLabel(findCatalogModel(catalog, automaticPrice), automaticPrice)}`
+                    : "自动匹配 · 暂无价格",
+                }}
+                label="计价方式"
+                onChange={setDraftPrice}
+                options={[{ id: ORIGINAL_PRICE_MODEL, label: "保留上游原始费用" }, ...priceOptions]}
+                selection={selectionValue(draft.mode, draft.mode === "manual" ? draft.priceModel : automaticPrice)}
+              />
+              {draft.mode === "original" ? (
+                <Alert status="success">
+                  <Alert.Indicator />
+                  <Alert.Content>
+                    <Alert.Description>保留供应商上报费用，名称、Token 和调用次数仍会归并。</Alert.Description>
+                  </Alert.Content>
+                </Alert>
+              ) : null}
+              <UsagePriceSummary
+                catalog={catalog}
+                ids={draft.ids}
+                mapping={draftEstimateMapping}
+                money={money}
+                name={draft.name}
+                priceConfig={priceConfig}
+                rawSummary={rawSummary}
+              />
+            </div>
 
           {conflicts.length ? (
-            <div className="grid gap-2 rounded-xl border border-warning/25 bg-warning-soft p-3 text-xs leading-5 text-warning-soft-foreground">
-              <p className="m-0 flex items-start gap-2 font-medium">
-                <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                {conflicts.some((mapping) => conflictingNames.some((item) => item.name === mapping.name))
-                  ? `「${draft.name.trim()}」已被其他规则使用。合并后保留当前显示名称和计价方式。`
-                  : `这些 ID 已归到 ${conflicts.map((mapping) => `「${mapping.name}」`).join("、")}。`}
-              </p>
-              <p className="m-0">合并会把当前选择的冲突 ID 移到「{draft.name.trim() || "新规则"}」，原规则移除这些 ID。</p>
-            </div>
+            <Alert status="warning">
+              <Alert.Indicator />
+              <Alert.Content>
+                <Alert.Title>
+                  {conflicts.some((mapping) => conflictingNames.some((item) => item.name === mapping.name))
+                    ? `「${draft.name.trim()}」已被其他规则使用。合并后保留当前显示名称和计价方式。`
+                    : `这些 ID 已归到 ${conflicts.map((mapping) => `「${mapping.name}」`).join("、")}。`}
+                </Alert.Title>
+                <Alert.Description>
+                  合并会把当前选择的冲突 ID 移到「{draft.name.trim() || "新规则"}」，原规则移除这些 ID。
+                </Alert.Description>
+              </Alert.Content>
+            </Alert>
           ) : null}
 
-          <div className="flex min-w-0 flex-col gap-2 @min-[430px]:flex-row">
+          <div className="grid min-w-0 grid-cols-1 gap-2 @min-[430px]:grid-cols-2">
             {conflicts.length ? (
               <Button
-                className="h-11 min-h-11 w-full flex-1 rounded-xl px-3 text-xs @min-[430px]:w-auto"
+                fullWidth
                 isDisabled={!draft.name.trim() || draft.ids.length === 0}
                 onPress={() => saveDraft(true)}
                 variant="primary"
@@ -928,24 +927,25 @@ export default function ModelConfig({
               </Button>
             ) : (
               <Button
-                className="h-11 min-h-11 w-full flex-1 rounded-xl @min-[430px]:w-auto"
+                fullWidth
                 isDisabled={!draft.name.trim() || draft.ids.length === 0}
                 onPress={() => saveDraft(false)}
                 variant="primary"
               >
-                {editingMapping ? <Check aria-hidden="true" className="size-4" /> : <Plus aria-hidden="true" className="size-4" />}
+                {editingMapping ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
                 {editingMapping ? "保存规则" : "添加归并规则"}
               </Button>
             )}
             {editingMapping || draft.name || draft.ids.length ? (
               <Button
-                className="h-11 min-h-11 w-full rounded-xl px-3 @min-[430px]:w-auto"
+                fullWidth
                 onPress={cancelEditing}
                 variant="tertiary"
               >
                 取消编辑
               </Button>
             ) : null}
+          </div>
           </div>
         </Card.Content>
       </Card>
@@ -974,10 +974,12 @@ export default function ModelConfig({
             ))}
           </ul>
         ) : (
-          <div className="rounded-2xl border border-dashed border-separator bg-surface p-4">
-            <p className="m-0 text-sm font-medium text-foreground">还没有模型归并规则</p>
-            <p className="mb-0 mt-1 text-xs leading-5 text-muted">选择几个供应商的同系列 ID，即可统一查看费用。</p>
-          </div>
+          <Card>
+            <Card.Header>
+              <Card.Title>还没有模型归并规则</Card.Title>
+              <Card.Description>选择几个供应商的同系列 ID，即可统一查看费用。</Card.Description>
+            </Card.Header>
+          </Card>
         )}
       </section>
     </section>
