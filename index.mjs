@@ -1,11 +1,15 @@
 import { setTimeout } from "node:timers/promises";
-import { t as startReceiptServer } from "./server-CZ-Vk_WP.mjs";
+import { t as startReceiptServer } from "./server-Ddm-zcZ1.mjs";
 // src/index.ts
 async function PageService(input, options = {}) {
 	for (;;) try {
 		await startReceiptServer({
 			directory: input.directory,
-			port: options.servicePort ?? 46137
+			port: options.servicePort ?? 46137,
+			gateway: {
+				address: process.env.MAGPIE_ADDR,
+				key: process.env.MAGPIE_KEY
+			}
 		});
 		return {};
 	} catch (error) {
