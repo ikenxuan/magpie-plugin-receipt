@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import { Link, Spinner } from "@heroui/react";
 import {
   applyModelPricing,
-  getPeriodRange,
   normalizeModelCatalog,
   summarizeUsage,
   type ModelCatalogEntry,
@@ -22,7 +21,7 @@ import {
   dateInZone,
   getMetadata,
   message,
-  sampleUsage,
+  readUsage,
   standalone,
   storeAsset,
   watchUsage,
@@ -90,7 +89,6 @@ function LoadedApp({
   const today = dateInZone(zone);
   const [selection, setSelection] = useState<UsageSelection>({ period: "day", date: today });
   const [rawSummary, setRawSummary] = useState<UsageSummary | null>(null);
-  const [sampleMode, setSampleMode] = useState(standalone);
   const [importedMode, setImportedMode] = useState(false);
   const [priceConfig, setPriceConfig] = useState<PriceConfig | null>(null);
   const [priceError, setPriceError] = useState("");
@@ -102,7 +100,7 @@ function LoadedApp({
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [tick, setTick] = useState(0);
-  const pending = useRef(false);
+  const pending = useRef<UsageSelection | null>(null);
   const refreshPending = useRef(false);
   const metadataRequestId = useRef(0);
   const metadataRequest = useRef<{ requestId: number; promise: Promise<boolean> } | null>(null);
@@ -176,39 +174,28 @@ function LoadedApp({
     void fetchMetadata();
   }, [fetchMetadata]);
 
-  const sampleSummary = useCallback(
-    (choice: UsageSelection) => {
-      const range = getPeriodRange(choice, today);
-      return summarizeUsage(sampleUsage({ ...range, tz: zone }));
-    },
-    [today, zone],
-  );
-
   const refresh = useCallback(async (): Promise<boolean> => {
-    if (sampleMode) {
-      setRawSummary(sampleSummary(selection));
-      setUsageStatus("");
-      return true;
-    }
-    if (importedMode) return false;
-    if (pending.current) return false;
-    pending.current = true;
+    if (importedMode || pending.current === selection) return false;
+    pending.current = selection;
     setLoading(true);
     setUsageStatus("");
     try {
-      const range = getPeriodRange(selection, dateInZone(zone));
-      const response = await bridge.read("usage:day", { ...range, tz: zone });
-      setRawSummary(await prepareReceiptStamps(summarizeUsage(response)));
+      const usage = await readUsage(bridge, selection, zone);
+      const summary = await prepareReceiptStamps(usage);
+      if (pending.current !== selection) return false;
+      setRawSummary(summary);
       setUsageStatus("");
       return true;
     } catch (caught) {
-      setUsageStatus(`读取失败：${message(caught)}`);
+      if (pending.current === selection) setUsageStatus(`读取失败：${message(caught)}`);
       return false;
     } finally {
-      pending.current = false;
-      setLoading(false);
+      if (pending.current === selection) {
+        pending.current = null;
+        setLoading(false);
+      }
     }
-  }, [bridge, importedMode, sampleMode, sampleSummary, selection, zone]);
+  }, [bridge, importedMode, selection, zone]);
 
   const refreshAll = useCallback(async () => {
     if (importedMode || refreshPending.current) return;
@@ -238,14 +225,14 @@ function LoadedApp({
     void refresh();
   }, [refresh]);
   useEffect(() => {
-    if (sampleMode || bridge.visible === false) return;
+    if (standalone || bridge.visible === false) return;
     const stopWatching = watchUsage(() => void refresh());
     const timer = window.setInterval(() => void refresh(), 30_000);
     return () => {
       stopWatching?.();
       clearInterval(timer);
     };
-  }, [bridge, refresh, sampleMode]);
+  }, [bridge, refresh]);
   useEffect(() => {
     const stopWatching = bridge.onVisibility((visible) => {
       if (visible) void refresh();
@@ -272,8 +259,10 @@ function LoadedApp({
       const normalized = summarizeUsage(data);
       if (!normalized.date && !normalized.today && !normalized.calls && !normalized.agents.length)
         throw new Error("文件不是有效的 usage:day 响应");
-      setRawSummary(await prepareReceiptStamps(normalized));
-      setSampleMode(false);
+      const summary = await prepareReceiptStamps(normalized);
+      pending.current = null;
+      setLoading(false);
+      setRawSummary(summary);
       setImportedMode(true);
       setSelection({
         period: "range",
@@ -289,41 +278,19 @@ function LoadedApp({
     }
   };
 
-  const restoreSample = () => {
-    setSampleMode(true);
+  const selectPeriod = (choice: UsageSelection) => {
+    pending.current = null;
+    setRawSummary(null);
     setImportedMode(false);
-    const choice: UsageSelection = { period: "day", date: dateInZone(zone) };
     setSelection(choice);
+    setImportStatus("");
+    setRefreshStatus("");
+  };
+  const period = (periodId: QuickPeriod) =>
+    selectPeriod({ period: periodId, date: periodId === "day" ? dateInZone(zone) : "" });
+  const restoreSample = () => {
+    period("day");
     setImportStatus("已恢复示例用量。");
-    setRefreshStatus("");
-  };
-  const period = (periodId: QuickPeriod) => {
-    if (standalone) {
-      setSampleMode(true);
-      setImportedMode(false);
-    }
-    const date = dateInZone(zone);
-    setSelection({ period: periodId, date: periodId === "day" ? date : "" });
-    setImportStatus("");
-    setRefreshStatus("");
-  };
-  const date = (value: string) => {
-    if (standalone) {
-      setSampleMode(true);
-      setImportedMode(false);
-    }
-    setSelection({ period: "day", date: value });
-    setImportStatus("");
-    setRefreshStatus("");
-  };
-  const range = (from: string, to: string) => {
-    if (standalone) {
-      setSampleMode(true);
-      setImportedMode(false);
-    }
-    setSelection({ period: "range", from, to, date: "" });
-    setImportStatus("");
-    setRefreshStatus("");
   };
   const reloadPrice = async () => {
     await fetchMetadata(true);
@@ -367,8 +334,8 @@ function LoadedApp({
         saveStatus={initial.warning || saveStatus}
         assets={assets}
         onPeriod={period}
-        onDate={date}
-        onRange={range}
+        onDate={(date) => selectPeriod({ period: "day", date })}
+        onRange={(from, to) => selectPeriod({ period: "range", from, to, date: "" })}
         onRefresh={refreshAll}
         onImport={importUsage}
         onRestoreSample={restoreSample}

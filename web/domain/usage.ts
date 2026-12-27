@@ -1,4 +1,5 @@
 import { asRecord, positive, records, text, type UnknownRecord } from "./records.ts";
+import { DAY_MS, HOUR_MS, receiptClock } from "./period.ts";
 
 export type ModelSummary = {
   name: string;
@@ -39,6 +40,7 @@ export type ModelUsage = ModelSummary & {
   providerIcon?: string;
 };
 export type DaySummary = { date: string; calls: number; tokens: number; cost: number };
+export type HourSummary = { start: string; end: string; calls: number; cost: number };
 export type UsageSummary = {
   capturedAt: number;
   from: string;
@@ -66,6 +68,7 @@ export type UsageSummary = {
   providers: ProviderSummary[];
   stampPaths?: ReadonlyMap<string, string>;
   days: DaySummary[];
+  hours?: HourSummary[];
 };
 
 const USAGE_FIELDS = [
@@ -293,5 +296,38 @@ export function summarizeUsage(day: unknown = {}, capturedAt = Date.now()): Usag
       tokens: positive(point.tokens),
       cost: positive(point.cost),
     })),
+  };
+}
+
+export function summarizeRollingUsage(source: UnknownRecord, zone: string): UsageSummary {
+  const capturedAt = positive(source.capturedAt);
+  if (!capturedAt) throw new Error("近 24 小时用量缺少统计时间。");
+  const startTime = capturedAt - DAY_MS;
+  const clock = receiptClock(zone);
+  const from = clock.format(startTime).slice(0, 10);
+  const date = clock.format(capturedAt).slice(0, 10);
+  const days = new Map<string, DaySummary>();
+  const hours: HourSummary[] = [];
+  for (const point of records(source.hours)) {
+    const time = positive(point.time);
+    if (time + HOUR_MS <= startTime || time > capturedAt) continue;
+    const start = clock.format(Math.max(time, startTime));
+    const end = clock.format(Math.min(time + HOUR_MS, capturedAt));
+    const calls = positive(point.calls);
+    const cost = positive(point.cost);
+    hours.push({ start, end, calls, cost });
+    const day = start.slice(0, 10);
+    const daily = days.get(day) ?? { date: day, calls: 0, tokens: 0, cost: 0 };
+    daily.calls += calls;
+    daily.tokens += positive(point.tokens);
+    daily.cost += cost;
+    days.set(day, daily);
+  }
+  return {
+    ...summarizeUsage(
+      { ...source, zone, from, date, today: date, days: [...days.values()] },
+      capturedAt,
+    ),
+    hours,
   };
 }

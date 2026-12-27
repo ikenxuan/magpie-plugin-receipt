@@ -1,4 +1,6 @@
-import type { DaySummary, ReceiptOptions } from "../domain/core.ts";
+import type { DaySummary, ReceiptOptions, UsageSelection, UsageSummary } from "../domain/core.ts";
+import { DAY_MS, getPeriodRange, HOUR_MS, receiptClock, shiftDate } from "../domain/period.ts";
+import { summarizeRollingUsage, summarizeUsage } from "../domain/usage.ts";
 
 export type UsageRange = { from: string; date: string; tz: string };
 export type UsageData = {
@@ -41,12 +43,7 @@ export const asDataURL = (blob: Blob): Promise<string> =>
   });
 
 export function dateInZone(zone: string): string {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: zone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
+  return receiptClock(zone).format(Date.now()).slice(0, 10);
 }
 
 export function sampleUsage(range: UsageRange): UsageData {
@@ -54,8 +51,8 @@ export function sampleUsage(range: UsageRange): UsageData {
   const date = range.date || today;
   const from = range.from === "all" ? "2023-01-01" : range.from || date;
   const days: DaySummary[] = [];
-  for (let timestamp = Date.parse(from); timestamp <= Date.parse(date); timestamp += 86_400_000) {
-    const day = timestamp / 86_400_000;
+  for (let timestamp = Date.parse(from); timestamp <= Date.parse(date); timestamp += DAY_MS) {
+    const day = timestamp / DAY_MS;
     const calls = 8 + Math.floor(Math.abs(Math.sin(day * 0.17)) * 52);
     days.push({
       date: new Date(timestamp).toISOString().slice(0, 10),
@@ -64,8 +61,22 @@ export function sampleUsage(range: UsageRange): UsageData {
       cost: calls * (0.007 + Math.abs(Math.sin(day * 0.07)) * 0.021),
     });
   }
-  const calls = days.reduce((total, point) => total + point.calls, 0);
-  const cost = days.reduce((total, point) => total + point.cost, 0);
+  return { today, date, from, zone: range.tz, days, ...sampleTotals(days) };
+}
+
+function sampleRollingUsage(zone: string) {
+  const capturedAt = Date.now();
+  const hours = Array.from({ length: 24 }, (_, index) => {
+    const time = capturedAt - DAY_MS + index * HOUR_MS;
+    const calls = Math.round(2 + 2 * Math.sin(time / HOUR_MS));
+    return { time, calls, tokens: calls * 3080, cost: calls * 0.018 };
+  });
+  return summarizeRollingUsage({ capturedAt, hours, ...sampleTotals(hours) }, zone);
+}
+
+function sampleTotals(points: { calls: number; cost: number }[]) {
+  const calls = points.reduce((total, point) => total + point.calls, 0);
+  const cost = points.reduce((total, point) => total + point.cost, 0);
   const usage = (count: number) => ({
     calls: count,
     cost: calls ? (cost * count) / calls : 0,
@@ -82,11 +93,6 @@ export function sampleUsage(range: UsageRange): UsageData {
     { model: "claude-sonnet-4-5", ...usage(calls - first - second) },
   ];
   return {
-    today,
-    date,
-    from,
-    zone: range.tz,
-    days,
     ...usage(calls),
     errors: Math.floor(calls * 0.018),
     agents: [{ name: "Web 示例", ...usage(calls), models }],
@@ -145,6 +151,23 @@ async function request(path: string, body?: Blob) {
     throw new Error(info.error || `本地服务请求失败（${response.status}）`);
   }
   return response.json();
+}
+
+export async function readUsage(
+  bridge: Bridge,
+  selection: UsageSelection,
+  zone: string,
+): Promise<UsageSummary> {
+  const today = dateInZone(zone);
+  const range = getPeriodRange(selection, today);
+  if ("date" in range)
+    return summarizeUsage(await bridge.read("usage:day", { ...range, tz: zone }));
+  if (standalone) return sampleRollingUsage(zone);
+  const [usage, { icons, currency, rate, zone: hostZone }] = await Promise.all([
+    request(`api/usage/${range.period}`),
+    bridge.read("usage:day", { from: shiftDate(today, -1), date: "", tz: zone }),
+  ]);
+  return summarizeRollingUsage({ ...usage, icons, currency, rate }, hostZone || zone);
 }
 
 export async function getMetadata(type: keyof typeof endpoints, force: boolean): Promise<unknown> {

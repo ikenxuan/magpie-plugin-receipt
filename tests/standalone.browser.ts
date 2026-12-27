@@ -739,6 +739,51 @@ test("standalone Web app renders examples, imports usage and persists settings",
     /\d[\d,.]*/,
     "overview should show the error call count, including zero",
   );
+  const quickPeriods = page.locator('[aria-label="快捷统计区间"]');
+  const periodButtons = quickPeriods.locator("[data-period]");
+  assert.deepEqual(await periodButtons.allInnerTexts(), [
+    "今日",
+    "近 24 小时",
+    "近 7 日",
+    "近 30 日",
+    "全部",
+  ]);
+  await page.setViewportSize({ width: 320, height: 900 });
+  assert.ok(
+    await quickPeriods.evaluate((group) => {
+      const bounds = group.getBoundingClientRect();
+      return (
+        bounds.left >= -1 &&
+        bounds.right <= window.innerWidth + 1 &&
+        group.scrollWidth <= group.clientWidth + 1 &&
+        [...group.querySelectorAll("[data-period]")].every(
+          (button) => button.scrollWidth <= button.clientWidth + 1,
+        )
+      );
+    }),
+    "all five quick periods and their labels should fit at 320px",
+  );
+  const selectedPeriod = quickPeriods.locator('[data-period][data-selected="true"]');
+  await quickPeriods.locator('[data-period="24h"]').click();
+  assert.equal(await selectedPeriod.getAttribute("data-period"), "24h");
+  assert.match(await overview.innerText(), /近 24 小时/);
+  assert.equal(await receipt.locator("#receipt-title-text").textContent(), "近 24 小时账单");
+  const [rollingStart, rollingEnd] = await receipt
+    .locator("#receipt-period-text")
+    .evaluate((node) => {
+      const timestamps =
+        (node.textContent ?? "").match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/g) ?? [];
+      return timestamps.map((timestamp) => Date.parse(timestamp.replace(" ", "T")));
+    });
+  assert.equal(rollingEnd - rollingStart, 86_400_000, "receipt should show exactly 24 hours");
+  await quickPeriods.locator('[data-period="day"]').click();
+  assert.equal(await selectedPeriod.getAttribute("data-period"), "day");
+  assert.equal(await receipt.locator("#receipt-title-text").textContent(), "今日账单");
+  assert.match(
+    await receipt.locator("#receipt-period-text").innerText(),
+    /^(\d{4}-\d{2}-\d{2}) 00:00:00 — \1 /,
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[data-period="month"]').click();
   assert.equal(await page.locator('[data-period="month"]').getAttribute("data-selected"), "true");
   await page.getByRole("button", { name: "指定日期或日期区间" }).click();

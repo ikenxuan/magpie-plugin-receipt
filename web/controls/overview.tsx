@@ -2,6 +2,7 @@ import { Alert, EmptyState, Label, Meter } from "@heroui/react";
 import { formatTokens } from "../receipt/receipt.tsx";
 import type { Options } from "../platform/settings.ts";
 import type { UsageSelection, UsageSummary } from "../domain/core.ts";
+import { PERIOD_LABELS } from "./period.tsx";
 
 export default function OverviewPanel({
   summary,
@@ -32,13 +33,11 @@ export default function OverviewPanel({
   const periodLabel =
     selection.period === "all"
       ? "全部历史"
-      : selection.period === "range" && selection.from && selection.to
-        ? `${selection.from} — ${selection.to}`
-        : selection.period === "day"
-          ? selection.date || summary.date
-          : selection.period === "week"
-            ? "近 7 日"
-            : "近 30 日";
+      : selection.period === "day"
+        ? selection.date || summary.date
+        : selection.period === "range"
+          ? [selection.from, selection.to].filter(Boolean).join(" — ") || "自定义区间"
+          : PERIOD_LABELS[selection.period].label;
   const metrics = [
     {
       label: "总费用",

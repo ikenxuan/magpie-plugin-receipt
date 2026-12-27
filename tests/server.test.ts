@@ -1,6 +1,8 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -105,6 +107,101 @@ test("page service serves bundled assets and accepts the Magpie web bridge", asy
     ).status,
     403,
   );
+});
+
+test("rolling usage returns only the last 24 hours of receipt totals", async (context) => {
+  const totals = (calls: number) => ({
+    calls,
+    errors: 0,
+    input: calls * 11,
+    output: calls * 4,
+    cache_read: calls * 3,
+    cache_write: calls * 2,
+    cache_unknown: calls,
+    reasoning: calls * 2,
+    cost: calls * 0.25,
+    unpriced: 0,
+  });
+  const agents = [
+    { id: "codex", name: "Codex", icon: "codex", ...totals(2) },
+    { id: "claude-code", name: "Claude Code", icon: "claude", ...totals(1) },
+  ];
+  const provider = { id: "proxy", name: "Gateway", icon: "generic" };
+  const time = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  const requests: URL[] = [];
+  let period = "last:24h";
+  const gateway = createServer((request, response) => {
+    const url = new URL(request.url || "/", "http://127.0.0.1");
+    requests.push(url);
+    if (request.method !== "GET" || request.headers.authorization !== "Bearer test-key") {
+      response.writeHead(403).end();
+      return;
+    }
+    const selected = url.searchParams.get("agent");
+    const matches = agents.filter((agent) => !selected || agent.id === selected);
+    const sum = totals(matches.reduce((count, agent) => count + agent.calls, 0));
+    const modelAt = matches.map(({ id, calls }) => ({
+      id: `proxy/vendor/${id}`,
+      name: `vendor/${id} · Gateway`,
+      icon: provider.icon,
+      ...totals(calls),
+    }));
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(
+      JSON.stringify({
+        period,
+        ...sum,
+        bucket: "hour",
+        series: [{ time: new Date(time).toISOString(), ...sum }],
+        providers: [provider],
+        by: { agent: agents, provider: [{ ...provider, ...sum }], modelAt },
+        rows: [{ session: "private-session" }],
+      }),
+    );
+  });
+  await once(gateway.listen(0, "127.0.0.1"), "listening");
+  context.after(() => gateway[Symbol.asyncDispose]());
+  const address = gateway.address();
+  assert.ok(address && typeof address !== "string");
+  const { base, headers } = await service(context, {
+    gateway: { address: `127.0.0.1:${address.port}`, key: "test-key" },
+  });
+  const endpoint = `${base}/api/usage/24h`;
+  assert.equal((await fetch(endpoint)).status, 403);
+  assert.equal(requests.length, 0);
+  const started = Date.now();
+  const response = await fetch(endpoint, { headers });
+  assert.equal(response.status, 200);
+  const usage = await response.json();
+  assert.ok(usage.capturedAt >= started && usage.capturedAt <= Date.now());
+  assert.equal(usage.calls, 3);
+  assert.equal(usage.cacheRead, 9);
+  assert.equal(usage.cacheWrite, 6);
+  assert.equal(usage.cacheUnknown, 3);
+  assert.deepEqual(usage.hours, [{ time, calls: 3, cost: 0.75, tokens: 60 }]);
+  assert.equal(usage.agents.length, 2);
+  const [first, second] = usage.agents;
+  assert.equal(first.id, "codex");
+  assert.equal(first.models.length, 1);
+  assert.equal(first.models[0].model, "vendor/codex");
+  assert.equal(first.models[0].provider, provider.id);
+  assert.equal(first.models[0].providerName, provider.name);
+  assert.equal(first.models[0].icon, provider.icon);
+  assert.equal(first.models[0].cost, 0.5);
+  assert.equal(second.models[0].model, "vendor/claude-code");
+  assert.doesNotMatch(JSON.stringify(usage), /private-session|"rows"|test-key/);
+  for (const url of requests) {
+    assert.equal(url.pathname, "/v1/magpie/usage/requests");
+    assert.equal(url.searchParams.get("period"), "last:24h");
+    assert.equal(url.searchParams.get("limit"), "1");
+  }
+  assert.deepEqual(requests.map((url) => url.searchParams.get("agent") || "").sort(), [
+    "",
+    "claude-code",
+    "codex",
+  ]);
+  period = "30d";
+  assert.equal((await fetch(endpoint, { headers })).status, 502);
 });
 
 test("metadata API validates sessions, caches catalogs and refreshes on demand", async (t: TestContext) => {

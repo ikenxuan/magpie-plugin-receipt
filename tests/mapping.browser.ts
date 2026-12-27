@@ -683,6 +683,42 @@ test("thermal printing covers text, chart, barcode and icons in PNG while preser
   assert.equal(await content.getAttribute("data-print-texture"), "thermal");
 });
 
+test("rolling receipts use gateway totals, not the calendar bridge's totals", async (context) => {
+  const details = { ...usageDetails, zone: "UTC", currency: "CNY", rate: 7 };
+  const { browserContext, base, bridge } = await isolatedPlugin(context, details);
+  const page = await browserContext.newPage();
+  const totals = { calls: 5, cost: 1.25, input: 375, output: 125 };
+  const capturedAt = Date.parse("2027-01-01T01:23:45Z");
+  const json = {
+    ...totals,
+    capturedAt,
+    hours: [{ time: capturedAt - 3_600_000, calls: 5, cost: 1.25, tokens: 500 }],
+    agents: [{ id: "codex", models: [{ model: "rolling-only", ...totals }] }],
+  };
+  await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
+  const cost = page.locator("#receipt .total-cost");
+  await cost.waitFor();
+  const rolling = page.locator('[data-period="24h"]');
+  await rolling.click();
+  await page.locator("#load-state").waitFor();
+  assert.equal(await cost.count(), 0, "a missing gateway must not leave today's bill on screen");
+  await page.locator('[data-period="week"]').click();
+  await cost.waitFor();
+  await page.route("**/api/usage/24h", (route) => route.fulfill({ json }));
+  await rolling.click();
+  await page.getByText("rolling-only", { exact: true }).first().waitFor();
+  assert.equal(await cost.textContent(), "¥8.7500");
+  assert.equal(
+    await page.locator("#receipt-period-text").innerText(),
+    "2026-12-31 01:23:45 — 2027-01-01 01:23:45",
+  );
+  assert.match(await page.locator('[aria-label="账单概览"]').innerText(), /5 次调用/);
+  assert.match(await page.locator(".trend-period").innerText(), /近 24 小时/);
+  await page.locator('[data-period="day"]').click();
+  await page.locator("#receipt .receipt-model-row").first().waitFor();
+  assert.doesNotMatch(await page.locator("#receipt").innerText(), /rolling-only/);
+});
+
 test("add and restore a priced rule in an isolated receipt page", async (context) => {
   const { browserContext, base, bridge, directory } = await isolatedPlugin(context);
   const page = await browserContext.newPage();

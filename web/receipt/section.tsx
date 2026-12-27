@@ -156,7 +156,10 @@ export default function ReceiptSection({
         <Section module={module} meta="SPEND BY PERIOD">
           <TrendChart
             module={module}
-            points={aggregateTrend(summary.days, summary.from, summary.date)}
+            points={
+              summary.hours?.map((hour) => ({ ...hour, unit: "hour" as const })) ??
+              aggregateTrend(summary.days, summary.from, summary.date)
+            }
             label="费用趋势"
             formatMoney={money}
             showCaption={module.appearance?.showTrendCaption !== false}

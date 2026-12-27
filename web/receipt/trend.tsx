@@ -1,7 +1,9 @@
 import type { DaySummary, ReceiptModule } from "../domain/core.ts";
+import { DAY_MS } from "../domain/period.ts";
 import { moduleLayoutStyle, moduleTextStyle } from "./module-style.ts";
 
-export type TrendUnit = "day" | "week" | "month" | "quarter" | "year";
+type CalendarUnit = "day" | "week" | "month" | "quarter" | "year";
+export type TrendUnit = "hour" | CalendarUnit;
 export type TrendBucket = {
   start: string;
   end: string;
@@ -17,7 +19,6 @@ export type TrendChartProps = {
   showCaption?: boolean;
 };
 
-const DAY_MS = 86_400_000;
 const CHART_WIDTH = 624;
 const PLOT_TOP = 12;
 const PLOT_BOTTOM = 136;
@@ -38,6 +39,7 @@ function addDays(value: string, amount: number): string {
 }
 
 function formatDate(value: string, unit: TrendUnit): string {
+  if (unit === "hour") return value.slice(11, 16);
   if (unit === "year") return value.slice(0, 4);
   if (unit === "quarter")
     return `${value.slice(0, 4)} Q${Math.floor((Number(value.slice(5, 7)) - 1) / 3) + 1}`;
@@ -53,7 +55,7 @@ function weekStart(value: string): string {
   return parsed.toISOString().slice(0, 10);
 }
 
-function bucketStart(value: string, unit: TrendUnit): string {
+function bucketStart(value: string, unit: CalendarUnit): string {
   if (unit === "day") return value;
   if (unit === "week") return weekStart(value);
   const parsed = parseDate(value);
@@ -65,7 +67,7 @@ function bucketStart(value: string, unit: TrendUnit): string {
   return `${year}-${String(quarterMonth).padStart(2, "0")}-01`;
 }
 
-function nextBucket(value: string, unit: TrendUnit): string {
+function nextBucket(value: string, unit: CalendarUnit): string {
   const parsed = parseDate(value);
   if (!parsed) return value;
   if (unit === "day") parsed.setUTCDate(parsed.getUTCDate() + 1);
@@ -76,7 +78,7 @@ function nextBucket(value: string, unit: TrendUnit): string {
   return parsed.toISOString().slice(0, 10);
 }
 
-function chooseUnit(spanDays: number): TrendUnit {
+function chooseUnit(spanDays: number): CalendarUnit {
   if (spanDays <= 45) return "day";
   if (spanDays <= 370) return "week";
   if (spanDays <= 5_480) return "month";
@@ -167,7 +169,7 @@ export default function TrendChart({
         className="trend-empty m-0 p-3 text-center text-[22px] text-(--receipt-muted) [font-family:var(--receipt-font-body)]"
         style={textStyle}
       >
-        所选区间没有逐日用量记录。
+        所选区间没有用量记录。
       </p>
     );
   }
@@ -177,14 +179,17 @@ export default function TrendChart({
   const firstDate = formatDate(firstPoint.start, firstPoint.unit);
   const lastDate = formatDate(lastPoint.start, lastPoint.unit);
   const interval = points.length === 1 ? firstDate : `${firstDate} 至 ${lastDate}`;
-  const periodName: Record<TrendUnit, string> = {
+  const periodName: Record<CalendarUnit, string> = {
     day: "日",
     week: "周",
     month: "个月",
     quarter: "季度",
     year: "年",
   };
-  const periodSummary = `${interval} · 共 ${points.length} ${periodName[firstPoint.unit]}`;
+  const periodSummary =
+    firstPoint.unit === "hour"
+      ? "近 24 小时 · 按小时统计"
+      : `${interval} · 共 ${points.length} ${periodName[firstPoint.unit]}`;
   const largest = points.reduce((current, point) => (point.cost > current.cost ? point : current));
   const description = `${label}。共 ${points.length} 个时间段，从 ${firstPoint.start} 到 ${lastPoint.end}。最高费用 ${formatMoney(largest.cost)}，始于 ${largest.start}。`;
   const maxCost = largest.cost;
@@ -222,7 +227,7 @@ export default function TrendChart({
           const dateRange =
             point.start === point.end ? point.start : `${point.start} 至 ${point.end}`;
           return (
-            <g className="trend-mark" key={point.start}>
+            <g className="trend-mark" key={`${point.start}-${index}`}>
               <rect
                 className="trend-bar"
                 x={barLeft.toFixed(2)}

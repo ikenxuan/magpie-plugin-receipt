@@ -13,6 +13,7 @@ export async function PageService(
       await startReceiptServer({
         directory: input.directory,
         port: options.servicePort ?? 46137,
+        gateway: { address: process.env.MAGPIE_ADDR, key: process.env.MAGPIE_KEY },
       });
       return {};
     } catch (error) {

@@ -11,6 +11,7 @@ import {
   FONT_REGIONS,
   RECEIPT_THEMES,
   MODULES,
+  QUICK_PERIODS,
   applyModelPricing,
   createBarcode,
   evaluateBillingExpression,
@@ -41,6 +42,8 @@ import {
   resetModuleConfiguration,
   updateModuleConfiguration,
 } from "../web/domain/modules.ts";
+import { summarizeRollingUsage } from "../web/domain/usage.ts";
+import { periodText } from "../web/receipt/format.ts";
 import Receipt, { formatMoney, formatTokens } from "../web/receipt/receipt.tsx";
 import TrendChart, { aggregateTrend } from "../web/receipt/trend.tsx";
 
@@ -304,8 +307,10 @@ test("grouped upstream model IDs preserve logged costs for time-dependent formul
   assert.equal(peak.cost, 4);
 });
 
-test("quick periods and explicit dates use inclusive calendar days", () => {
+test("only calendar periods and explicit dates use inclusive calendar days", () => {
   const today = "2026-12-18";
+  assert.deepEqual(QUICK_PERIODS, ["day", "24h", "week", "month", "all"]);
+  assert.deepEqual(getPeriodRange({ period: "24h" }, today), { period: "24h" });
   assert.deepEqual(getPeriodRange({ period: "day", date: "2026-02-01" }, today), {
     from: "2026-02-01",
     date: "2026-02-01",
@@ -317,6 +322,30 @@ test("quick periods and explicit dates use inclusive calendar days", () => {
     { from: "2026-01-03", date: "2026-02-03" },
   );
   assert.deepEqual(getPeriodRange({ period: "all" }, today), { from: "all", date: today });
+});
+
+test("rolling hours keep a fixed instant across DST and clip the two partial clock hours", () => {
+  const capturedAt = Date.parse("2026-03-08T12:34:56.123Z");
+  const hours = Array.from({ length: 25 }, (_, index) => ({
+    time: Date.parse("2026-03-07T12:00:00Z") + index * 3_600_000,
+    calls: 1,
+    cost: 0.25,
+    tokens: 100,
+  }));
+  const summary = summarizeRollingUsage({ capturedAt, hours }, "America/New_York");
+  assert.equal(periodText(summary, { period: "24h" }), "2026-03-07 07:34:56 — 2026-03-08 08:34:56");
+  assert.equal(summary.hours?.[0].start, "2026-03-07 07:34:56");
+  assert.equal(summary.hours?.at(-1)?.end, "2026-03-08 08:34:56");
+  assert.deepEqual(
+    summary.days.map((day) => day.calls),
+    [17, 8],
+  );
+  const markup = renderToStaticMarkup(
+    createElement(Receipt, { options: DEFAULT_OPTIONS, summary, selection: { period: "24h" } }),
+  );
+  assert.match(markup, /近 24 小时 · 按小时统计/);
+  assert.doesNotMatch(markup, /共 2 日|共 25 小时/);
+  verifyTicks(markup, 7);
 });
 
 test("date ranges are ordered before the latest-date boundary is checked", () => {
@@ -463,6 +492,8 @@ test("default receipt titles follow the selected range while custom titles remai
     "当日账单",
   );
   assert.equal(resolveReceiptTitle("今日账单", { period: "week" }, today), "近 7 日账单");
+  assert.equal(resolveReceiptTitle("今日账单", { period: "24h" }, today), "近 24 小时账单");
+  assert.equal(resolveReceiptTitle("自定义", { period: "24h" }, today), "自定义");
   assert.equal(resolveReceiptTitle("今日账单", { period: "month" }, today), "近 30 日账单");
   assert.equal(resolveReceiptTitle("今日账单", { period: "all" }, today), "全部账单");
   assert.equal(resolveReceiptTitle("今日账单", { period: "range" }, today), "区间账单");

@@ -1,4 +1,5 @@
 import type { ReceiptOptions, UsageSelection, UsageSummary } from "../domain/core.ts";
+import { DAY_MS, receiptClock } from "../domain/period.ts";
 import { parseDate } from "./trend.tsx";
 
 const countFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -78,6 +79,9 @@ export function paidRows<T extends { cost: number }>(
 }
 
 export function periodText(summary: UsageSummary, selection: UsageSelection): string {
+  const clock = receiptClock(summary.zone);
+  if (selection.period === "24h")
+    return `${clock.format(summary.capturedAt - DAY_MS)} — ${clock.format(summary.capturedAt)}`;
   const allHistory = selection.period === "all" || summary.from === "all";
   const start =
     allHistory && !parseDate(summary.from)
@@ -91,19 +95,7 @@ export function periodText(summary: UsageSummary, selection: UsageSelection): st
     if (!parseDate(date)) return date || "—";
     if (side === "start") return `${date} 00:00:00`;
     if (date !== summary.today) return `${date} 23:59:59`;
-    let time = "00:00:00";
-    try {
-      time = new Intl.DateTimeFormat("en-GB", {
-        timeZone: summary.zone || undefined,
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-      }).format(new Date(summary.capturedAt));
-    } catch {
-      time = new Date(summary.capturedAt).toLocaleTimeString("en-GB", { hour12: false });
-    }
-    return `${date} ${time}`;
+    return `${date} ${clock.format(summary.capturedAt).slice(-8)}`;
   };
   const range = `${timestamp(start || "", "start")} — ${timestamp(end, "end")}`;
   return allHistory

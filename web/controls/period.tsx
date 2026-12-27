@@ -13,14 +13,20 @@ import {
 import { useEffect, useState } from "react";
 import { parseDate, type CalendarDate } from "@internationalized/date";
 import type { JSX } from "react";
-import { normalizeDateRange, type QuickPeriod, type UsageSelection } from "../domain/core.ts";
+import {
+  normalizeDateRange,
+  QUICK_PERIODS,
+  type QuickPeriod,
+  type UsageSelection,
+} from "../domain/core.ts";
 
-const PERIODS: Array<{ id: QuickPeriod; label: string }> = [
-  { id: "day", label: "今日" },
-  { id: "week", label: "近 7 日" },
-  { id: "month", label: "近 30 日" },
-  { id: "all", label: "全部" },
-];
+export const PERIOD_LABELS: Record<QuickPeriod, { label: string; compact?: string }> = {
+  day: { label: "今日" },
+  "24h": { label: "近 24 小时", compact: "24h" },
+  week: { label: "近 7 日", compact: "7日" },
+  month: { label: "近 30 日", compact: "30日" },
+  all: { label: "全部" },
+};
 
 function toCalendarDate(value: string | undefined, fallback: string): CalendarDate {
   try {
@@ -101,14 +107,15 @@ export default function PeriodControls({
           if (period && period !== "custom") onPeriod(period as QuickPeriod);
         }}
       >
-        {PERIODS.map((period) => (
-          <ToggleButton key={period.id} data-period={period.id} id={period.id}>
-            <span className="period-label hidden min-[521px]:inline">{period.label}</span>
-            <span className="period-compact min-[521px]:hidden">
-              {period.id === "week" ? "7 日" : period.id === "month" ? "30 日" : period.label}
-            </span>
-          </ToggleButton>
-        ))}
+        {QUICK_PERIODS.map((period) => {
+          const { label, compact } = PERIOD_LABELS[period];
+          return (
+            <ToggleButton key={period} aria-label={label} data-period={period} id={period}>
+              <span className="period-label hidden min-[521px]:inline">{label}</span>
+              <span className="period-compact min-[521px]:hidden">{compact ?? label}</span>
+            </ToggleButton>
+          );
+        })}
       </ToggleButtonGroup>
 
       <Disclosure>

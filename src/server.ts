@@ -9,6 +9,7 @@ import { createApiHandler } from "./server/api.ts";
 import type { MetadataPayload, MetadataType } from "./server/metadata.ts";
 import { fail, serviceError, sendJson } from "./server/http.ts";
 import { servePage } from "./server/page.ts";
+import type { Gateway } from "./server/usage.ts";
 
 export type { MetadataPayload, MetadataType };
 
@@ -17,6 +18,7 @@ export type ReceiptServerOptions = {
   pageDirectory?: string;
   port?: number;
   downloads?: string;
+  gateway?: Gateway;
   metadataFetcher?: (type: MetadataType) => Promise<MetadataPayload>;
 };
 
@@ -37,6 +39,7 @@ export async function startReceiptServer({
   pageDirectory = sourcePageDirectory,
   port = 46137,
   downloads = path.join(homedir(), "Downloads"),
+  gateway,
   metadataFetcher,
 }: ReceiptServerOptions): Promise<ReceiptServer> {
   port = Number(port);
@@ -48,7 +51,7 @@ export async function startReceiptServer({
   let updateTimer: ReturnType<typeof setTimeout> | undefined;
   let watcher: ReturnType<typeof watch> | undefined;
   let localPort = port;
-  const apiHandler = createApiHandler({ dataDirectory, downloads, metadataFetcher });
+  const apiHandler = createApiHandler({ dataDirectory, downloads, gateway, metadataFetcher });
 
   const server = createServer(async (request, response) => {
     const localOrigin = `http://127.0.0.1:${localPort}`;
