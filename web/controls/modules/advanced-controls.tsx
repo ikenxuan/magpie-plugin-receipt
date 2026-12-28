@@ -21,13 +21,13 @@ import {
 import { getModuleDiyStrategy, type ModuleDiyToggle } from "../../domain/module-diy.ts";
 
 const alignments = [
-  { id: "inherit", label: "跟随主题", description: "保留主题默认的对齐方式。" },
+  { id: "inherit", label: "跟随布局", description: "使用当前票面布局的对齐方式。" },
   { id: "left", label: "左对齐", description: "将有效内容靠左排列。" },
   { id: "center", label: "居中", description: "将有效内容放在模块中央。" },
   { id: "right", label: "右对齐", description: "将有效内容靠右排列。" },
 ];
 const weights = [
-  { id: "inherit", label: "跟随主题" },
+  { id: "inherit", label: "跟随布局" },
   { id: "400", label: "常规 · 400" },
   { id: "500", label: "中等 · 500" },
   { id: "600", label: "半粗 · 600" },
@@ -51,7 +51,7 @@ export default function ModuleAdvancedControls({
   const title = moduleDisplayTitle(module);
   const strategy = getModuleDiyStrategy(module.id);
   const layoutItems = [
-    { id: "inherit", label: "跟随主题", description: "保留当前主题的排版方式。" },
+    { id: "inherit", label: "跟随布局", description: "根据票面宽度与版式自动排列。" },
     ...strategy.layouts,
   ];
   const toggleValue = (field: ModuleDiyToggle) => appearance[field] !== false;
@@ -199,11 +199,11 @@ export default function ModuleAdvancedControls({
                       <Label>{label}</Label>
                       <NumberField.Group>
                         <NumberField.DecrementButton />
-                        <NumberField.Input placeholder="跟随主题" />
+                        <NumberField.Input placeholder="跟随布局" />
                         <NumberField.IncrementButton />
                       </NumberField.Group>
                       <Description>
-                        留空跟随主题，{MODULE_LIMITS[field].min}–{MODULE_LIMITS[field].max} px。
+                        留空跟随布局，{MODULE_LIMITS[field].min}–{MODULE_LIMITS[field].max} px。
                       </Description>
                     </NumberField>
                   );
@@ -248,7 +248,7 @@ export default function ModuleAdvancedControls({
                 })}
               </div>
               <Description>
-                仅覆盖这个模块；未设置的项目继续跟随主题与字体。字号会按现有层级同比缩放，导出与预览同步。
+                仅影响当前模块。切换布局后保留自定义设置，未设置的项目跟随新布局。
               </Description>
               <div className="flex justify-end">
                 <Button

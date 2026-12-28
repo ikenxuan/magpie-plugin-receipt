@@ -39,15 +39,19 @@ export default function ReceiptSection({
 }: ModuleProps) {
   const money = (usd: number) => formatMoney(usd, options, summary);
   const tokens = (value: number) => formatTokens(value, options);
-  const rows = (meta: string, lines: ReceiptLineProps[]) => (
-    <Section module={module} meta={meta}>
-      <div className="receipt-line-list grid gap-4" style={moduleListStyle(module)}>
-        {lines.map((line) => (
-          <Line key={line.label} module={module} {...line} />
-        ))}
-      </div>
-    </Section>
-  );
+  const rows = (meta: string, lines: ReceiptLineProps[]) =>
+    lines.length ? (
+      <Section module={module} meta={meta}>
+        <div
+          className="receipt-line-list receipt-metrics grid min-w-0 gap-4"
+          style={moduleListStyle(module)}
+        >
+          {lines.map((line) => (
+            <Line key={line.label} module={module} {...line} />
+          ))}
+        </div>
+      </Section>
+    ) : null;
   switch (module.id) {
     case "cost": {
       const total = moneyParts(summary.cost, options, summary);
@@ -145,7 +149,7 @@ export default function ReceiptSection({
           ? [{ label: "缓存状态未知", value: count(summary.cacheUnknown) }]
           : []),
       ];
-      return lines.length ? rows("CACHE TOKENS", lines) : null;
+      return rows("CACHE TOKENS", lines);
     }
     case "models":
       return <ApplicationBreakdown module={module} options={options} summary={summary} />;
@@ -185,34 +189,39 @@ export default function ReceiptSection({
           height={module.barcodeHeight ?? options.barcodeHeight}
         />
       );
-    case "footer":
+    case "footer": {
+      const primary = module.appearance?.showTitle !== false && moduleDisplayTitle(module);
+      const secondary =
+        module.appearance?.showFooterSecondary !== false && moduleSecondaryText(module);
+      if (!primary && !secondary) return null;
       return (
         <div
           data-receipt-module="footer"
-          className="flex flex-wrap justify-between gap-4 pt-6 text-[18px] text-(--receipt-muted) [font-family:var(--receipt-font-barcode)]"
+          className="receipt-signature flex min-w-0 flex-wrap justify-between gap-4 pt-6 text-[18px] text-(--receipt-muted) [font-family:var(--receipt-font-barcode)]"
           style={{ ...moduleRootStyle(module), ...moduleLayoutStyle(module, "flex") }}
         >
-          {module.appearance?.showTitle !== false && (
+          {primary && (
             <span
               className="footer-primary min-w-0 [overflow-wrap:anywhere]"
               style={moduleTitleStyle(module)}
             >
-              {moduleDisplayTitle(module)}
+              {primary}
             </span>
           )}
-          {module.appearance?.showFooterSecondary !== false && moduleSecondaryText(module) && (
+          {secondary && (
             <span
               className="footer-secondary min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]"
               style={moduleTextStyle(module)}
             >
-              {moduleSecondaryText(module)}
+              {secondary}
             </span>
           )}
         </div>
       );
+    }
     default: {
       const insight = receiptInsight(module.id, summary);
-      if (insight) return insight.lines.length ? rows(insight.meta, insight.lines) : null;
+      if (insight) return rows(insight.meta, insight.lines);
       if (!module.source) return null;
       const error = extensionErrors[module.source];
       const value = (module.field || "").split(".").reduce<unknown>((source, field) => {

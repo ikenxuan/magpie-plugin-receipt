@@ -5,8 +5,8 @@ import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwis
 import { MoonStarsIcon } from "@phosphor-icons/react/dist/csr/MoonStars";
 import { ReceiptIcon } from "@phosphor-icons/react/dist/csr/Receipt";
 import { SunIcon } from "@phosphor-icons/react/dist/csr/Sun";
+import { getReceiptLayout } from "../appearance/layouts.ts";
 import {
-  RECEIPT_BASE_WIDTH,
   getReceiptTheme,
   type ModelCatalogEntry,
   type ModelMapping,
@@ -22,8 +22,6 @@ import { message, standalone } from "../platform/runtime.ts";
 import { type Options, type Update } from "../platform/settings.ts";
 
 const Receipt = memo(ReceiptPreview);
-
-const RECEIPT_SCALE = RECEIPT_BASE_WIDTH;
 
 export type WorkspaceProps = Omit<PeriodControlsProps, "today"> & {
   options: Options;
@@ -84,7 +82,8 @@ export default function Workspace({
 }: WorkspaceProps): JSX.Element {
   const [section, setSection] = useState("overview");
   const [copyPreview, setCopyPreview] = useState("");
-  const exportPanel = useExportPanel(exporter, Boolean(summary), setCopyPreview);
+  const layout = getReceiptLayout(options.layout);
+  const exportPanel = useExportPanel(exporter, layout.width, Boolean(summary), setCopyPreview);
   const dataStatus =
     usageStatus ||
     refreshStatus ||
@@ -120,26 +119,18 @@ export default function Workspace({
   useLayoutEffect(() => {
     const frame = previewFrame.current;
     const root = frame?.querySelector<HTMLElement>("#receipt-root");
-    const receipt = frame?.querySelector<HTMLElement>("#receipt");
-    if (!frame || !root || !receipt) return;
+    if (!frame || !root) return;
     const resize = () => {
-      const scale = Math.min(1, frame.clientWidth / RECEIPT_SCALE);
-      root.style.width = `${RECEIPT_SCALE}px`;
-      root.style.transformOrigin = "top left";
+      const { width, height } = getComputedStyle(root);
+      const scale = Math.min(1, parseFloat(width) / layout.width);
       root.style.transform = `scale(${scale})`;
-      const height = `${Math.ceil(receipt.scrollHeight * scale)}px`;
-      if (frame.style.height !== height) frame.style.height = height;
+      frame.style.height = `${Math.ceil(parseFloat(height) * scale)}px`;
     };
     resize();
     const observer = new ResizeObserver(resize);
-    observer.observe(frame);
-    observer.observe(receipt);
-    document.fonts.addEventListener("loadingdone", resize);
-    return () => {
-      observer.disconnect();
-      document.fonts.removeEventListener("loadingdone", resize);
-    };
-  }, [options, summary]);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [layout.width]);
   const saveRule = (modelMappings: ModelMapping[]) => update({ modelMappings });
   const uploadFont = async (file?: File) => {
     if (!file) return;
@@ -365,7 +356,8 @@ export default function Workspace({
 
         <section
           id="receipt-preview"
-          className="receipt-column grid min-w-0 content-start gap-3"
+          className="receipt-column grid w-full min-w-0 grid-cols-1 content-start justify-self-center gap-3"
+          style={{ maxWidth: layout.width }}
           aria-label="小票预览"
         >
           <div className="flex min-w-0 flex-wrap items-end justify-between gap-2 px-1">
@@ -375,14 +367,16 @@ export default function Workspace({
               </span>
               <h1 className="m-0 text-xl font-semibold tracking-tight">小票预览</h1>
             </div>
-            <span className="text-xs tabular-nums text-muted">720 px · 等比缩放</span>
+            <span className="text-xs tabular-nums text-muted">
+              {layout.name} · {layout.width} px
+            </span>
           </div>
           <div
             id="receipt-frame"
             ref={previewFrame}
             className="receipt-frame relative min-w-0 w-full overflow-hidden rounded-sm bg-surface-secondary shadow-xl"
           >
-            <div id="receipt-root">
+            <div id="receipt-root" className="origin-top-left">
               <Receipt
                 options={options}
                 summary={summary}

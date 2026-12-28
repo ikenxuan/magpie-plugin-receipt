@@ -1,5 +1,4 @@
 import {
-  RECEIPT_BASE_WIDTH,
   customFontFamily,
   fontMimeForAsset,
   type ReceiptOptions,
@@ -122,12 +121,12 @@ async function renderReceiptSVG(options: ReceiptOptions, summary: UsageSummary |
   const source = document.querySelector<HTMLElement>("#receipt");
   if (!source || !summary) throw new Error("当前没有可导出的账单");
   await document.fonts.ready;
-  const embeddedFaces = await embedFonts(source, options);
+  const width = source.offsetWidth;
   const clone = source.cloneNode(true) as HTMLElement;
   copyComputedStyles(source, clone);
   clone.lang = source.closest<HTMLElement>("[lang]")?.lang || document.documentElement.lang;
   clone.style.transform = "none";
-  clone.style.width = `${RECEIPT_BASE_WIDTH}px`;
+  clone.style.width = `${width}px`;
   clone.style.height = "auto";
   clone.style.margin = "0";
   clone.style.boxShadow = "none";
@@ -138,12 +137,13 @@ async function renderReceiptSVG(options: ReceiptOptions, summary: UsageSummary |
     Math.ceil(parseFloat(getComputedStyle(source).height) || source.scrollHeight),
   );
   const paper = safeColor(options.paper, "#ffffff");
-  const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="${RECEIPT_BASE_WIDTH}" height="${height}" viewBox="0 0 ${RECEIPT_BASE_WIDTH} ${height}"><title>Magpie 费用小票</title><foreignObject x="0" y="0" width="${RECEIPT_BASE_WIDTH}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${RECEIPT_BASE_WIDTH}px;height:${height}px;overflow:hidden"><style>${embeddedFaces}</style>${new XMLSerializer().serializeToString(clone)}</div></foreignObject></svg>`;
+  const embeddedFaces = await embedFonts(source, options);
+  const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><title>Magpie 费用小票</title><foreignObject x="0" y="0" width="${width}" height="${height}"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;height:${height}px;overflow:hidden"><style>${embeddedFaces}</style>${new XMLSerializer().serializeToString(clone)}</div></foreignObject></svg>`;
   const name = `magpie-receipt-${summary.from || summary.date}-${summary.date}`.replace(
     /[^a-z0-9_-]+/gi,
     "-",
   );
-  return { width: RECEIPT_BASE_WIDTH, height, markup, paper, name };
+  return { width, height, markup, paper, name };
 }
 
 async function renderImage(

@@ -1,4 +1,5 @@
-import type { ReceiptLayout, ThemeMode } from "../appearance/themes.ts";
+import type { ReceiptLayout } from "../appearance/layouts.ts";
+import type { ThemeMode } from "../appearance/themes.ts";
 import {
   DEFAULT_FONT_ID,
   DEFAULT_FONT_REGIONS,
@@ -34,8 +35,6 @@ export type ReceiptOptions = {
   tokenUnit?: string;
   modelMappings?: ModelMapping[];
 };
-
-export const RECEIPT_BASE_WIDTH = 720;
 
 export const DEFAULT_OPTIONS: ReceiptOptions = {
   brand: "MAGPIE GATEWAY",

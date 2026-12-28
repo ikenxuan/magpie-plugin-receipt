@@ -6,7 +6,14 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
-import { FONTS, RECEIPT_THEMES } from "../web/domain/core.ts";
+import { THEME_GROUPS } from "../web/appearance/themes.ts";
+import {
+  FONT_CATEGORIES,
+  FONTS,
+  RECEIPT_LAYOUTS,
+  RECEIPT_THEMES,
+  type ReceiptModule,
+} from "../web/domain/core.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const legacyPriceUrl = "https://basellm.github.io/llm-metadata/api/newapi/ratio_config-legacy.json";
@@ -62,7 +69,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
   );
   context.after(() => browser.close());
   await context.test(
-    "bundled receipt fonts load offline and keep fixed-width numerals and letters",
+    "all font weights load offline and receipt fonts preserve their character grids",
     async (fonts) => {
       const page = await browser.newPage({ serviceWorkers: "block" });
       fonts.after(() => page.close());
@@ -71,12 +78,20 @@ test("standalone Web app renders examples, imports usage and persists settings",
       );
       await page.goto(origin);
       await page.locator('#connection-indicator[data-state="live"]').waitFor({ state: "attached" });
+      const expectedFaces = FONTS.flatMap(({ family, files }) =>
+        files.map(({ weight }) => `${family}:${weight}`),
+      );
+      const loadedFaces = await page.evaluate(async () => {
+        const faces = await Promise.all([...document.fonts].map((face) => face.load()));
+        return faces.map((face) => `${face.family.replaceAll('"', "")}:${face.weight}`);
+      });
+      for (const face of expectedFaces) assert.ok(loadedFaces.includes(face), `missing ${face}`);
       const fontFamilies = [
         "Inconsolata",
         "Share Tech Mono",
         "JetBrains Mono",
         "Sometype Mono",
-        "Fusion Pixel",
+        ...FONTS.filter(({ category }) => category === "cjk").map(({ family }) => family),
         "DotGothic16",
         "Workbench",
       ];
@@ -87,27 +102,18 @@ test("standalone Web app renders examples, imports usage and persists settings",
         return Promise.all(
           families.map(async (family) => {
             const font = `400 40px "${family}"`;
-            const faces = await document.fonts.load(
-              font,
-              family === "Fusion Pixel" ? `${sample}账單費用` : sample,
-            );
+            const chinese = family.startsWith("Fusion Pixel") ? "账單費用" : "";
             context.font = font;
             const widths = Array.from(sample, (character) => context.measureText(character).width);
-            const cjkWidths =
-              family === "Fusion Pixel"
-                ? Array.from("账單費用", (character) => context.measureText(character).width)
-                : [];
-            return {
-              family,
-              loaded: faces.some((face) => face.status === "loaded"),
-              widths,
-              cjkWidths,
-            };
+            const cjkWidths = Array.from(
+              chinese,
+              (character) => context.measureText(character).width,
+            );
+            return { family, widths, cjkWidths };
           }),
         );
       }, fontFamilies);
-      for (const { family, loaded, widths, cjkWidths } of measurements) {
-        assert.ok(loaded, `${family} should load from the built app`);
+      for (const { family, widths, cjkWidths } of measurements) {
         assert.ok(widths[0] <= 24.1, `${family} should not exceed 0.6em per Latin character`);
         assert.ok(
           widths.every((width) => Math.abs(width - widths[0]) < 0.05),
@@ -124,7 +130,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
     "settings pages slide in both directions without a scrollbar shift or stale panels",
     async (motion) => {
       const page = await browser.newPage({
-        viewport: { width: 1440, height: 1280 },
+        viewport: { width: 1440, height: 1340 },
         reducedMotion: "no-preference",
         serviceWorkers: "block",
       });
@@ -426,6 +432,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
         "receipt-options",
         JSON.stringify({
           priceConfigUrl,
+          themeId: "thermal",
           background: "image",
           backgroundId: "legacy.png",
           backgroundFit: "cover",
@@ -485,6 +492,8 @@ test("standalone Web app renders examples, imports usage and persists settings",
     JSON.parse(localStorage.getItem("receipt-options") || "{}"),
   );
   assert.equal(migrated.servicePort, 46222);
+  assert.equal(migrated.layout, "thermal", "legacy theme-only settings should keep their layout");
+  assert.equal(await receipt.getAttribute("data-receipt-layout"), "thermal");
   assert.ok(
     !["background", "backgroundId", "backgroundFit"].some((key) => Object.hasOwn(migrated, key)),
   );
@@ -547,13 +556,119 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await page.locator('[data-settings-tab="appearance"]').click();
   const themePanel = page.getByRole("region", { name: "票面主题" });
   const themeSelect = themePanel.locator('[data-slot="select-trigger"]');
+  const layoutPanel = page.getByRole("region", { name: "票面布局" });
+  const selectLayout = async (id: string) => {
+    const choice = RECEIPT_LAYOUTS.find((item) => item.id === id);
+    assert.ok(choice, `missing layout ${id}`);
+    await layoutPanel.locator('[data-slot="select-trigger"]').click();
+    const option = page.getByRole("option").filter({ hasText: choice.name });
+    await option.click();
+    await page.locator(`#receipt[data-receipt-layout="${id}"]`).waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    return choice;
+  };
+  const checkExport = async (width: number, format: "PNG" | "SVG") => {
+    await page.locator('[data-settings-tab="export"]').click();
+    if (format === "SVG") {
+      await page.getByRole("button", { name: /图片格式/ }).click();
+      await page.getByRole("option", { name: "SVG" }).click();
+    }
+    const scale = format === "PNG" ? 2 : 1;
+    const height = await receipt.evaluate((paper) =>
+      Math.ceil(parseFloat(getComputedStyle(paper).height)),
+    );
+    const details = page.locator('[data-export-details][data-state="ready"]');
+    await details.waitFor({ timeout: 15_000 });
+    assert.equal(await details.getAttribute("data-width"), String(width * scale));
+    assert.equal(await details.getAttribute("data-height"), String(height * scale));
+    assert.match(
+      await page.getByRole("button", { name: /清晰度/ }).innerText(),
+      new RegExp(`2× · ${width * 2} px`),
+    );
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: `${format} 导出小票` }).click();
+    const bytes = await readFile(await (await download).path());
+    assert.equal(await details.getAttribute("data-bytes"), String(bytes.length));
+    if (format === "PNG") {
+      assert.equal(bytes.toString("ascii", 1, 4), "PNG");
+      assert.equal(bytes.readUInt32BE(16), width * scale);
+      assert.equal(bytes.readUInt32BE(20), height * scale);
+    } else {
+      assert.match(bytes.toString("utf8"), /@font-face\{font-family:"Fusion Pixel 12"/);
+      assert.doesNotMatch(bytes.toString("utf8"), /@font-face\{font-family:"Fusion Pixel 8"/);
+      const geometry = await page.evaluate((source) => {
+        const svg = new DOMParser().parseFromString(source, "image/svg+xml");
+        return {
+          viewBox: svg.documentElement.getAttribute("viewBox"),
+          objectWidth: svg.querySelector("foreignObject")?.getAttribute("width"),
+          paperWidth: svg.querySelector<HTMLElement>("#receipt")?.style.width,
+        };
+      }, bytes.toString("utf8"));
+      assert.deepEqual(geometry, {
+        viewBox: `0 0 ${width} ${height}`,
+        objectWidth: String(width),
+        paperWidth: `${width}px`,
+      });
+    }
+    await page.locator('[data-settings-tab="appearance"]').click();
+  };
+  await page.setViewportSize({ width: 375, height: 812 });
+  await layoutPanel.locator('[data-slot="select-trigger"]').click();
+  const layoutMenu = page.getByRole("listbox");
+  await layoutMenu.waitFor();
+  assert.equal(await layoutMenu.getByRole("option").count(), RECEIPT_LAYOUTS.length);
+  assert.equal(await layoutMenu.getByRole("group").count(), 3);
+  assert.ok(
+    await layoutMenu.evaluate((menu) => {
+      const bounds = menu.getBoundingClientRect();
+      return (
+        bounds.left >= -1 &&
+        bounds.right <= window.innerWidth + 1 &&
+        menu.scrollWidth <= menu.clientWidth + 1
+      );
+    }),
+    "the grouped layout menu should fit the phone viewport",
+  );
+  await screenshot("receipt-layout-picker-375.png", false);
+  await page.keyboard.press("Escape");
+  await layoutMenu.waitFor({ state: "hidden" });
+  await themeSelect.click();
+  const themeMenu = page.getByRole("listbox");
+  await themeMenu.waitFor();
+  assert.equal(await themeMenu.getByRole("option").count(), RECEIPT_THEMES.length);
+  assert.equal(await themeMenu.getByRole("group").count(), THEME_GROUPS.length);
+  for (const group of THEME_GROUPS) {
+    const section = themeMenu.getByRole("group", { name: group.name, exact: true });
+    const presets = RECEIPT_THEMES.filter((preset) => preset.group === group.id);
+    assert.equal(await section.getByRole("option").count(), presets.length, group.name);
+    for (const preset of presets) {
+      assert.equal(await section.getByText(preset.name, { exact: true }).count(), 1, preset.name);
+    }
+  }
+  assert.ok(
+    await themeMenu.evaluate((menu) => {
+      const bounds = menu.getBoundingClientRect();
+      return (
+        bounds.left >= -1 &&
+        bounds.right <= innerWidth + 1 &&
+        menu.scrollWidth <= menu.clientWidth + 1
+      );
+    }),
+    "the grouped theme menu should fit the phone viewport",
+  );
+  await screenshot("receipt-theme-picker-375.png", false);
+  await page.keyboard.press("Escape");
+  await themeMenu.waitFor({ state: "hidden" });
+  const mobile = await selectLayout("compact");
+  await checkExport(mobile.width, "PNG");
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await themeSelect.click();
   await page.getByRole("option", { name: /蓝墨账本/ }).click();
   await page.waitForFunction(() => {
     const options = JSON.parse(localStorage.getItem("receipt-options") || "{}");
     return (
       options.themeId === "ledger" &&
-      options.layout === "ledger" &&
+      options.layout === "compact" &&
       options.fontId === "jetbrains-mono" &&
       options.paper === "#f4f8fd"
     );
@@ -562,8 +677,19 @@ test("standalone Web app renders examples, imports usage and persists settings",
   assert.ok(await themePanel.getByRole("radio", { name: /深色模式/ }).isChecked());
   await page.waitForFunction(() => {
     const options = JSON.parse(localStorage.getItem("receipt-options") || "{}");
-    return options.themeMode === "dark" && options.paper === "#111a27" && options.ink === "#e7effa";
+    return (
+      options.layout === "compact" &&
+      options.themeMode === "dark" &&
+      options.paper === "#111a27" &&
+      options.ink === "#e7effa"
+    );
   });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await receipt.locator(".total-cost").waitFor();
+  assert.equal(await receipt.getAttribute("data-receipt-layout"), "compact");
+  await page.locator('[data-settings-tab="appearance"]').click();
+  assert.ok(await themePanel.getByRole("radio", { name: /深色模式/ }).isChecked());
+  assert.match(await themeSelect.innerText(), /蓝墨账本/);
   for (const theme of [...RECEIPT_THEMES].reverse()) {
     await themeSelect.click();
     await page.getByRole("option", { name: new RegExp(theme.name) }).click();
@@ -580,7 +706,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
           overflow: element.scrollWidth - element.clientWidth,
         };
       });
-      assert.equal(actual.layout, theme.layout);
+      assert.equal(actual.layout, "compact", "theme and mode must not replace the chosen layout");
       assert.equal(actual.paper, theme[mode].paper);
       assert.equal(actual.family, FONTS.find(({ id }) => id === theme.fontId)?.family);
       assert.ok(actual.overflow <= 1, `${theme.name} ${mode} overflows by ${actual.overflow}px`);
@@ -595,6 +721,93 @@ test("standalone Web app renders examples, imports usage and persists settings",
       options.fontId === "ibm-plex-mono"
     );
   });
+  const wide = await selectLayout("arcade");
+  await themeSelect.click();
+  await page.getByRole("option", { name: /霓虹灯牌/ }).click();
+  await page.waitForFunction(() => {
+    const options = JSON.parse(localStorage.getItem("receipt-options") || "{}");
+    return (
+      options.themeId === "neon" &&
+      options.fontId === "fusion-pixel-12" &&
+      options.layout === "arcade"
+    );
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await receipt.locator(".total-cost").waitFor();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await screenshot("receipt-neon-wide.png", false);
+  await checkExport(wide.width, "SVG");
+  await themeSelect.click();
+  await page.getByRole("option", { name: /经典热敏/ }).click();
+  for (const preset of RECEIPT_LAYOUTS) {
+    await selectLayout(preset.id);
+    const geometry = await receipt.evaluate((paper) => {
+      const [summary, thirdColumn, breakdowns, closing] = [
+        [".module-cost", ".module-calls"],
+        [".module-calls", ".module-tokens"],
+        [".module-models", ".module-providers"],
+        [".barcode-wrap", ".receipt-signature"],
+      ].map(([left, right]) => {
+        const first = paper.querySelector(left)!.getBoundingClientRect();
+        const second = paper.querySelector(right)!.getBoundingClientRect();
+        return Math.abs(first.top - second.top) < 1 && first.right < second.left;
+      });
+      const amounts = [
+        ...paper.querySelectorAll<HTMLElement>(".receipt-model-row [data-fit-number]"),
+      ];
+      const details = paper.querySelector(".module-models .receipt-section-body")!;
+      const applications = [...details.querySelectorAll(".receipt-application")];
+      return {
+        theme: getComputedStyle(paper).getPropertyValue("--receipt-paper"),
+        summary,
+        thirdColumn,
+        breakdowns,
+        closing,
+        tables: paper.querySelectorAll(".receipt-breakdown-table").length,
+        split:
+          applications[0].getBoundingClientRect().right <
+          applications[1].getBoundingClientRect().left,
+        pricesFit:
+          amounts.length > 0 &&
+          amounts.every(
+            (amount) =>
+              parseFloat(getComputedStyle(amount).fontSize) >= 23 &&
+              amount.scrollWidth <= amount.clientWidth + 1,
+          ),
+        overflow: paper.scrollWidth - paper.clientWidth,
+      };
+    });
+    const parallel = ["paired", "compare", "board"].includes(preset.flow);
+    assert.equal(geometry.theme, RECEIPT_THEMES[0].light.paper);
+    assert.equal(geometry.summary, parallel, `${preset.name} summary columns`);
+    assert.equal(geometry.thirdColumn, preset.flow === "board", `${preset.name} third column`);
+    assert.equal(
+      geometry.breakdowns,
+      ["compare", "board"].includes(preset.flow),
+      `${preset.name} details`,
+    );
+    assert.equal(geometry.closing, parallel, `${preset.name} signature`);
+    assert.equal(geometry.tables, preset.details === "table" ? 2 : 0, `${preset.name} tables`);
+    assert.equal(geometry.split, preset.details === "split", `${preset.name} application columns`);
+    assert.ok(geometry.pricesFit, `${preset.name} long IDs must not squeeze amounts`);
+    assert.ok(geometry.overflow <= 1, `${preset.name} content must fit the paper`);
+    if (screenshotDirectory) {
+      await page.locator("#receipt-frame").screenshot({
+        path: path.join(screenshotDirectory, `receipt-layout-${preset.id}.png`),
+        animations: "disabled",
+        style: ".workspace-shell > header { visibility: hidden; }",
+      });
+    }
+  }
+  await themePanel.getByText("深色模式", { exact: true }).click();
+  await selectLayout("terminal");
+  assert.equal(
+    await receipt.evaluate((paper) => getComputedStyle(paper).getPropertyValue("--receipt-paper")),
+    RECEIPT_THEMES[0].dark.paper,
+  );
+  await screenshot("receipt-layout-wide-dark.png", false);
+  await themePanel.getByText("浅色模式", { exact: true }).click();
+  await selectLayout("classic");
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 1000 });
     const colorTriggers = await page
@@ -687,6 +900,12 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await screenshot("receipt-color-picker-1440.png");
   await page.keyboard.press("Escape");
   await colorPopover.waitFor({ state: "hidden" });
+  assert.match(await themeSelect.innerText(), /自定义配色/);
+  await themeSelect.click();
+  await themeMenu.getByRole("option", { name: /自定义配色/, selected: true }).waitFor();
+  assert.equal(await themeMenu.getByRole("group").count(), THEME_GROUPS.length);
+  await page.keyboard.press("Escape");
+  await themeMenu.waitFor({ state: "hidden" });
   await page.setViewportSize({ width: 320, height: 900 });
   await paperPicker.click();
   await colorPopover.waitFor({ state: "visible" });
@@ -860,8 +1079,8 @@ test("standalone Web app renders examples, imports usage and persists settings",
       .getByTestId("new-rule")
       .getByRole("textbox", { name: "归并显示名称" })
       .getAttribute("placeholder"),
-    "输入归并显示名称",
-    "a catalog alone is not an upstream provider",
+    "例如 deepseek-v4.1-flash",
+    "the sample receipt should suggest an upstream ID instead of the catalog ID",
   );
   const reloadCatalog = page.getByRole("button", { name: "重新读取价格和模型目录", exact: true });
   const beforeReload = metadataRequests.length;
@@ -919,8 +1138,9 @@ test("standalone Web app renders examples, imports usage and persists settings",
   };
   await fontTrigger.getByRole("button").press("Enter");
   await fontSearch.waitFor();
-  const fontGroups = ["现代无衬线", "编辑衬线", "打印小票", "像素复古"];
+  const fontGroups = FONT_CATEGORIES.map(({ label }) => label);
   for (const group of fontGroups) await fontPopover.getByText(group, { exact: true }).waitFor();
+  assert.equal(await fontPopover.getByRole("option").count(), FONTS.length);
   const instrumentOption = fontPopover.getByRole("option", {
     name: "Instrument Sans",
     exact: true,
@@ -936,8 +1156,28 @@ test("standalone Web app renders examples, imports usage and persists settings",
     /Instrument Sans/,
     "font samples should render using their corresponding font family",
   );
-  await page.keyboard.press("Escape");
+  await fontSearch.fill("中文点阵");
+  const chineseFonts = FONTS.filter(({ category }) => category === "cjk");
+  await fontPopover.getByRole("option", { name: "Instrument Sans" }).waitFor({ state: "hidden" });
+  assert.equal(await fontPopover.getByRole("option").count(), chineseFonts.length);
+  for (const font of chineseFonts) {
+    const sample = fontPopover
+      .getByRole("option", { name: font.name })
+      .getByText(/今日账单/)
+      .last();
+    assert.ok(
+      await sample.evaluate(
+        (element, family) => getComputedStyle(element).fontFamily.includes(family),
+        font.family,
+      ),
+    );
+  }
+  await screenshot("receipt-chinese-fonts.png", false);
+  await fontSearch.press("Escape");
+  assert.equal(await fontSearch.inputValue(), "");
+  await fontSearch.press("Escape");
   await fontPopover.waitFor({ state: "hidden" });
+  await chooseFont("缝合像素 8px", "fusion-pixel-8");
   await chooseFont("Courier Prime", "courier-prime");
   const fontRegionTrigger = page
     .locator('[aria-label="字体"] [data-slot="autocomplete-trigger"]')
@@ -1258,6 +1498,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
         models: [
           {
             model: "imported-usage-model-with-a-very-long-provider-specific-version-that-must-wrap",
+            providerName: "导入的供应商",
             calls: 7,
             cost: 12.34,
             input: 10_000,
@@ -1269,19 +1510,20 @@ test("standalone Web app renders examples, imports usage and persists settings",
       },
     ],
   };
-  const jsonChooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "选择 JSON 文件" }).click();
-  await (
-    await jsonChooser
-  ).setFiles({
-    name: "gateway-usage.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(imported)),
-  });
-  await page.waitForFunction(
-    (expected) => document.querySelector("#receipt-period-text")?.textContent?.includes(expected),
-    importedStart,
-  );
+  const importUsage = async () => {
+    const jsonChooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "选择 JSON 文件" }).click();
+    await (
+      await jsonChooser
+    ).setFiles({
+      name: "gateway-usage.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(imported)),
+    });
+    await receipt.locator(".module-providers").filter({ hasText: "导入的供应商" }).waitFor();
+  };
+  await importUsage();
+  assert.match(await page.locator("#receipt-period-text").innerText(), new RegExp(importedStart));
   assert.match(await page.locator("#receipt-period-text").innerText(), new RegExp(today));
   assert.match(await page.locator(".module-models").innerText(), /imported-usage-model/);
   assert.match(await page.locator(".total-cost").innerText(), /12/);
@@ -1398,24 +1640,26 @@ test("standalone Web app renders examples, imports usage and persists settings",
     .locator('[data-slot="select-trigger"]');
   await costAlignment.click();
   await page.getByRole("option", { name: /居中/ }).click();
+  await page.getByRole("button", { name: "下移费用总额" }).click();
   await page.waitForFunction(() => {
     const settings = JSON.parse(localStorage.getItem("receipt-options") || "{}");
     return (
-      settings.modules?.find((module: { id: string }) => module.id === "cost")?.appearance
-        ?.alignment === "center"
+      settings.modules?.[1]?.id === "cost" && settings.modules[1].appearance?.alignment === "center"
     );
   });
   const stressSettings = await page.evaluate(() => {
     const settings = JSON.parse(localStorage.getItem("receipt-options") || "{}");
+    const modules: ReceiptModule[] = settings.modules;
     return {
       ...settings,
-      modules: settings.modules.map((module: { id: string; appearance?: object }) => ({
+      modules: modules.map((module) => ({
         ...module,
         enabled: true,
         title: "长模块名称主题兼容与布局边界检查",
         appearance: {
           ...module.appearance,
           showTitle: true,
+          ...(module.id === "barcode" && { showBarcodeValue: false }),
           ...(module.id === "cost" && { showCostContext: true }),
           ...(!["note", "trend"].includes(module.id) && { layout: "stacked" }),
           alignment: "center",
@@ -1435,67 +1679,117 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await page.waitForFunction(
     () => document.querySelector("#receipt")?.getAttribute("aria-busy") === "false",
   );
-  await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  const amountLayouts = await page.evaluate(
-    (layouts) => {
-      const receipt = document.querySelector<HTMLElement>("#receipt")!;
-      const amount = receipt.querySelector<HTMLElement>(".module-cost .total-cost")!;
-      const originalLayout = receipt.dataset.receiptLayout;
-      const results = layouts.map((layout) => {
-        receipt.dataset.receiptLayout = layout;
-        const bounds = amount.getBoundingClientRect();
-        const children = [...amount.children].map((child) => child.getBoundingClientRect());
-        const contentLeft = children[0]?.left ?? bounds.left;
-        const contentRight = children.at(-1)?.right ?? bounds.right;
-        return {
-          layout,
-          centered:
-            Math.abs((contentLeft + contentRight) / 2 - (bounds.left + bounds.right) / 2) <= 2,
-          withinReceipt:
-            bounds.left >= receipt.getBoundingClientRect().left - 1 &&
-            bounds.right <= receipt.getBoundingClientRect().right + 1,
-          justifyContent: getComputedStyle(amount).justifyContent,
-        };
-      });
-      receipt.dataset.receiptLayout = originalLayout;
-      return results;
-    },
-    RECEIPT_THEMES.map(({ layout }) => layout),
-  );
-  for (const result of amountLayouts) {
-    assert.ok(
-      result.centered && result.withinReceipt && result.justifyContent === "center",
-      `centered cost should fit ${result.layout}: ${JSON.stringify(result)}`,
-    );
-  }
-  const moduleLayoutBounds = await page.evaluate(
-    (layouts) => {
-      const receipt = document.querySelector<HTMLElement>("#receipt")!;
-      const modules = [...receipt.querySelectorAll<HTMLElement>("[data-receipt-module]")];
-      const originalLayout = receipt.dataset.receiptLayout;
-      const results = layouts.map((layout) => {
-        receipt.dataset.receiptLayout = layout;
-        const overflowing = modules
-          .filter((module) => module.scrollWidth > module.clientWidth + 2)
+  await importUsage();
+  await page.locator('[data-settings-tab="appearance"]').click();
+  const expectedOrder = stressSettings.modules.map((module: ReceiptModule) => module.id);
+  for (const preset of RECEIPT_LAYOUTS) {
+    await page.setViewportSize({ width: preset.group === "mobile" ? 375 : 1600, height: 900 });
+    await selectLayout(preset.id);
+    const metrics = await page.evaluate(async () => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      const paper = document.querySelector<HTMLElement>("#receipt")!;
+      const bounds = paper.getBoundingClientRect();
+      const frame = document.querySelector("#receipt-frame")!.getBoundingClientRect();
+      const modules = [...paper.querySelectorAll<HTMLElement>("[data-receipt-module]")];
+      const amount = paper.querySelector<HTMLElement>(".module-cost .total-cost")!;
+      const section = amount.closest(".module-cost")!.getBoundingClientRect();
+      const row = amount.getBoundingClientRect();
+      const first = amount.firstElementChild!.getBoundingClientRect();
+      const last = amount.lastElementChild!.getBoundingClientRect();
+      return {
+        width: paper.offsetWidth,
+        withinFrame:
+          frame.left >= -1 &&
+          frame.right <= window.innerWidth + 1 &&
+          Math.abs(frame.width - bounds.width) <= 1 &&
+          Math.abs(frame.height - bounds.height) <= 2,
+        order: modules.map((module) => module.dataset.receiptModule),
+        overflowing: [paper, ...modules]
+          .filter((module) => {
+            const rect = module.getBoundingClientRect();
+            return (
+              module.scrollWidth > module.clientWidth + 2 ||
+              rect.width === 0 ||
+              rect.height === 0 ||
+              rect.left < bounds.left - 1 ||
+              rect.right > bounds.right + 1
+            );
+          })
           .map((module) => ({
-            id: module.dataset.receiptModule,
+            id: module.dataset.receiptModule ?? module.id,
             scrollWidth: module.scrollWidth,
             clientWidth: module.clientWidth,
-          }));
-        return { layout, overflowing };
-      });
-      receipt.dataset.receiptLayout = originalLayout;
-      return results;
-    },
-    RECEIPT_THEMES.map(({ layout }) => layout),
-  );
-  for (const result of moduleLayoutBounds) {
+          })),
+        centered:
+          getComputedStyle(amount).justifyContent === "center" &&
+          first.left >= section.left - 1 &&
+          last.right <= section.right + 1 &&
+          Math.abs((first.left + last.right - row.left - row.right) / 2) <= 2,
+        barcodeCaption: Boolean(paper.querySelector("#barcode-caption")),
+      };
+    });
+    assert.equal(metrics.width, preset.width, `${preset.id} native width`);
+    assert.ok(metrics.withinFrame, `${preset.id} must fit the scaled preview`);
     assert.deepEqual(
-      result.overflowing,
-      [],
-      `customized modules should fit ${result.layout}: ${JSON.stringify(result.overflowing)}`,
+      metrics.order,
+      expectedOrder,
+      `${preset.id} should keep every module in order`,
     );
+    assert.deepEqual(metrics.overflowing, [], `customized modules should fit ${preset.id}`);
+    assert.ok(metrics.centered, `${preset.id} should center the amount in its section`);
+    assert.equal(metrics.barcodeCaption, false, `${preset.id} should preserve hidden labels`);
   }
+  await page.locator('[data-settings-tab="modules"]').click();
+  await page
+    .locator('[data-module-id="quality"]')
+    .getByRole("button", { name: /^从票面移除/ })
+    .click();
+  await page.locator('[data-settings-tab="appearance"]').click();
+  await selectLayout("compact");
+  await page.waitForFunction(() => {
+    const settings = JSON.parse(localStorage.getItem("receipt-options") || "{}");
+    return (
+      settings.layout === "compact" &&
+      settings.modules.some((module: ReceiptModule) => module.id === "quality" && !module.enabled)
+    );
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await receipt.locator(".total-cost").waitFor();
+  await importUsage();
+  assert.equal(await receipt.getAttribute("data-receipt-layout"), "compact");
+  assert.deepEqual(
+    await receipt
+      .locator("[data-receipt-module]")
+      .evaluateAll((modules) =>
+        modules.map((module) => module.getAttribute("data-receipt-module")),
+      ),
+    expectedOrder.filter((id: string) => id !== "quality"),
+  );
+  assert.equal(await receipt.locator("#barcode-caption").count(), 0);
+
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.locator('[data-settings-tab="appearance"]').click();
+  await selectLayout("arcade");
+  await page.locator('[data-settings-tab="modules"]').click();
+  await page
+    .locator('[data-module-id="providers"]')
+    .getByRole("button", { name: /^从票面移除/ })
+    .click();
+  await receipt.locator(".module-providers").waitFor({ state: "detached" });
+  const modelDetails = await receipt.locator(".module-models").boundingBox();
+  const sections = await receipt.locator(".receipt-sections").boundingBox();
+  const barcode = await receipt.locator(".barcode-wrap").boundingBox();
+  assert.ok(modelDetails && sections && barcode);
+  assert.ok(
+    Math.abs(modelDetails.width - sections.width) < 1,
+    "unpaired models must use the full available row",
+  );
+  assert.ok(
+    modelDetails.y + modelDetails.height <= barcode.y,
+    "the barcode cannot move beside unpaired models",
+  );
 
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(

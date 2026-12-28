@@ -8,70 +8,62 @@ import {
   SearchField,
   useFilter,
 } from "@heroui/react";
+import { useMemo } from "react";
 import {
   BUILTIN_FONT_IDS,
   FONT_CATEGORIES,
   FONT_REGIONS,
   FONTS,
   customFontFamily,
+  receiptFontFamily,
+  type BuiltinFont,
+  type CustomFont,
   type FontCategoryId,
   type FontRegion,
-  type FontRegionId,
-} from "../domain/core.ts";
+} from "../domain/fonts.ts";
 import type { Options, Update } from "../platform/settings.ts";
 
-type FontChoice = {
-  id: string;
-  label: string;
-  family: string;
-  category: FontCategoryId | "custom" | "inherit";
-  description: string;
+type FontChoice = Pick<BuiltinFont, "id" | "name" | "family" | "description"> & {
+  category?: FontCategoryId;
 };
 
 type FontGroup = { id: string; label: string; items: FontChoice[] };
 
-function fontGroups(options: Options, region?: FontRegion): FontGroup[] {
-  const builtins: FontChoice[] = FONTS.map((font) => ({
+const presetGroups: FontGroup[] = FONT_CATEGORIES.map(({ id, label }) => ({
+  id,
+  label,
+  items: FONTS.filter((font) => font.category === id),
+}));
+
+function fontGroups(fontId: string, customFonts: CustomFont[]) {
+  const custom: FontChoice[] = customFonts.map((font) => ({
     id: font.id,
-    label: font.name,
-    family: font.family,
-    category: font.category,
-    description: font.description,
-  }));
-  const custom: FontChoice[] = options.customFonts.map((font) => ({
-    id: font.id,
-    label: font.name,
+    name: font.name,
     family: customFontFamily(font.assetId),
-    category: "custom",
     description: "已导入的本地字体",
   }));
-  const groups: FontGroup[] = [];
+  const groups = [...presetGroups];
+  if (custom.length) groups.push({ id: "custom", label: "自定义字体", items: custom });
 
-  if (region) {
-    groups.push({
+  const current =
+    FONTS.find((font) => font.id === fontId) ?? custom.find((font) => font.id === fontId);
+  const regionGroups: FontGroup[] = [
+    {
       id: "inherit",
       label: "继承默认字体",
       items: [
         {
           id: "inherit",
-          label: "跟随默认字体",
-          family:
-            [...builtins, ...custom].find((font) => font.id === options.fontId)?.family ||
-            "sans-serif",
-          category: "inherit",
+          name: "跟随默认字体",
+          family: current?.family ?? "Instrument Sans",
+          category: current?.category,
           description: "沿用上方的默认字体",
         },
       ],
-    });
-  }
-
-  for (const category of FONT_CATEGORIES) {
-    const items = builtins.filter((font) => font.category === category.id);
-    if (items.length) groups.push({ id: category.id, label: category.label, items });
-  }
-
-  if (custom.length) groups.push({ id: "custom", label: "自定义字体", items: custom });
-  return groups;
+    },
+    ...groups,
+  ];
+  return { groups, regionGroups };
 }
 
 function FontPicker({
@@ -106,8 +98,8 @@ function FontPicker({
       <Label>{label}</Label>
       <Autocomplete.Trigger>
         <Autocomplete.Value>
-          <span className="block max-w-48 min-w-0 truncate" title={selected?.label}>
-            {selected?.label || "选择字体"}
+          <span className="block max-w-48 min-w-0 truncate" title={selected?.name}>
+            {selected?.name || "选择字体"}
           </span>
         </Autocomplete.Value>
         <Autocomplete.Indicator />
@@ -117,7 +109,7 @@ function FontPicker({
           <SearchField autoFocus variant="secondary" aria-label={searchLabel}>
             <SearchField.Group>
               <SearchField.SearchIcon />
-              <SearchField.Input placeholder="搜索字体名称…" />
+              <SearchField.Input placeholder="搜索字体或分组…" />
               <SearchField.ClearButton />
             </SearchField.Group>
           </SearchField>
@@ -129,17 +121,25 @@ function FontPicker({
               <ListBox.Section key={group.id}>
                 <Header>{group.label}</Header>
                 {group.items.map((font) => (
-                  <ListBox.Item key={font.id} id={font.id} textValue={font.label}>
+                  <ListBox.Item
+                    key={font.id}
+                    id={font.id}
+                    textValue={`${font.name} ${group.label} ${group.id === "cjk" ? font.family : ""}`}
+                  >
                     <div className="grid min-w-0 flex-1 grid-cols-1">
                       <Label>
-                        <span className="block min-w-0 truncate" title={font.label}>
-                          {font.label}
+                        <span className="block min-w-0 truncate" title={font.name}>
+                          {font.name}
                         </span>
                       </Label>
                       <Description aria-hidden="true">
                         <span className="block min-w-0 truncate">
-                          <span style={{ fontFamily: `"${font.family}", sans-serif` }}>
-                            AaBb · 0123456789 · ¥ 2,048.50
+                          <span
+                            style={{ fontFamily: receiptFontFamily(font.family, font.category) }}
+                          >
+                            {font.category === "cjk"
+                              ? "今日账单 · ¥ 2,048.50"
+                              : "AaBb · 0123456789 · ¥ 2,048.50"}
                           </span>
                           <span> · {font.description}</span>
                         </span>
@@ -158,7 +158,10 @@ function FontPicker({
 }
 
 export default function FontControls({ options, update }: { options: Options; update: Update }) {
-  const builtins = fontGroups(options);
+  const { groups, regionGroups } = useMemo(
+    () => fontGroups(options.fontId, options.customFonts),
+    [options.fontId, options.customFonts],
+  );
   const validIds = new Set([...BUILTIN_FONT_IDS, ...options.customFonts.map((font) => font.id)]);
 
   return (
@@ -167,7 +170,7 @@ export default function FontControls({ options, update }: { options: Options; up
       <div className="grid min-w-0 grid-cols-1 gap-4">
         <FontPicker
           dataTestId="font-default"
-          groups={builtins}
+          groups={groups}
           label="默认字体"
           searchLabel="搜索默认字体"
           selectedId={options.fontId}
@@ -176,20 +179,20 @@ export default function FontControls({ options, update }: { options: Options; up
           }}
         />
         <p className="m-0 text-xs leading-relaxed text-muted">
-          下拉项按字体家族分组，示例直接使用对应字体预览。票面区域可以单独指定字体。
+          内置 {FONTS.length} 款离线字体。可按名称或分组搜索，也可为各区域单独指定字体。
         </p>
         <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
           {FONT_REGIONS.map((region: FontRegion) => (
             <FontPicker
               key={region.id}
-              groups={fontGroups(options, region)}
+              groups={regionGroups}
               label={region.label}
               searchLabel={`搜索${region.label}`}
               selectedId={options.fontRegions[region.id]}
               onSelect={(fontId) => {
                 if (fontId === "inherit" || validIds.has(fontId)) {
                   update({
-                    fontRegions: { ...options.fontRegions, [region.id as FontRegionId]: fontId },
+                    fontRegions: { ...options.fontRegions, [region.id]: fontId },
                   });
                 }
               }}

@@ -4,7 +4,6 @@ import { ClipboardTextIcon } from "@phosphor-icons/react/dist/csr/ClipboardText"
 import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { FileIcon } from "@phosphor-icons/react/dist/csr/File";
 import { ImageIcon } from "@phosphor-icons/react/dist/csr/Image";
-import { RECEIPT_BASE_WIDTH } from "../domain/core.ts";
 import { copyReceipt } from "../platform/clipboard.ts";
 import { copyImageToBridge, message, standalone } from "../platform/runtime.ts";
 import {
@@ -20,19 +19,17 @@ const FORMATS = [
   { id: "webp", label: "WebP" },
   { id: "svg", label: "SVG" },
 ] as const;
-const SCALES = [1, 2, 3, 4].map((scale) => ({
-  id: String(scale),
-  label: `${scale}× · ${scale * RECEIPT_BASE_WIDTH} px`,
-}));
+const SCALES = [1, 2, 3, 4];
 
 type MeasurementProps = {
   active: boolean;
+  baseWidth: number;
   exporter: ReceiptExporter;
   format: ExportFormat;
   scale: number;
 };
 
-function ExportMeasurement({ active, exporter, format, scale }: MeasurementProps) {
+function ExportMeasurement({ active, baseWidth, exporter, format, scale }: MeasurementProps) {
   const key = `${format}:${scale}`;
   const [stored, setStored] = useState<{
     key: string;
@@ -67,7 +64,7 @@ function ExportMeasurement({ active, exporter, format, scale }: MeasurementProps
   const details = result && "details" in result ? result.details : undefined;
   const error = result && "error" in result ? result.error : "";
   const [size, unit] = details ? formatExportSize(details.bytes).split(" ") : [];
-  const width = details?.width ?? RECEIPT_BASE_WIDTH * scale;
+  const width = details?.width ?? baseWidth * scale;
   return (
     <output
       data-export-details
@@ -124,6 +121,7 @@ function ExportMeasurement({ active, exporter, format, scale }: MeasurementProps
 
 export function useExportPanel(
   exporter: ReceiptExporter,
+  baseWidth: number,
   available: boolean,
   setCopyPreview: (url: string) => void,
 ) {
@@ -181,8 +179,8 @@ export function useExportPanel(
         <h2 className="m-0 text-base font-semibold">复制与导出</h2>
         <p className="m-0 text-xs text-muted">
           {format === "svg"
-            ? `SVG 保留 ${RECEIPT_BASE_WIDTH} px 原始宽度，清晰度仅用于复制 PNG。`
-            : `以 ${RECEIPT_BASE_WIDTH} px 原始宽度为基准，复制图片始终使用 PNG。`}
+            ? `SVG 保留 ${baseWidth} px 原始宽度，清晰度仅用于复制 PNG。`
+            : `以 ${baseWidth} px 原始宽度为基准，复制图片始终使用 PNG。`}
         </p>
       </div>
       <div className="grid min-w-0 grid-cols-1 gap-3 @xs:grid-cols-2">
@@ -226,12 +224,15 @@ export function useExportPanel(
           </Select.Trigger>
           <Select.Popover>
             <ListBox>
-              {SCALES.map((item) => (
-                <ListBox.Item key={item.id} id={item.id} textValue={item.label}>
-                  {item.label}
-                  <ListBox.ItemIndicator />
-                </ListBox.Item>
-              ))}
+              {SCALES.map((factor) => {
+                const resolution = `${factor}× · ${factor * baseWidth} px`;
+                return (
+                  <ListBox.Item key={factor} id={String(factor)} textValue={resolution}>
+                    {resolution}
+                    <ListBox.ItemIndicator />
+                  </ListBox.Item>
+                );
+              })}
             </ListBox>
           </Select.Popover>
         </Select>
@@ -262,6 +263,7 @@ export function useExportPanel(
         {available && (
           <ExportMeasurement
             active={active}
+            baseWidth={baseWidth}
             exporter={exporter}
             format={format}
             scale={format === "svg" ? 1 : scale}

@@ -2,13 +2,13 @@ import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "rea
 import {
   FONTS,
   FONT_REGIONS,
-  RECEIPT_BASE_WIDTH,
   createBarcode,
   customFontFamily,
   type ReceiptModule,
   type ReceiptOptions,
   type UsageSummary,
 } from "../domain/core.ts";
+import { receiptFontFamily } from "../domain/fonts.ts";
 import { count, moneyParts } from "./format.ts";
 import {
   moduleLayoutStyle,
@@ -93,14 +93,14 @@ export function Remainder({
   if (!amount) return null;
   return (
     <div
-      className="flex min-w-0 items-baseline justify-between gap-4 pt-1 text-[22px] text-(--receipt-muted)"
+      className="col-span-full flex min-w-0 items-baseline justify-between gap-4 pt-1 text-[22px] text-(--receipt-muted)"
       style={{ ...moduleLayoutStyle(module, "flex"), ...moduleTextStyle(module) }}
     >
-      <span>
+      <span className="min-w-0">
         {label}（剩余 {count(remaining)} 个）
       </span>
       <span
-        className="min-w-0 whitespace-nowrap [font-family:var(--receipt-font-values)]"
+        className="min-w-0 max-w-full whitespace-nowrap [font-family:var(--receipt-font-values)]"
         data-fit-number
       >
         {amount}
@@ -122,7 +122,9 @@ export function Section({
   return (
     <section
       data-receipt-module={module.id}
-      className={`receipt-section module-${module.id} border-b-2 border-dashed border-(--receipt-rule) ${compact ? "py-3" : "py-8"} last:border-b-0 last:pb-0`}
+      data-module-layout={module.appearance?.layout ?? "inherit"}
+      data-alignment={module.appearance?.alignment ?? "inherit"}
+      className={`receipt-section module-${module.id} min-w-0 border-b-2 border-dashed border-(--receipt-rule) ${compact ? "py-3" : "py-8"}`}
       style={moduleRootStyle(module)}
     >
       {moduleTitleVisible(module) && (
@@ -141,7 +143,7 @@ export function Section({
           </small>
         </h3>
       )}
-      {children}
+      <div className="receipt-section-body min-w-0">{children}</div>
     </section>
   );
 }
@@ -156,20 +158,21 @@ export function CallSummary({ summary, module }: { summary: UsageSummary; module
   const columns = values.length > 0 ? values.length : 1;
   return (
     <div
-      className={`grid ${module.appearance?.layout === "stacked" ? "divide-y" : "divide-x"} divide-dashed divide-(--receipt-rule) text-center`}
+      className={`receipt-call-summary grid min-w-0 ${module.appearance?.layout === "stacked" ? "divide-y" : "divide-x"} divide-dashed divide-(--receipt-rule) text-center`}
       style={{
         gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
         ...moduleLayoutStyle(module, "summary"),
       }}
     >
       {values.map((item) => (
-        <div className="grid gap-0.5 px-2" key={item.label}>
+        <div className="grid min-w-0 grid-cols-1 gap-0.5 px-2" key={item.label}>
           <span className="text-[20px] text-(--receipt-muted)" style={moduleTextStyle(module)}>
             {item.label}
           </span>
           <strong
-            className="text-[30px] font-semibold leading-tight [font-family:var(--receipt-font-values)]"
+            className="min-w-0 text-[30px] font-semibold leading-tight whitespace-nowrap [font-family:var(--receipt-font-values)]"
             style={moduleTextStyle(module)}
+            data-fit-number
           >
             {count(item.value)}
           </strong>
@@ -229,12 +232,12 @@ export function Barcode({
   return (
     <div
       data-receipt-module="barcode"
-      className="barcode-wrap grid min-w-0 gap-4 pt-10 pb-6"
+      className="barcode-wrap grid min-w-0 grid-cols-1 content-center justify-items-center gap-4 pt-10 pb-6"
       id="barcode-wrap"
     >
       <svg
         id="barcode-svg"
-        className="barcode-svg block w-full"
+        className="barcode-svg block w-full max-w-[760px]"
         style={{ height }}
         viewBox="0 0 360 100"
         preserveAspectRatio="none"
@@ -267,17 +270,15 @@ export function Barcode({
   );
 }
 
-export function receiptStyle(options: ReceiptOptions): CSSProperties {
+export function receiptStyle(options: ReceiptOptions, width: number): CSSProperties {
   const fontStack = (fontId: string) => {
     const builtin = FONTS.find(({ id }) => id === fontId);
     const custom = options.customFonts.find(({ id }) => id === fontId);
     const family = custom ? customFontFamily(custom.assetId) : builtin?.family || "Instrument Sans";
-    const pixelFallback =
-      builtin?.category === "pixel" && builtin.id !== "fusion-pixel" ? ', "Fusion Pixel"' : "";
-    return `"${family}"${pixelFallback}, "Instrument Sans", system-ui, sans-serif`;
+    return receiptFontFamily(family, builtin?.category);
   };
   const style: CSSProperties & Record<`--${string}`, string> = {
-    width: RECEIPT_BASE_WIDTH,
+    width,
     fontFamily: fontStack(options.fontId),
     color: options.ink,
     backgroundColor: options.paper,
@@ -303,21 +304,44 @@ export function useReceiptLayout() {
     const root = article.current;
     if (!root) return;
     const numbers = [...root.querySelectorAll<HTMLElement>("[data-fit-number]")];
+    const fitted = new Map<HTMLElement, { original: string; adjusted: string }>();
+    function reset() {
+      for (const [number, { original, adjusted }] of fitted) {
+        if (number.style.fontSize === adjusted) number.style.fontSize = original;
+      }
+      fitted.clear();
+    }
     function fit() {
-      for (const number of numbers) number.style.removeProperty("font-size");
+      reset();
       const adjustments = numbers.map((number) => {
-        const available = number.parentElement!.clientWidth;
-        if (!available || number.scrollWidth <= available) return null;
+        const available = Math.min(number.clientWidth, number.parentElement!.clientWidth);
+        if (!available) return null;
+        let required = number.scrollWidth;
+        if (number.classList.contains("total-cost")) {
+          const gap = parseFloat(getComputedStyle(number).columnGap);
+          required = Array.from(number.children).reduce(
+            (width, part) => width + parseFloat(getComputedStyle(part).width) + gap,
+            -gap,
+          );
+        }
+        if (required <= available) return null;
         const size = parseFloat(getComputedStyle(number).fontSize);
-        return { number, size: Math.floor((size * available) / number.scrollWidth) };
+        const fittedSize = Math.max(1, Math.floor((size * (available - 1)) / required));
+        return { number, adjusted: `${fittedSize}px` };
       });
       for (const entry of adjustments) {
-        if (entry) entry.number.style.fontSize = `${entry.size}px`;
+        if (!entry) continue;
+        const { number, adjusted } = entry;
+        fitted.set(number, { original: number.style.fontSize, adjusted });
+        number.style.fontSize = adjusted;
       }
     }
     fit();
     document.fonts.addEventListener("loadingdone", fit);
-    return () => document.fonts.removeEventListener("loadingdone", fit);
+    return () => {
+      document.fonts.removeEventListener("loadingdone", fit);
+      reset();
+    };
   });
   return article;
 }

@@ -1,6 +1,6 @@
 import { asRecord, type UnknownRecord } from "./records.ts";
 
-export type FontCategoryId = "sans" | "serif" | "print" | "pixel";
+export type FontCategoryId = "sans" | "serif" | "print" | "mono" | "cjk" | "pixel";
 export type FontCategory = { id: FontCategoryId; label: string };
 export type FontFile = { path: string; weight: string; style: string };
 export type BuiltinFont = {
@@ -34,8 +34,31 @@ export const FONT_CATEGORIES: FontCategory[] = [
   { id: "sans", label: "现代无衬线" },
   { id: "serif", label: "编辑衬线" },
   { id: "print", label: "打印小票" },
+  { id: "mono", label: "等宽终端" },
+  { id: "cjk", label: "中文点阵" },
   { id: "pixel", label: "像素复古" },
 ];
+
+function fontsource(
+  id: string,
+  family: string,
+  category: FontCategoryId,
+  description: string,
+  weights = [400, 700],
+): BuiltinFont {
+  return {
+    id,
+    name: family,
+    family,
+    category,
+    description,
+    files: weights.map((weight) => ({
+      path: `${id}/${id}-latin-${weight}-normal.woff2`,
+      weight: String(weight),
+      style: "normal",
+    })),
+  };
+}
 
 export const FONTS: BuiltinFont[] = [
   {
@@ -48,6 +71,10 @@ export const FONTS: BuiltinFont[] = [
       { path: "instrumentsans/InstrumentSans[wdth,wght].ttf", weight: "100 900", style: "normal" },
     ],
   },
+  fontsource("barlow-condensed", "Barlow Condensed", "sans", "窄体路牌字 · 适合长标题"),
+  fontsource("manrope", "Manrope", "sans", "几何圆弧 · 适合突出金额"),
+  fontsource("dm-sans", "DM Sans", "sans", "字面开阔 · 适合小字号正文"),
+  fontsource("space-grotesk", "Space Grotesk", "sans", "方圆转角 · 适合品牌与票头"),
   {
     id: "instrument-serif",
     name: "Instrument Serif",
@@ -58,6 +85,10 @@ export const FONTS: BuiltinFont[] = [
       { path: "instrumentserif/InstrumentSerif-Regular.ttf", weight: "400", style: "normal" },
     ],
   },
+  fontsource("lora", "Lora", "serif", "书写笔触 · 适合致谢落款"),
+  fontsource("source-serif-4", "Source Serif 4", "serif", "书刊衬线 · 适合多行正文"),
+  fontsource("ibm-plex-serif", "IBM Plex Serif", "serif", "硬朗衬线 · 适合正式单据"),
+  fontsource("bodoni-moda", "Bodoni Moda", "serif", "粗细反差鲜明 · 适合大标题"),
   {
     id: "ibm-plex-mono",
     name: "IBM Plex Mono",
@@ -77,14 +108,8 @@ export const FONTS: BuiltinFont[] = [
       { path: "courierprime/CourierPrime-Bold.ttf", weight: "700", style: "normal" },
     ],
   },
-  {
-    id: "space-mono",
-    name: "Space Mono",
-    category: "print",
-    family: "Space Mono",
-    description: "现代几何等宽",
-    files: [{ path: "spacemono/SpaceMono-Regular.ttf", weight: "400", style: "normal" }],
-  },
+  fontsource("cutive-mono", "Cutive Mono", "print", "细墨打字机 · 适合复古票面", [400]),
+  fontsource("overpass-mono", "Overpass Mono", "print", "标牌式等宽 · 适合单号与金额"),
   {
     id: "inconsolata",
     name: "Inconsolata",
@@ -102,14 +127,6 @@ export const FONTS: BuiltinFont[] = [
     files: [{ path: "sharetechmono/ShareTechMono-Latin.woff2", weight: "400", style: "normal" }],
   },
   {
-    id: "jetbrains-mono",
-    name: "JetBrains Mono",
-    category: "print",
-    family: "JetBrains Mono",
-    description: "高字面等宽 · 字母与数字易辨",
-    files: [{ path: "jetbrainsmono/JetBrainsMono-Latin.woff2", weight: "400", style: "normal" }],
-  },
-  {
     id: "sometype-mono",
     name: "Sometype Mono",
     category: "print",
@@ -118,13 +135,61 @@ export const FONTS: BuiltinFont[] = [
     files: [{ path: "sometypemono/SometypeMono-Latin.woff2", weight: "400", style: "normal" }],
   },
   {
+    id: "space-mono",
+    name: "Space Mono",
+    category: "mono",
+    family: "Space Mono",
+    description: "现代几何等宽",
+    files: [{ path: "spacemono/SpaceMono-Regular.ttf", weight: "400", style: "normal" }],
+  },
+  {
+    id: "jetbrains-mono",
+    name: "JetBrains Mono",
+    category: "mono",
+    family: "JetBrains Mono",
+    description: "高字面等宽 · 字母与数字易辨",
+    files: [{ path: "jetbrainsmono/JetBrainsMono-Latin.woff2", weight: "400", style: "normal" }],
+  },
+  fontsource("anonymous-pro", "Anonymous Pro", "mono", "紧凑字格 · 适合长串模型 ID"),
+  fontsource("roboto-mono", "Roboto Mono", "mono", "圆润等宽 · 适合多列数值"),
+  fontsource("fira-mono", "Fira Mono", "mono", "笔形分明 · 适合字母数字混排"),
+  fontsource("azeret-mono", "Azeret Mono", "mono", "机械方体 · 适合终端风票头"),
+  {
+    id: "fusion-pixel-8",
+    name: "缝合像素 8px",
+    category: "cjk",
+    family: "Fusion Pixel 8",
+    description: "中西文等宽点阵 · 粗颗粒掌机字形",
+    files: [
+      {
+        path: "fusionpixel8/fusion-pixel-8px-monospaced-zh_hans.otf.woff2",
+        weight: "400",
+        style: "normal",
+      },
+    ],
+  },
+  {
     id: "fusion-pixel",
     name: "缝合像素 10px",
-    category: "pixel",
+    category: "cjk",
     family: "Fusion Pixel",
     description: "中文全宽、西文半宽 · 适合整张小票",
     files: [
       { path: "fusionpixel/FusionPixel10-Mono-ZH-Hans.woff2", weight: "400", style: "normal" },
+    ],
+  },
+  {
+    id: "fusion-pixel-12",
+    name: "缝合像素 12px",
+    category: "cjk",
+    family: "Fusion Pixel 12",
+    description: "中西文等宽点阵 · 汉字笔画更细致",
+    files: [
+      {
+        path: "fusionpixel12/fusion-pixel-12px-monospaced-zh_hans.otf.woff2",
+        weight: "400",
+        style: "normal",
+      },
     ],
   },
   {
@@ -167,6 +232,10 @@ export const FONTS: BuiltinFont[] = [
     description: "终端屏幕像素字",
     files: [{ path: "vt323/VT323-Regular.ttf", weight: "400", style: "normal" }],
   },
+  fontsource("pixelify-sans", "Pixelify Sans", "pixel", "阶梯像素 · 适合游戏风票头"),
+  fontsource("handjet", "Handjet", "pixel", "细密点阵 · 接近喷码机字迹"),
+  fontsource("jersey-10", "Jersey 10", "pixel", "粗笔画像素 · 适合计分板金额", [400]),
+  fontsource("tiny5", "Tiny5", "pixel", "五行微型点阵 · 适合短标签"),
 ];
 
 export const FONT_REGIONS: FontRegion[] = [
@@ -215,6 +284,12 @@ export const DEFAULT_FONT_REGIONS = Object.fromEntries(
 ) as Record<FontRegionId, string>;
 
 export const BUILTIN_FONT_IDS = FONTS.map(({ id }) => id);
+
+export function receiptFontFamily(family: string, category?: FontCategoryId): string {
+  const pixelFallback = category === "pixel" ? ', "Fusion Pixel"' : "";
+  return `"${family}"${pixelFallback}, "Instrument Sans", system-ui, sans-serif`;
+}
+
 const CUSTOM_FONT_ASSET = /^[a-f0-9]{64}\.(?:woff2?|ttf|otf)$/;
 const FONT_MIME: Record<string, string> = {
   woff2: "font/woff2",

@@ -7,8 +7,10 @@ import {
   BUILTIN_FONT_IDS,
   DEFAULT_OPTIONS,
   DEFAULT_FONT_REGIONS,
+  FONT_CATEGORIES,
   FONTS,
   FONT_REGIONS,
+  RECEIPT_LAYOUTS,
   RECEIPT_THEMES,
   MODULES,
   QUICK_PERIODS,
@@ -19,6 +21,7 @@ import {
   customFontIdFor,
   fontMimeForAsset,
   getPeriodRange,
+  getReceiptLayout,
   findCatalogModel,
   resolvePriceModel,
   moveModule,
@@ -36,6 +39,7 @@ import {
   summarizeUsage,
   type ReceiptModule,
 } from "../web/domain/core.ts";
+import { THEME_GROUPS } from "../web/appearance/themes.ts";
 import {
   MODULE_LIMITS,
   normalizeModuleAppearance,
@@ -920,22 +924,55 @@ test("Code 39 barcode is valid, predictable and unique for distinct receipt valu
   assert.ok(first.bars.every(({ x, width }) => x >= 0 && width > 0));
 });
 
-test("built-in fonts include print and pixel families with unique IDs and existing files", async () => {
+test("built-in fonts have distinct families, complete groups and licensed local files", async () => {
+  assert.ok(FONTS.length >= 35);
   assert.equal(new Set(FONTS.map(({ id }) => id)).size, FONTS.length);
+  assert.equal(new Set(FONTS.map(({ family }) => family)).size, FONTS.length);
   assert.deepEqual(new Set(FONTS.map(({ id }) => id)), new Set(BUILTIN_FONT_IDS));
-  assert.ok(FONTS.some(({ category }) => category === "pixel"));
-  assert.ok(FONTS.some(({ category }) => category === "print"));
+  assert.deepEqual(
+    new Set(FONTS.map(({ category }) => category)),
+    new Set(FONT_CATEGORIES.map(({ id }) => id)),
+  );
+  assert.ok(FONTS.filter(({ category }) => category === "cjk").length >= 3);
   for (const font of FONTS) {
     assert.ok(font.files.length > 0);
     for (const file of font.files) {
-      await access(new URL(`../web/fonts/${file.path}`, import.meta.url));
+      const url = new URL(`../web/fonts/${file.path}`, import.meta.url);
+      await access(url);
+      await access(new URL("OFL.txt", url));
     }
   }
 });
 
-test("receipt themes include paired light and dark palettes with bound layouts and fonts", () => {
-  assert.ok(RECEIPT_THEMES.length >= 10);
-  assert.equal(new Set(RECEIPT_THEMES.map(({ layout }) => layout)).size, RECEIPT_THEMES.length);
+test("receipt layouts cover three output sizes and resolve older saved IDs independently of themes", () => {
+  assert.ok(RECEIPT_LAYOUTS.length >= 10);
+  assert.equal(new Set(RECEIPT_LAYOUTS.map(({ id }) => id)).size, RECEIPT_LAYOUTS.length);
+  assert.equal(new Set(RECEIPT_LAYOUTS.map(({ name }) => name)).size, RECEIPT_LAYOUTS.length);
+  assert.deepEqual(
+    new Set(RECEIPT_LAYOUTS.map(({ group }) => group)),
+    new Set(["mobile", "document", "wide"]),
+  );
+  for (const layout of RECEIPT_LAYOUTS) {
+    assert.equal(getReceiptLayout(layout.id), layout);
+    assert.equal(
+      layout.group,
+      layout.width < 800 ? "mobile" : layout.width < 1200 ? "document" : "wide",
+    );
+  }
+  assert.equal(getReceiptLayout("unknown").id, "classic");
+  assert.equal(getReceiptLayout(undefined).id, DEFAULT_OPTIONS.layout);
+});
+
+test("grouped themes have unique IDs, accessible paired palettes and available fonts", () => {
+  assert.ok(RECEIPT_THEMES.length >= 30);
+  assert.equal(new Set(RECEIPT_THEMES.map(({ id }) => id)).size, RECEIPT_THEMES.length);
+  assert.equal(new Set(RECEIPT_THEMES.map(({ name }) => name)).size, RECEIPT_THEMES.length);
+  assert.deepEqual(
+    new Set(RECEIPT_THEMES.map(({ group }) => group)),
+    new Set(THEME_GROUPS.map(({ id }) => id)),
+  );
+  assert.equal(RECEIPT_THEMES[0].id, DEFAULT_OPTIONS.themeId);
+  assert.ok(RECEIPT_THEMES.every((theme) => !("layout" in theme)));
   const luminance = (hex: string) => {
     const channels = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
     const [red, green, blue] = channels.map((channel) =>

@@ -1,23 +1,19 @@
 export type ThemeMode = "light" | "dark";
-export type ReceiptLayout =
-  | "classic"
-  | "ledger"
-  | "editorial"
-  | "terminal"
-  | "compact"
-  | "centered"
-  | "bold"
-  | "minimal"
-  | "thermal"
-  | "retro"
-  | "modern"
-  | "arcade";
+
+export const THEME_GROUPS = [
+  { id: "paper", name: "日常票据" },
+  { id: "business", name: "商务账簿" },
+  { id: "press", name: "报刊印刷" },
+  { id: "nature", name: "自然色调" },
+  { id: "city", name: "都市彩墨" },
+  { id: "pixel", name: "像素终端" },
+] as const;
 
 export type ReceiptTheme = {
   id: string;
   name: string;
+  group: (typeof THEME_GROUPS)[number]["id"];
   description: string;
-  layout: ReceiptLayout;
   fontId: string;
   light: { paper: string; ink: string; accent: string };
   dark: { paper: string; ink: string; accent: string };
@@ -27,8 +23,8 @@ export const RECEIPT_THEMES: ReceiptTheme[] = [
   {
     id: "classic",
     name: "经典热敏",
-    description: "清楚紧凑的标准票据",
-    layout: "classic",
+    group: "paper",
+    description: "暖白与陶红",
     fontId: "ibm-plex-mono",
     light: { paper: "#fffdf7", ink: "#282821", accent: "#a64e36" },
     dark: { paper: "#191915", ink: "#f5f0e8", accent: "#e28b68" },
@@ -36,8 +32,8 @@ export const RECEIPT_THEMES: ReceiptTheme[] = [
   {
     id: "ledger",
     name: "蓝墨账本",
-    description: "规整横线与账本数字",
-    layout: "ledger",
+    group: "business",
+    description: "雾蓝与蓝墨",
     fontId: "jetbrains-mono",
     light: { paper: "#f4f8fd", ink: "#192a41", accent: "#315f9c" },
     dark: { paper: "#111a27", ink: "#e7effa", accent: "#87b4f5" },
@@ -45,8 +41,8 @@ export const RECEIPT_THEMES: ReceiptTheme[] = [
   {
     id: "editorial",
     name: "编辑部",
-    description: "衬线标题与留白层次",
-    layout: "editorial",
+    group: "press",
+    description: "奶油色与赭石",
     fontId: "instrument-serif",
     light: { paper: "#fbf5ed", ink: "#35251f", accent: "#9b4b37" },
     dark: { paper: "#211916", ink: "#f1e5dc", accent: "#df8c6e" },
@@ -54,8 +50,8 @@ export const RECEIPT_THEMES: ReceiptTheme[] = [
   {
     id: "terminal",
     name: "终端绿",
-    description: "终端风格的单色明细",
-    layout: "terminal",
+    group: "pixel",
+    description: "松绿与薄荷绿",
     fontId: "workbench",
     light: { paper: "#f1f7f0", ink: "#1c3528", accent: "#27764e" },
     dark: { paper: "#101b15", ink: "#d9f2df", accent: "#70d491" },
@@ -63,17 +59,17 @@ export const RECEIPT_THEMES: ReceiptTheme[] = [
   {
     id: "compact",
     name: "轻量收据",
-    description: "窄边距与高密度列印",
-    layout: "compact",
+    group: "paper",
+    description: "浅灰与青黛",
     fontId: "inconsolata",
     light: { paper: "#f7f7f5", ink: "#25292c", accent: "#39707a" },
     dark: { paper: "#16191b", ink: "#e8eceb", accent: "#78b7c0" },
   },
   {
     id: "centered",
-    name: "居中展签",
-    description: "居中标题与对称的重点金额",
-    layout: "centered",
+    name: "杏色展签",
+    group: "press",
+    description: "杏色与焦糖棕",
     fontId: "instrument-sans",
     light: { paper: "#fff9f1", ink: "#382c26", accent: "#a35a39" },
     dark: { paper: "#1d1916", ink: "#f5ece4", accent: "#e3a07a" },
@@ -81,8 +77,8 @@ export const RECEIPT_THEMES: ReceiptTheme[] = [
   {
     id: "bold",
     name: "醒目报表",
-    description: "加重标题与醒目的金额层级",
-    layout: "bold",
+    group: "business",
+    description: "炭黑与朱红",
     fontId: "share-tech-mono",
     light: { paper: "#f4f4f4", ink: "#202020", accent: "#bf3f32" },
     dark: { paper: "#171717", ink: "#f0f0f0", accent: "#f07c6e" },
@@ -90,8 +86,8 @@ export const RECEIPT_THEMES: ReceiptTheme[] = [
   {
     id: "minimal",
     name: "留白极简",
-    description: "收起装饰线，保持宽松留白",
-    layout: "minimal",
+    group: "business",
+    description: "中性灰与石板蓝",
     fontId: "sometype-mono",
     light: { paper: "#ffffff", ink: "#242424", accent: "#4d657d" },
     dark: { paper: "#141414", ink: "#ededed", accent: "#9db9d4" },
@@ -99,8 +95,8 @@ export const RECEIPT_THEMES: ReceiptTheme[] = [
   {
     id: "thermal",
     name: "点阵打印",
-    description: "点线分隔与热敏纸风格",
-    layout: "thermal",
+    group: "paper",
+    description: "象牙白与茶褐",
     fontId: "dot-gothic-16",
     light: { paper: "#faf8f2", ink: "#342f28", accent: "#75603d" },
     dark: { paper: "#1d1b17", ink: "#eee8dc", accent: "#d0b47c" },
@@ -108,8 +104,8 @@ export const RECEIPT_THEMES: ReceiptTheme[] = [
   {
     id: "retro",
     name: "复古打字机",
-    description: "打字机字面与旧式票据层级",
-    layout: "retro",
+    group: "paper",
+    description: "旧纸与黄铜",
     fontId: "courier-prime",
     light: { paper: "#f8f1e2", ink: "#382d20", accent: "#855b2c" },
     dark: { paper: "#211b13", ink: "#efe4d0", accent: "#d3a66c" },
@@ -117,8 +113,8 @@ export const RECEIPT_THEMES: ReceiptTheme[] = [
   {
     id: "modern",
     name: "现代清单",
-    description: "简洁对齐与低干扰分区",
-    layout: "modern",
+    group: "business",
+    description: "冰灰与湖蓝",
     fontId: "space-mono",
     light: { paper: "#f4f7f8", ink: "#202a30", accent: "#397687" },
     dark: { paper: "#141a1d", ink: "#e8eff1", accent: "#7ec1d2" },
@@ -126,11 +122,173 @@ export const RECEIPT_THEMES: ReceiptTheme[] = [
   {
     id: "arcade",
     name: "像素街机",
-    description: "像素字体标题与游戏机点缀",
-    layout: "arcade",
+    group: "pixel",
+    description: "淡紫与鸢尾紫",
     fontId: "fusion-pixel",
     light: { paper: "#f8f4ff", ink: "#2d2444", accent: "#7958b5" },
     dark: { paper: "#191526", ink: "#eee8ff", accent: "#b69be9" },
+  },
+  {
+    id: "carbon-copy",
+    name: "复写联单",
+    group: "paper",
+    description: "浅蓝纸与复写紫",
+    fontId: "cutive-mono",
+    light: { paper: "#eff5ff", ink: "#253779", accent: "#584694" },
+    dark: { paper: "#10162c", ink: "#dce7ff", accent: "#c1aeff" },
+  },
+  {
+    id: "markets",
+    name: "证券行情",
+    group: "business",
+    description: "藏青与翡翠绿",
+    fontId: "roboto-mono",
+    light: { paper: "#f5f9fc", ink: "#0f172a", accent: "#076344" },
+    dark: { paper: "#080f20", ink: "#f1f6fc", accent: "#49db95" },
+  },
+  {
+    id: "newsprint",
+    name: "铅印晨报",
+    group: "press",
+    description: "新闻纸与石墨黑",
+    fontId: "source-serif-4",
+    light: { paper: "#f3f3ef", ink: "#141411", accent: "#53534c" },
+    dark: { paper: "#151514", ink: "#f8f8f4", accent: "#c7c7be" },
+  },
+  {
+    id: "rose-letter",
+    name: "玫瑰书笺",
+    group: "press",
+    description: "藕粉与酒红",
+    fontId: "lora",
+    light: { paper: "#fff3f3", ink: "#482533", accent: "#943152" },
+    dark: { paper: "#25131b", ink: "#f9e3e9", accent: "#ef96af" },
+  },
+  {
+    id: "risograph",
+    name: "双色孔版",
+    group: "press",
+    description: "群青与胭脂红",
+    fontId: "barlow-condensed",
+    light: { paper: "#fff8e9", ink: "#182c89", accent: "#bf204b" },
+    dark: { paper: "#10163a", ink: "#cbd7ff", accent: "#ff839d" },
+  },
+  {
+    id: "bamboo",
+    name: "竹影",
+    group: "nature",
+    description: "竹青与苔绿",
+    fontId: "ibm-plex-serif",
+    light: { paper: "#f3f8e9", ink: "#283c21", accent: "#526c18" },
+    dark: { paper: "#141d10", ink: "#e7f1d9", accent: "#b6d873" },
+  },
+  {
+    id: "lagoon",
+    name: "浅海潮汐",
+    group: "nature",
+    description: "水绿与孔雀蓝",
+    fontId: "dm-sans",
+    light: { paper: "#eafbf8", ink: "#103d42", accent: "#006b7c" },
+    dark: { paper: "#081e23", ink: "#dbf6f2", accent: "#57d9e2" },
+  },
+  {
+    id: "dune",
+    name: "沙丘日落",
+    group: "nature",
+    description: "麦黄与赤陶",
+    fontId: "anonymous-pro",
+    light: { paper: "#fff5db", ink: "#4b321a", accent: "#a23d17" },
+    dark: { paper: "#25180c", ink: "#ffebc9", accent: "#ff946a" },
+  },
+  {
+    id: "wisteria",
+    name: "紫藤花信",
+    group: "nature",
+    description: "雾紫与桑葚色",
+    fontId: "bodoni-moda",
+    light: { paper: "#fbf4ff", ink: "#412a46", accent: "#893a84" },
+    dark: { paper: "#221426", ink: "#f3e3f6", accent: "#e5a0e0" },
+  },
+  {
+    id: "alpine",
+    name: "雪松山径",
+    group: "nature",
+    description: "雪白与松石绿",
+    fontId: "fira-mono",
+    light: { paper: "#f6fcfb", ink: "#162e29", accent: "#006752" },
+    dark: { paper: "#0c1b1b", ink: "#e2f6ef", accent: "#6cd5ba" },
+  },
+  {
+    id: "metro",
+    name: "午夜快线",
+    group: "city",
+    description: "深蓝与电光蓝",
+    fontId: "space-grotesk",
+    light: { paper: "#f3f6ff", ink: "#121c47", accent: "#164bea" },
+    dark: { paper: "#0b1229", ink: "#e9edff", accent: "#84adff" },
+  },
+  {
+    id: "neon",
+    name: "霓虹灯牌",
+    group: "city",
+    description: "蓝紫与霓虹粉",
+    fontId: "fusion-pixel-12",
+    light: { paper: "#fff2fc", ink: "#341c65", accent: "#b50076" },
+    dark: { paper: "#180d2a", ink: "#ebdcff", accent: "#ff69cc" },
+  },
+  {
+    id: "signal",
+    name: "公路路标",
+    group: "city",
+    description: "沥青黑与信号橙",
+    fontId: "overpass-mono",
+    light: { paper: "#fffaf5", ink: "#1f252b", accent: "#b33d00" },
+    dark: { paper: "#15191e", ink: "#fffbf6", accent: "#ff8b37" },
+  },
+  {
+    id: "lime",
+    name: "青柠电台",
+    group: "city",
+    description: "炭灰与青柠黄",
+    fontId: "azeret-mono",
+    light: { paper: "#f9ffda", ink: "#26291f", accent: "#516500" },
+    dark: { paper: "#141610", ink: "#f1f6e6", accent: "#d1f83f" },
+  },
+  {
+    id: "postmark",
+    name: "红砖邮局",
+    group: "city",
+    description: "砖红与邮戳红",
+    fontId: "manrope",
+    light: { paper: "#fff4ef", ink: "#522020", accent: "#b60c22" },
+    dark: { paper: "#251212", ink: "#ffe7de", accent: "#ff7876" },
+  },
+  {
+    id: "phosphor",
+    name: "琥珀显像管",
+    group: "pixel",
+    description: "焦茶与琥珀黄",
+    fontId: "fusion-pixel-8",
+    light: { paper: "#fff8de", ink: "#422b06", accent: "#885200" },
+    dark: { paper: "#1b1206", ink: "#ffe0a1", accent: "#ffb62b" },
+  },
+  {
+    id: "glacier",
+    name: "冰蓝掌机",
+    group: "pixel",
+    description: "冰蓝与钴蓝",
+    fontId: "jersey-10",
+    light: { paper: "#eafaff", ink: "#053d60", accent: "#0055ad" },
+    dark: { paper: "#071829", ink: "#c9f4ff", accent: "#58b2ff" },
+  },
+  {
+    id: "cherry",
+    name: "樱桃游戏厅",
+    group: "pixel",
+    description: "墨紫与樱桃红",
+    fontId: "pixelify-sans",
+    light: { paper: "#fff1f6", ink: "#361d3c", accent: "#b31542" },
+    dark: { paper: "#210f21", ink: "#ffe2ef", accent: "#ff6686" },
   },
 ];
 

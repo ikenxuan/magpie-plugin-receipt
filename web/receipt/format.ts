@@ -78,10 +78,16 @@ export function paidRows<T extends { cost: number }>(
   return { items, remaining, amount };
 }
 
-export function periodText(summary: UsageSummary, selection: UsageSelection): string {
+export function periodText(
+  summary: UsageSummary,
+  selection: UsageSelection,
+  stacked = false,
+): string {
   const clock = receiptClock(summary.zone);
+  const interval = (start: string, end: string) =>
+    stacked ? `自 ${start}\n至 ${end}` : `${start} — ${end}`;
   if (selection.period === "24h")
-    return `${clock.format(summary.capturedAt - DAY_MS)} — ${clock.format(summary.capturedAt)}`;
+    return interval(clock.format(summary.capturedAt - DAY_MS), clock.format(summary.capturedAt));
   const allHistory = selection.period === "all" || summary.from === "all";
   const start =
     allHistory && !parseDate(summary.from)
@@ -97,10 +103,8 @@ export function periodText(summary: UsageSummary, selection: UsageSelection): st
     if (date !== summary.today) return `${date} 23:59:59`;
     return `${date} ${clock.format(summary.capturedAt).slice(-8)}`;
   };
-  const range = `${timestamp(start || "", "start")} — ${timestamp(end, "end")}`;
-  return allHistory
-    ? start
-      ? `全部历史 · ${range}`
-      : `全部历史 · 至 ${timestamp(end, "end")}`
-    : range;
+  const last = timestamp(end, "end");
+  const range =
+    allHistory && !start ? `至 ${last}` : interval(timestamp(start || "", "start"), last);
+  return allHistory ? `全部历史${stacked ? "\n" : " · "}${range}` : range;
 }

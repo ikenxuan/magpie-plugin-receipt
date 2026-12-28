@@ -1,4 +1,5 @@
 import { formatAgentName } from "../../models/brands.ts";
+import { getReceiptLayout } from "../../appearance/layouts.ts";
 import type {
   AgentSummary,
   ProviderSummary,
@@ -10,6 +11,13 @@ import { count, formatMoney, formatTokens, paidRows } from "../format.ts";
 import { Remainder, Section } from "../components.tsx";
 import { moduleLayoutStyle, moduleListStyle, moduleTextStyle } from "../module-style.ts";
 import { StampIcon } from "../stamp-icon.tsx";
+import { BreakdownTable, type BreakdownRows } from "./breakdown-table.tsx";
+
+type BreakdownProps = {
+  module: ReceiptModule;
+  options: ReceiptOptions;
+  summary: UsageSummary;
+};
 
 function compactHint(calls: number, tokens: number, options: ReceiptOptions): string {
   return [calls > 0 ? `${count(calls)} 次` : "", tokens > 0 ? formatTokens(tokens, options) : ""]
@@ -213,81 +221,57 @@ function ProviderRow({
   );
 }
 
-export function ApplicationBreakdown({
-  module,
-  options,
-  summary,
-}: {
-  module: ReceiptModule;
-  options: ReceiptOptions;
-  summary: UsageSummary;
-}) {
-  const { items, remaining, amount } = paidRows(
-    summary.agents,
-    options,
-    summary,
-    summary.moreAgents,
-    summary.cost,
-  );
-  const showAmount = module.appearance?.showBreakdownAmount !== false;
-  if (!items.length && !amount) return null;
+function BreakdownSection({ rows, ...props }: BreakdownProps & { rows: BreakdownRows }) {
+  const { module, options } = props;
+  const { items, remaining, amount } = rows;
+  const { layout, alignment, showBreakdownUsage, showBreakdownAmount } = module.appearance ?? {};
+  const showAmount = showBreakdownAmount !== false;
+  if (!items.length && !(showAmount && amount)) return null;
+  const table =
+    getReceiptLayout(options.layout).details === "table" &&
+    items.length > 0 &&
+    (showAmount || showBreakdownUsage !== false) &&
+    layout !== "stacked" &&
+    (!alignment || alignment === "inherit");
+  const applications = module.id === "models";
+  const meta = applications
+    ? `${count(items.length + (amount ? remaining : 0))} 个应用 · 模型明细`
+    : `${count(items.length + remaining)} 个供应商`;
   return (
-    <Section
-      module={module}
-      meta={`${count(items.length + (amount ? remaining : 0))} 个应用 · 模型明细`}
-    >
-      <div className="receipt-line-list grid gap-4" style={moduleListStyle(module)}>
-        {items.map((agent, index) => (
-          <ApplicationRow
-            key={`${agent.id}-${index}`}
-            agent={agent}
+    <Section module={module} meta={meta}>
+      {table ? (
+        <BreakdownTable {...props} rows={rows} />
+      ) : (
+        <div
+          className={`receipt-line-list grid ${applications ? "gap-4" : "gap-1"}`}
+          style={moduleListStyle(module)}
+        >
+          {items.map((item, index) =>
+            "models" in item ? (
+              <ApplicationRow key={`${item.id}-${index}`} agent={item} {...props} />
+            ) : (
+              <ProviderRow key={`${item.id}-${index}`} provider={item} {...props} />
+            ),
+          )}
+          <Remainder
             module={module}
-            options={options}
-            summary={summary}
+            label={applications ? "其余应用费用" : "其余供应商费用"}
+            remaining={remaining}
+            amount={showAmount ? amount : ""}
           />
-        ))}
-        <Remainder
-          module={module}
-          label="其余应用费用"
-          remaining={remaining}
-          amount={showAmount ? amount : ""}
-        />
-      </div>
+        </div>
+      )}
     </Section>
   );
 }
 
-export function ProviderBreakdown({
-  module,
-  options,
-  summary,
-}: {
-  module: ReceiptModule;
-  options: ReceiptOptions;
-  summary: UsageSummary;
-}) {
-  const { items, remaining, amount } = paidRows(summary.providers, options, summary);
-  const showAmount = module.appearance?.showBreakdownAmount !== false;
-  if (!items.length) return null;
-  return (
-    <Section module={module} meta={`${count(items.length + remaining)} 个供应商`}>
-      <div className="receipt-line-list grid gap-1" style={moduleListStyle(module)}>
-        {items.map((provider, index) => (
-          <ProviderRow
-            key={`${provider.id}-${index}`}
-            provider={provider}
-            module={module}
-            options={options}
-            summary={summary}
-          />
-        ))}
-        <Remainder
-          module={module}
-          label="其余供应商费用"
-          remaining={remaining}
-          amount={showAmount ? amount : ""}
-        />
-      </div>
-    </Section>
-  );
+export function ApplicationBreakdown(props: BreakdownProps) {
+  const { summary, options } = props;
+  const rows = paidRows(summary.agents, options, summary, summary.moreAgents, summary.cost);
+  return <BreakdownSection {...props} rows={rows} />;
+}
+
+export function ProviderBreakdown(props: BreakdownProps) {
+  const { summary, options } = props;
+  return <BreakdownSection {...props} rows={paidRows(summary.providers, options, summary)} />;
 }

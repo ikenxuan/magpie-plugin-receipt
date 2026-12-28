@@ -4,6 +4,7 @@ import {
   FONT_REGIONS,
   FONTS,
   RECEIPT_THEMES,
+  getReceiptLayout,
   getReceiptPalette,
   getReceiptTheme,
   customFontFamily,
@@ -114,10 +115,6 @@ export async function loadSettings(bridge: Bridge) {
   if (!Object.hasOwn(source, "fontId") && themeId !== "custom")
     fontId = getReceiptTheme(themeId)?.fontId || DEFAULT_OPTIONS.fontId;
   const themePalette = getReceiptPalette(themeId, themeMode);
-  const themeLayout =
-    getReceiptTheme(themeId)?.layout ??
-    RECEIPT_THEMES.find(({ layout }) => layout === source.layout)?.layout ??
-    "classic";
   const options: Options = {
     ...DEFAULT_OPTIONS,
     ...source,
@@ -131,7 +128,7 @@ export async function loadSettings(bridge: Bridge) {
     tokenUnit: choice(source.tokenUnit, ["auto", "tokens", "thousands", "millions", "billions"]),
     themeId,
     themeMode,
-    layout: themeLayout,
+    layout: getReceiptLayout(source.layout ?? themeId).id,
     paper: themePalette?.paper || color(source.paper, DEFAULT_OPTIONS.paper),
     ink: themePalette?.ink || color(source.ink, DEFAULT_OPTIONS.ink),
     accent: themePalette?.accent || color(source.accent, DEFAULT_OPTIONS.accent),

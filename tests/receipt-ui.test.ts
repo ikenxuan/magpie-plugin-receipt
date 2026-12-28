@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DEFAULT_OPTIONS, RECEIPT_THEMES, summarizeUsage } from "../web/domain/core.ts";
-import { resolveModules, setModuleEnabled } from "../web/domain/modules.ts";
+import { DEFAULT_OPTIONS, RECEIPT_LAYOUTS, summarizeUsage } from "../web/domain/core.ts";
+import { resolveModules, setModuleEnabled, type ReceiptModule } from "../web/domain/modules.ts";
+import { receiptBands } from "../web/receipt/layout/bands.ts";
 import Receipt from "../web/receipt/receipt.tsx";
 import { StampIcon } from "../web/receipt/stamp-icon.tsx";
 
@@ -389,7 +390,7 @@ test("module title visibility and alignment override the inherited receipt layou
 });
 
 test("main amount alignment fills the receipt width in every preset layout", () => {
-  for (const theme of RECEIPT_THEMES) {
+  for (const layout of RECEIPT_LAYOUTS) {
     const modules = DEFAULT_OPTIONS.modules.map((module) => ({
       ...module,
       enabled: module.id === "cost",
@@ -397,16 +398,131 @@ test("main amount alignment fills the receipt width in every preset layout", () 
     }));
     const markup = renderToStaticMarkup(
       createElement(Receipt, {
-        options: { ...DEFAULT_OPTIONS, layout: theme.layout, themeId: theme.id, modules },
+        options: { ...DEFAULT_OPTIONS, layout: layout.id, themeId: "ledger", modules },
         summary: summarizeUsage({ calls: 1234, cost: 12.34 }),
         selection: { period: "all" },
       }),
     );
+    assert.match(markup, new RegExp(`style="width:${layout.width}px;`));
+    assert.match(markup, new RegExp(`data-receipt-layout="${layout.id}"`));
     assert.match(
       markup,
       /class="total-cost [^"]*" style="width:100%;justify-content:center"/,
-      `${theme.id} should center the main amount across the full receipt width`,
+      `${layout.id} should center the main amount across the module width`,
     );
+  }
+});
+
+test("column groups never move modules across notes, extensions or missing breakdowns", () => {
+  const modules = [
+    "tokens",
+    "calls",
+    "cost",
+    "note",
+    "providers",
+    "extension-test",
+    "models",
+    "barcode",
+    "footer",
+  ].map((id) => ({
+    id,
+    enabled: id !== "calls",
+    label: id,
+    description: id,
+  }));
+  for (const layout of RECEIPT_LAYOUTS) {
+    const bands = receiptBands(layout, modules);
+    assert.deepEqual(
+      bands.flatMap(({ items }) => items),
+      modules.filter(({ enabled }) => enabled),
+    );
+    assert.equal(bands[0].columns, layout.flow === "board" ? 3 : 1);
+    if (!["compare", "board"].includes(layout.flow)) continue;
+    for (const list of [modules, setModuleEnabled(modules, "providers", false)]) {
+      const groups = receiptBands(layout, list).map(({ items }) => items.map(({ id }) => id));
+      assert.deepEqual(groups.slice(-3), [["extension-test"], ["models"], ["barcode", "footer"]]);
+    }
+  }
+});
+
+test("empty providers and a fully hidden signature leave the model and barcode rows independent", () => {
+  for (const layout of ["modern", "arcade"] as const) {
+    const modules = DEFAULT_OPTIONS.modules.map((module) => ({
+      ...module,
+      enabled: ["models", "providers", "barcode", "footer"].includes(module.id),
+      appearance:
+        module.id === "footer"
+          ? { showTitle: false, showFooterSecondary: false }
+          : module.appearance,
+    }));
+    const markup = renderToStaticMarkup(
+      createElement(Receipt, {
+        options: { ...DEFAULT_OPTIONS, layout, modules },
+        summary: summarizeUsage({
+          agents: [{ name: "Codex", cost: 1, models: [{ model: "example", cost: 1 }] }],
+        }),
+        selection: { period: "all" },
+      }),
+    );
+    assert.doesNotMatch(markup, /module-providers|receipt-signature/);
+    assert.match(
+      markup,
+      /data-receipt-module="models"[\s\S]*<\/section><\/div><div class="receipt-band"[^>]*><div data-receipt-module="barcode"/,
+    );
+  }
+});
+
+test("ledger and reconciliation tables preserve row groups, totals, visibility and DIY overrides", () => {
+  const summary = summarizeUsage({
+    agents: [
+      {
+        name: "Example",
+        calls: 7,
+        cost: 12.34,
+        models: [
+          { model: "paid-model", provider: "paid-provider", calls: 7, input: 300, cost: 12.34 },
+          { model: "free-model", provider: "free-provider", calls: 1, input: 30, cost: 0 },
+        ],
+      },
+    ],
+  });
+  for (const layout of ["ledger", "terminal"] as const) {
+    const render = (showBreakdownUsage: boolean, showBreakdownAmount: boolean, stacked = false) =>
+      renderToStaticMarkup(
+        createElement(Receipt, {
+          options: {
+            ...DEFAULT_OPTIONS,
+            layout,
+            currency: "USD",
+            decimals: 2,
+            modules: DEFAULT_OPTIONS.modules.map<ReceiptModule>((module) => ({
+              ...module,
+              enabled: ["models", "providers"].includes(module.id),
+              appearance: {
+                showBreakdownUsage,
+                showBreakdownAmount,
+                layout: stacked ? "stacked" : "inherit",
+              },
+            })),
+          },
+          summary,
+          selection: { period: "all" },
+        }),
+      );
+    const markup = render(true, true);
+    assert.equal(markup.match(/<table /g)?.length, 2);
+    assert.equal(markup.match(/\$12\.34/g)?.length, 3);
+    assert.match(markup, /<th scope="rowgroup"/);
+    assert.match(markup, /paid-model/);
+    assert.match(markup, /paid-provider/);
+    assert.doesNotMatch(markup, /free-model|free-provider/);
+    assert.doesNotMatch(render(true, false), /\$12\.34|>费用</);
+    assert.doesNotMatch(render(false, true), />调用<|>Token</);
+    assert.doesNotMatch(render(false, false), /<table |\$12\.34|>调用<|>Token</);
+    const stacked = render(true, true, true);
+    assert.doesNotMatch(stacked, /<table /);
+    assert.match(stacked, /flex-direction:column/);
+    assert.match(stacked, /paid-model/);
   }
 });
 

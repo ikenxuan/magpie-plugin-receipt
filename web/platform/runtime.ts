@@ -87,15 +87,29 @@ function sampleTotals(points: { calls: number; cost: number }[]) {
   });
   const first = Math.round(calls * 0.58);
   const second = Math.round(calls * 0.29);
-  const models = [
-    { model: "deepseek-v4.1-flash", ...usage(first) },
-    { model: "vendor/deepseek-v4.1-flash-free", ...usage(second) },
-    { model: "claude-sonnet-4-5", ...usage(calls - first - second) },
-  ];
+  const third = calls - first - second;
   return {
     ...usage(calls),
     errors: Math.floor(calls * 0.018),
-    agents: [{ name: "Web 示例", ...usage(calls), models }],
+    agents: [
+      {
+        name: "Codex",
+        ...usage(first + second),
+        models: [
+          { model: "deepseek-v4.1-flash", providerName: "DeepSeek", ...usage(first) },
+          {
+            model: "vendor/deepseek-v4.1-flash-free",
+            providerName: "OpenRouter",
+            ...usage(second),
+          },
+        ],
+      },
+      {
+        name: "Claude Code",
+        ...usage(third),
+        models: [{ model: "claude-sonnet-4-5", providerName: "Anthropic", ...usage(third) }],
+      },
+    ],
   };
 }
 

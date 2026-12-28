@@ -5,7 +5,12 @@ import { ArrowDownIcon } from "@phosphor-icons/react/dist/csr/ArrowDown";
 import { ArrowUpIcon } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { DotsSixVerticalIcon } from "@phosphor-icons/react/dist/csr/DotsSixVertical";
 import { useEffect, useState } from "react";
-import { moveModule, setModuleEnabled, type ReceiptModule } from "../domain/core.ts";
+import {
+  getReceiptLayout,
+  moveModule,
+  setModuleEnabled,
+  type ReceiptModule,
+} from "../domain/core.ts";
 import {
   MODULE_LIMITS,
   defaultModuleTitle,
@@ -157,6 +162,8 @@ function SortableModuleCard({
 
 export default function ModuleControls({ options, update }: { options: Options; update: Update }) {
   const { modules } = options;
+  const layout = getReceiptLayout(options.layout);
+  const multiColumn = ["paired", "compare", "board"].includes(layout.flow);
   const enabled = modules.filter((module) => module.enabled);
   const library = modules.filter((module) => !module.enabled);
   const move = (id: string, offset: number) => update({ modules: moveModule(modules, id, offset) });
@@ -164,7 +171,12 @@ export default function ModuleControls({ options, update }: { options: Options; 
   return (
     <>
       <section aria-label="已启用模块" className="grid min-w-0 gap-3">
-        <h2 className="m-0 text-base font-medium">已启用模块</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="m-0 text-base font-medium">已启用模块</h2>
+          <span className="text-xs text-muted">
+            {layout.name} · {multiColumn ? "从左到右，逐行排列" : "从上到下排列"}
+          </span>
+        </div>
         <p className="m-0 text-xs text-muted">
           拖动手柄排序，或聚焦手柄后按空格键拿起和放下，用方向键移动，Esc 取消。
         </p>

@@ -9,10 +9,8 @@ import {
   ColorSwatchPicker,
   Description,
   Label,
-  ListBox,
   Radio,
   RadioGroup,
-  Select,
   Switch,
   parseColor,
 } from "@heroui/react";
@@ -20,39 +18,19 @@ import type { JSX } from "react";
 import { FileTrigger } from "react-aria-components";
 import { TrashIcon } from "@phosphor-icons/react/dist/csr/Trash";
 import FontControls from "./font-controls.tsx";
-import { FONT_REGIONS, FONTS, RECEIPT_THEMES, getReceiptTheme } from "../domain/core.ts";
+import LayoutPicker from "./layout-picker.tsx";
+import ThemePicker from "./theme-picker.tsx";
+import { RECEIPT_THEMES, getReceiptTheme } from "./themes.ts";
 import type { Options, Update } from "../platform/settings.ts";
-
-const layoutLabels: Record<string, string> = {
-  classic: "标准分隔",
-  ledger: "账本横线",
-  editorial: "编辑留白",
-  terminal: "终端排版",
-  compact: "紧凑明细",
-  centered: "居中票头",
-  bold: "加重标题",
-  minimal: "极简分隔",
-  thermal: "点阵票面",
-  retro: "打字机风格",
-  modern: "现代清单",
-  arcade: "像素点缀",
-};
 
 export function presetThemeUpdate(themeId: string, mode: "light" | "dark"): Partial<Options> {
   const theme = getReceiptTheme(themeId);
   if (!theme) return { themeId, themeMode: mode };
-  const palette = theme[mode];
   return {
     themeId,
     themeMode: mode,
-    layout: theme.layout,
-    paper: palette.paper,
-    ink: palette.ink,
-    accent: palette.accent,
+    ...theme[mode],
     fontId: theme.fontId,
-    fontRegions: Object.fromEntries(
-      FONT_REGIONS.map(({ id }) => [id, "inherit"]),
-    ) as Options["fontRegions"],
   };
 }
 
@@ -94,57 +72,21 @@ export default function AppearanceControls({
     "#be185d",
   ];
   const theme = getReceiptTheme(options.themeId);
-  const selectedTheme = theme?.id || "custom";
   const changeMode = (mode: "light" | "dark") => {
-    const preset =
-      theme ?? RECEIPT_THEMES.find(({ layout }) => layout === options.layout) ?? RECEIPT_THEMES[0];
+    const preset = theme ?? RECEIPT_THEMES[0];
     update({ themeId: preset.id, themeMode: mode, ...preset[mode] });
   };
 
   return (
     <div className="grid min-w-0 content-start gap-5">
+      <LayoutPicker value={options.layout} update={update} />
       <section aria-label="票面主题" className="grid min-w-0 gap-3">
-        <div className="grid gap-1">
-          <h2 className="m-0 text-base font-medium">票面主题</h2>
-          <p className="m-0 text-xs text-muted">
-            {RECEIPT_THEMES.length} 套布局。选择主题会应用配套字体，切换明暗只更换配色。
-          </p>
-        </div>
-        <Select
-          fullWidth
-          value={selectedTheme}
-          onChange={(key) => {
-            if (key !== null && String(key) !== "custom")
-              update(presetThemeUpdate(String(key), options.themeMode));
-          }}
-        >
-          <Label>主题与布局</Label>
-          <Select.Trigger>
-            <Select.Value />
-            <Select.Indicator />
-          </Select.Trigger>
-          <Select.Popover>
-            <ListBox>
-              {RECEIPT_THEMES.map((preset) => (
-                <ListBox.Item key={preset.id} id={preset.id} textValue={preset.name}>
-                  <Label>{preset.name}</Label>
-                  <Description>
-                    {preset.description} · {layoutLabels[preset.layout]} ·{" "}
-                    {FONTS.find(({ id }) => id === preset.fontId)?.name}
-                  </Description>
-                  <ListBox.ItemIndicator />
-                </ListBox.Item>
-              ))}
-              {selectedTheme === "custom" && (
-                <ListBox.Item id="custom" textValue="自定义配色">
-                  <Label>自定义配色</Label>
-                  <Description>使用下方颜色控件调整的票面</Description>
-                  <ListBox.ItemIndicator />
-                </ListBox.Item>
-              )}
-            </ListBox>
-          </Select.Popover>
-        </Select>
+        <ThemePicker
+          theme={theme}
+          mode={options.themeMode}
+          accent={options.accent}
+          onChange={(id) => update(presetThemeUpdate(id, options.themeMode))}
+        />
         <RadioGroup
           aria-label="票面明暗模式"
           name="receipt-theme-mode"

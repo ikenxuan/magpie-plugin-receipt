@@ -46,8 +46,10 @@ export function moduleLayoutStyle(
   const stacked = layout === "stacked" || (kind === "line" && alignment === "center");
 
   if (kind === "line") {
-    style.gridTemplateColumns = stacked ? "minmax(0, 1fr)" : "minmax(0, 1fr) fit-content(62%)";
-    style.justifyItems = "stretch";
+    if (stacked) {
+      style.gridTemplateColumns = "minmax(0, 1fr)";
+      style.justifyItems = "stretch";
+    }
     if (aligned) style.textAlign = alignment;
   } else if (kind === "summary") {
     if (layout === "stacked") style.gridTemplateColumns = "minmax(0, 1fr)";

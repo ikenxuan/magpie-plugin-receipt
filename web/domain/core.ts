@@ -1,5 +1,7 @@
 export { getReceiptPalette, getReceiptTheme, RECEIPT_THEMES } from "../appearance/themes.ts";
-export type { ReceiptLayout, ReceiptTheme, ThemeMode } from "../appearance/themes.ts";
+export type { ReceiptTheme, ThemeMode } from "../appearance/themes.ts";
+export { getReceiptLayout, RECEIPT_LAYOUTS } from "../appearance/layouts.ts";
+export type { ReceiptLayout } from "../appearance/layouts.ts";
 export { createBarcode } from "./barcode.ts";
 export { evaluateBillingExpression } from "./billing.ts";
 export type { BillingUsage, BillingValue } from "./billing.ts";
@@ -54,7 +56,7 @@ export type {
   ModuleFormat,
   ReceiptModule,
 } from "./modules.ts";
-export { DEFAULT_OPTIONS, RECEIPT_BASE_WIDTH } from "./options.ts";
+export { DEFAULT_OPTIONS } from "./options.ts";
 export type { ReceiptOptions } from "./options.ts";
 export {
   QUICK_PERIODS,
