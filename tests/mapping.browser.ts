@@ -1751,22 +1751,29 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await page.getByRole("option", { name: option }).click();
   };
   await page.locator('[role="tab"][data-settings-tab="overview"]').click();
+  const checkTokenTotal = async (expected: string) => {
+    await page.locator('[aria-label="账单概览"]').getByText(expected, { exact: true }).waitFor();
+    await page.waitForFunction(
+      (text) =>
+        document
+          .querySelector(".module-tokens .receipt-line.strong .receipt-line-value")
+          ?.textContent?.trim() === text,
+      expected,
+    );
+  };
   await selectByLabel("Token 显示格式", /紧凑单位/);
   await selectByLabel("Token 单位换算", /自动/);
-  await page.waitForFunction(() =>
-    document
-      .querySelector(".module-tokens .receipt-line.strong .receipt-line-value")
-      ?.textContent?.includes("1.5M"),
-  );
+  await checkTokenTotal("1.5M");
   await selectByLabel("Token 显示格式", /完整单位/);
   await selectByLabel("Token 单位换算", /百万 Token/);
-  await page.waitForFunction(() =>
-    document
-      .querySelector(".module-tokens .receipt-line.strong .receipt-line-value")
-      ?.textContent?.includes("1.5 M tokens"),
-  );
+  await checkTokenTotal("1.5 M tokens");
   await selectByLabel("Token 显示格式", /分组数字/);
+  await selectByLabel("Token 单位换算", /^千 Token$/);
+  await checkTokenTotal("1,500K");
+  await selectByLabel("Token 单位换算", /自动/);
+  await checkTokenTotal("1.5M");
   await selectByLabel("Token 单位换算", /^Token$/);
+  await checkTokenTotal("1,500,000");
 
   await page.locator('[role="tab"][data-settings-tab="export"]').click();
   await page.getByRole("button", { name: /图片格式/ }).click();

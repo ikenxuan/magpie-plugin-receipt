@@ -428,6 +428,20 @@ test("the date of a single trend bar stays centered; an empty series has no mark
   assert.doesNotMatch(renderTrend([]), /trend-mark/);
 });
 
+test("grouped token numbers honor automatic thresholds and explicit units", () => {
+  const grouped = (amount: number, tokenUnit = "auto") =>
+    formatTokens(amount, { ...DEFAULT_OPTIONS, tokenFormat: "grouped", tokenUnit });
+  assert.equal(grouped(999), "999");
+  assert.equal(grouped(1_000), "1K");
+  assert.equal(grouped(1_000_000), "1M");
+  assert.equal(grouped(1_000_000_000), "1B");
+  assert.equal(grouped(1_500_000), "1.5M");
+  assert.equal(grouped(1_500_000, "tokens"), "1,500,000");
+  assert.equal(grouped(1_500_000, "thousands"), "1,500K");
+  assert.equal(grouped(1_500_000, "millions"), "1.5M");
+  assert.equal(grouped(1_500_000_000, "billions"), "1.5B");
+});
+
 test("receipt keeps the 720px export canvas and long values intact with custom fonts", () => {
   const summary = summarizeUsage({
     from: "2026-12-01",
@@ -462,6 +476,7 @@ test("receipt keeps the 720px export canvas and long values intact with custom f
     createElement(Receipt, {
       options: {
         ...DEFAULT_OPTIONS,
+        tokenUnit: "tokens",
         fontRegions: { ...DEFAULT_FONT_REGIONS, values: "press-start-2p" },
       },
       summary,

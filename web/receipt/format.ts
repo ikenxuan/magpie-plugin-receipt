@@ -21,7 +21,7 @@ export function formatTokens(value: number, options: ReceiptOptions): string {
   const format = options.tokenFormat || "grouped";
   const unit = options.tokenUnit || "auto";
   const selected =
-    unit === "auto" && format !== "grouped"
+    unit === "auto"
       ? tokenUnits.find(({ divisor }) => amount >= divisor)
       : tokenUnits.find(({ id }) => id === unit);
   if (!selected) return `${count(amount)}${format === "full" ? " tokens" : ""}`;
