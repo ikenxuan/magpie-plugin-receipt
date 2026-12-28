@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_OPTIONS, RECEIPT_THEMES, summarizeUsage } from "../web/domain/core.ts";
-import { resolveModules } from "../web/domain/modules.ts";
+import { resolveModules, setModuleEnabled } from "../web/domain/modules.ts";
 import Receipt from "../web/receipt/receipt.tsx";
 import { StampIcon } from "../web/receipt/stamp-icon.tsx";
 
@@ -136,12 +136,41 @@ test("token detail appends an input cache hit rate without counting output or du
   assert.doesNotMatch(renderTokens({ input: 12, cacheRead: 0 }), /缓存读取|缓存命中率|NaN/);
 });
 
+test("the default receipt omits summary headings and prints a numbered barcode without a title", () => {
+  const markup = renderToStaticMarkup(
+    createElement(Receipt, {
+      options: DEFAULT_OPTIONS,
+      summary: summarizeUsage({
+        date: "2026-12-27",
+        calls: 2,
+        cost: 1,
+        unpriced: 1,
+        input: 100,
+        output: 50,
+        reasoning: 20,
+        agents: [{ name: "Codex", models: [{ model: "gpt-4o", provider: "OpenAI", cost: 1 }] }],
+      }),
+      selection: { period: "all" },
+    }),
+  );
+  assert.deepEqual(
+    [...markup.matchAll(/data-receipt-module="([^"]+)"/g)].map((match) => match[1]),
+    ["cost", "calls", "tokens", "models", "providers", "barcode", "footer"],
+  );
+  assert.doesNotMatch(markup, /费用总额|网关调用|Token 明细|cost-caption|barcode-title|票据条形码/);
+  assert.match(markup, /平均每次调用.*未计价调用.*推理 20.*模型分项.*供应商分项/);
+  assert.match(markup, /id="barcode-svg"[^>]*style="height:96px"/);
+  assert.match(markup, /id="barcode-caption"[^>]*>\*MP-20261227-0002.\*<\/p>/);
+  assert.match(markup, /MAGPIE \/ USAGE RECEIPT/);
+});
+
 test("thermal printing changes only the receipt content layer, never the paper or its layout", () => {
   assert.equal(DEFAULT_OPTIONS.thermalTexture, true);
+  const modules = setModuleEnabled(DEFAULT_OPTIONS.modules, "trend", true);
   const render = (thermalTexture: boolean) =>
     renderToStaticMarkup(
       createElement(Receipt, {
-        options: { ...DEFAULT_OPTIONS, thermalTexture },
+        options: { ...DEFAULT_OPTIONS, thermalTexture, modules },
         summary: summarizeUsage({
           date: "2026-12-25",
           calls: 2,
@@ -317,7 +346,8 @@ test("module DIY controls affect titles, note copy, barcode height, footer copy 
   assert.match(markup, /Printed memo/);
   assert.doesNotMatch(markup, /Private note|Legacy global note/);
   assert.match(markup, /id="barcode-svg"[^>]*style="height:200px"/);
-  assert.match(markup, /id="barcode-title"[^>]*font-size:36px[^>]*>Transaction code/);
+  assert.doesNotMatch(markup, /barcode-title|Transaction code|票据条形码/);
+  assert.match(markup, /id="barcode-caption"/);
   assert.match(markup, /footer-primary[^>]*font-size:34px;font-weight:700[^>]*>SHOP \/ RECEIPT/);
   assert.match(markup, /footer-secondary[^>]*font-size:22px;font-weight:500[^>]*>Visit again/);
   assert.match(

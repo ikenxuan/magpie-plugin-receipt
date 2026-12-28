@@ -10,7 +10,6 @@ export type ModuleDiyToggle =
   | "showBreakdownUsage"
   | "showBreakdownAmount"
   | "showTrendCaption"
-  | "showBarcodeValue"
   | "showFooterSecondary";
 
 export type ModuleDiyChoice<T extends string> = {
@@ -155,19 +154,6 @@ const strategies: Record<string, ModuleDiyStrategy> = {
     alignmentLabel: "备注正文对齐",
     alignmentDescription: "只调整备注正文，不改变模块标题的位置。",
     toggles: [],
-  },
-  barcode: {
-    layoutLabel: "条码说明布局",
-    layouts: rowLayouts,
-    alignmentLabel: "条码说明对齐",
-    alignmentDescription: "条码保持铺满纸面；只调整条码标题和编号。",
-    toggles: [
-      {
-        field: "showBarcodeValue",
-        label: "显示条码编号",
-        description: "隐藏条码下方可复制的 Code 39 编码文本。",
-      },
-    ],
   },
   footer: {
     layoutLabel: "落款布局",

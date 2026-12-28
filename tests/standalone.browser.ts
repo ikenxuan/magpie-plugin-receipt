@@ -291,8 +291,8 @@ test("standalone Web app renders examples, imports usage and persists settings",
           .locator('[aria-label="票面图层顺序"] [data-module-id]')
           .evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.moduleId));
       assert.deepEqual(
-        (await moduleOrder()).slice(0, 2),
-        ["cost", "tokens"],
+        await moduleOrder(),
+        ["cost", "calls", "tokens", "models", "providers", "barcode", "footer"],
         "enabled receipt modules should expose their current order",
       );
       const moveCostDown = page.getByRole("button", { name: "下移费用总额" });
@@ -307,7 +307,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
           ]
             .slice(0, 2)
             .map((item) => item.dataset.moduleId)
-            .join(",") === "tokens,cost",
+            .join(",") === "calls,cost",
       );
       await page.clock.runFor(1200);
       await page.waitForFunction(() => {
@@ -317,12 +317,12 @@ test("standalone Web app renders examples, imports usage and persists settings",
             .filter((module: { enabled: boolean }) => module.enabled)
             .slice(0, 2)
             .map((module: { id: string }) => module.id)
-            .join(",") === "tokens,cost"
+            .join(",") === "calls,cost"
         );
       });
       assert.deepEqual(
         (await moduleOrder()).slice(0, 2),
-        ["tokens", "cost"],
+        ["calls", "cost"],
         "keyboard-accessible move controls should persist the new order",
       );
       const moveCostUp = page.getByRole("button", { name: "上移费用总额" });
@@ -337,7 +337,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
           ]
             .slice(0, 2)
             .map((item) => item.dataset.moduleId)
-            .join(",") === "cost,tokens",
+            .join(",") === "cost,calls",
       );
       await page.clock.runFor(1200);
       await page.waitForFunction(() => {
@@ -347,7 +347,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
             .filter((module: { enabled: boolean }) => module.enabled)
             .slice(0, 2)
             .map((module: { id: string }) => module.id)
-            .join(",") === "cost,tokens"
+            .join(",") === "cost,calls"
         );
       });
       await select("overview");
@@ -1087,9 +1087,21 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[data-settings-tab="modules"]').click();
   const moduleLibrary = page.getByRole("region", { name: "模块库" });
-  for (const label of ["请求质量", "Token 构成", "活跃概况", "数据覆盖"]) {
-    await moduleLibrary.getByRole("button", { name: `添加${label}` }).waitFor();
-  }
+  await moduleLibrary.waitFor();
+  assert.deepEqual(
+    await moduleLibrary
+      .getByRole("button")
+      .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))),
+    [
+      "添加请求质量",
+      "添加活跃概况",
+      "添加缓存用量",
+      "添加自定义备注",
+      "添加趋势统计",
+      "添加数据覆盖",
+      "添加Token 构成",
+    ],
+  );
   const requestQuality = receipt.locator(".module-quality");
   assert.equal(
     await requestQuality.count(),
@@ -1106,11 +1118,11 @@ test("standalone Web app renders examples, imports usage and persists settings",
       .evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.moduleId));
   assert.deepEqual(
     (await moduleOrder()).slice(0, 2),
-    ["cost", "tokens"],
+    ["cost", "calls"],
     "module drag should start from the default saved order",
   );
   const firstHandle = page.getByRole("button", { name: "拖动排序费用总额" });
-  const secondCard = page.locator('[data-module-id="tokens"]');
+  const secondCard = page.locator('[data-module-id="calls"]');
   await firstHandle.scrollIntoViewIfNeeded();
   const firstBounds = await firstHandle.boundingBox();
   const targetBounds = await secondCard.boundingBox();
@@ -1131,7 +1143,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
       [...document.querySelectorAll<HTMLElement>('[aria-label="票面图层顺序"] [data-module-id]')]
         .slice(0, 2)
         .map((item) => item.dataset.moduleId)
-        .join(",") === "tokens,cost",
+        .join(",") === "calls,cost",
   );
   await page.waitForTimeout(1500);
   const savedModuleOrder = await page.evaluate(() => {
@@ -1143,7 +1155,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
   });
   assert.deepEqual(
     savedModuleOrder,
-    ["tokens", "cost"],
+    ["calls", "cost"],
     `pointer drag should persist the new order: ${JSON.stringify({ savedModuleOrder, rendered: (await moduleOrder()).slice(0, 2) })}`,
   );
   const costHandle = page.getByRole("button", { name: "拖动排序费用总额" });
@@ -1156,7 +1168,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
       [...document.querySelectorAll<HTMLElement>('[aria-label="票面图层顺序"] [data-module-id]')]
         .slice(0, 2)
         .map((item) => item.dataset.moduleId)
-        .join(",") === "cost,tokens",
+        .join(",") === "cost,calls",
   );
   await page.waitForFunction(() => {
     const modules = JSON.parse(localStorage.getItem("receipt-options") || "{}").modules || [];
@@ -1165,7 +1177,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
         .filter((module: { enabled: boolean }) => module.enabled)
         .slice(0, 2)
         .map((module: { id: string }) => module.id)
-        .join(",") === "cost,tokens"
+        .join(",") === "cost,calls"
     );
   });
   for (const viewport of [
@@ -1403,6 +1415,8 @@ test("standalone Web app renders examples, imports usage and persists settings",
         title: "长模块名称主题兼容与布局边界检查",
         appearance: {
           ...module.appearance,
+          showTitle: true,
+          ...(module.id === "cost" && { showCostContext: true }),
           ...(!["note", "trend"].includes(module.id) && { layout: "stacked" }),
           alignment: "center",
           titleSize: 48,

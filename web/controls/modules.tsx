@@ -1,6 +1,6 @@
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { Button, Card, Description, Input, Label, TextField, Tooltip } from "@heroui/react";
+import { Button, Card, Description, Input, Label, Switch, TextField, Tooltip } from "@heroui/react";
 import { ArrowDownIcon } from "@phosphor-icons/react/dist/csr/ArrowDown";
 import { ArrowUpIcon } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { DotsSixVerticalIcon } from "@phosphor-icons/react/dist/csr/DotsSixVertical";
@@ -22,7 +22,6 @@ function SortableModuleCard({
   index,
   count,
   note,
-  barcodeHeight,
   onMove,
   onRemove,
   onChange,
@@ -34,7 +33,6 @@ function SortableModuleCard({
   onMove: (offset: number) => void;
   onRemove: () => void;
   note: string;
-  barcodeHeight: number;
   onChange: (patch: ModuleConfiguration) => void;
   onReset: () => void;
 }) {
@@ -76,18 +74,35 @@ function SortableModuleCard({
               </Tooltip>
             </div>
             <div className="col-span-full row-start-2 min-w-0 @sm:col-span-1 @sm:col-start-2 @sm:row-start-1">
-              <TextField
-                fullWidth
-                value={module.title ?? defaultModuleTitle(module)}
-                onChange={(title) => onChange({ title })}
-                maxLength={MODULE_LIMITS.title}
-              >
-                <Label>
-                  {module.label} · {module.id === "footer" ? "主文案" : "显示名称"}
-                </Label>
-                <Input fullWidth placeholder={defaultModuleTitle(module)} />
-                <Description>{module.description}</Description>
-              </TextField>
+              {module.id === "barcode" ? (
+                <div className="grid min-w-0 gap-2">
+                  <Card.Title>{module.label}</Card.Title>
+                  <Switch
+                    isSelected={module.appearance?.showBarcodeValue !== false}
+                    onChange={(showBarcodeValue) => onChange({ appearance: { showBarcodeValue } })}
+                  >
+                    <Switch.Content>
+                      <Switch.Control>
+                        <Switch.Thumb />
+                      </Switch.Control>
+                      显示条码编号
+                    </Switch.Content>
+                  </Switch>
+                </div>
+              ) : (
+                <TextField
+                  fullWidth
+                  value={title}
+                  onChange={(title) => onChange({ title })}
+                  maxLength={MODULE_LIMITS.title}
+                >
+                  <Label>
+                    {module.label} · {module.id === "footer" ? "主文案" : "显示名称"}
+                  </Label>
+                  <Input fullWidth placeholder={defaultModuleTitle(module)} />
+                  <Description>{module.description}</Description>
+                </TextField>
+              )}
             </div>
             <div className="flex items-center justify-end gap-1">
               <Tooltip delay={0}>
@@ -126,13 +141,14 @@ function SortableModuleCard({
               </Button>
             </div>
           </div>
-          <ModuleAdvancedControls
-            module={module}
-            note={note}
-            barcodeHeight={barcodeHeight}
-            onChange={onChange}
-            onReset={onReset}
-          />
+          {module.id !== "barcode" && (
+            <ModuleAdvancedControls
+              module={module}
+              note={note}
+              onChange={onChange}
+              onReset={onReset}
+            />
+          )}
         </Card.Content>
       </Card>
     </li>
@@ -167,7 +183,6 @@ export default function ModuleControls({ options, update }: { options: Options; 
                 index={index}
                 count={enabled.length}
                 note={options.note}
-                barcodeHeight={options.barcodeHeight}
                 onMove={(offset) => move(module.id, offset)}
                 onRemove={() => update({ modules: setModuleEnabled(modules, module.id, false) })}
                 onChange={(patch) =>

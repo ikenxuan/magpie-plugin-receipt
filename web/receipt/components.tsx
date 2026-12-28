@@ -12,7 +12,6 @@ import {
 import { count, moneyParts } from "./format.ts";
 import {
   moduleLayoutStyle,
-  moduleListStyle,
   moduleRootStyle,
   moduleTotalCostStyle,
   moduleTextStyle,
@@ -232,7 +231,6 @@ export function Barcode({
       data-receipt-module="barcode"
       className="barcode-wrap grid min-w-0 gap-4 pt-10 pb-6"
       id="barcode-wrap"
-      style={{ ...moduleRootStyle(module), ...moduleListStyle(module) }}
     >
       <svg
         id="barcode-svg"
@@ -243,7 +241,6 @@ export function Barcode({
         role="img"
         aria-label={`装饰性 Code 39 条码 ${barcode.encoded}`}
       >
-        {moduleTitleVisible(module) && <title>{moduleDisplayTitle(module)}</title>}
         <desc>由日期和调用次数生成的装饰性 Code 39 条码</desc>
         <g id="barcode-bars" shapeRendering="crispEdges" fill="currentColor">
           {barcode.bars.map((bar) => (
@@ -258,29 +255,14 @@ export function Barcode({
           ))}
         </g>
       </svg>
-      <div
-        className="flex min-w-0 flex-wrap items-baseline justify-center gap-3 text-center"
-        style={moduleLayoutStyle(module, "flex")}
-      >
-        {moduleTitleVisible(module) && (
-          <p
-            id="barcode-title"
-            className="m-0 min-w-0 text-[28px] font-semibold [font-family:var(--receipt-font-section)] [overflow-wrap:anywhere]"
-            style={moduleTitleStyle(module)}
-          >
-            {moduleDisplayTitle(module)}
-          </p>
-        )}
-        {module.appearance?.showBarcodeValue !== false && (
-          <p
-            id="barcode-caption"
-            className="m-0 min-w-0 text-[22px] tracking-[.12em] [font-family:var(--receipt-font-barcode)] [overflow-wrap:anywhere]"
-            style={moduleTextStyle(module)}
-          >
-            {barcode.encoded}
-          </p>
-        )}
-      </div>
+      {module.appearance?.showBarcodeValue !== false && (
+        <p
+          id="barcode-caption"
+          className="m-0 min-w-0 text-center text-[22px] tracking-[.12em] [font-family:var(--receipt-font-barcode)] [overflow-wrap:anywhere]"
+        >
+          {barcode.encoded}
+        </p>
+      )}
     </div>
   );
 }

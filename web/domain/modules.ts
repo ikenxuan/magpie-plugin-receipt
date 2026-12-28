@@ -58,41 +58,79 @@ export const MODULE_LIMITS = {
 } as const;
 
 export const MODULES: ReceiptModule[] = [
-  { id: "cost", label: "费用总额", description: "主金额、平均调用费用与未计价调用", enabled: true },
-  { id: "tokens", label: "Token 明细", description: "输入、输出与缓存 Token 合计", enabled: true },
-  { id: "calls", label: "网关调用", description: "总调用、成功与错误响应", enabled: true },
-  { id: "cache", label: "缓存用量", description: "缓存读取、写入与未知状态", enabled: false },
-  { id: "models", label: "模型分项", description: "按应用列出模型、费用与用量", enabled: true },
+  {
+    id: "cost",
+    label: "费用总额",
+    description: "主金额、平均调用费用与未计价调用",
+    enabled: true,
+    appearance: { showTitle: false, showCostContext: false, showAverage: true, showUnpriced: true },
+  },
+  {
+    id: "calls",
+    label: "网关调用",
+    description: "总调用、成功与错误响应",
+    enabled: true,
+    appearance: { showTitle: false },
+  },
+  {
+    id: "tokens",
+    label: "Token 明细",
+    description: "输入、输出与缓存 Token 合计",
+    enabled: true,
+    appearance: { showTitle: false, showReasoning: true },
+  },
+  {
+    id: "models",
+    label: "模型分项",
+    description: "按应用列出模型、费用与用量",
+    enabled: true,
+    appearance: {
+      layout: "inherit",
+      alignment: "inherit",
+      showTitle: true,
+      showBreakdownAmount: true,
+      showBreakdownUsage: true,
+    },
+  },
   {
     id: "providers",
     label: "供应商分项",
     description: "按上游供应商汇总费用与用量",
     enabled: true,
+    appearance: { showTitle: true, showBreakdownAmount: true, showBreakdownUsage: true },
   },
-  { id: "trend", label: "趋势统计", description: "按统计区间查看每日费用变化", enabled: true },
-  { id: "note", label: "自定义备注", description: "票面中间的个人留言", enabled: false },
-  { id: "barcode", label: "票据条形码", description: "可调高度的 Code 39 装饰条码", enabled: true },
+  {
+    id: "barcode",
+    label: "票据条形码",
+    description: "根据日期和调用次数生成 Code 39 条码",
+    enabled: true,
+    appearance: { showBarcodeValue: true },
+  },
   {
     id: "footer",
     label: "小票落款",
     title: "MAGPIE / USAGE RECEIPT",
     description: "底部品牌与致谢落款",
     enabled: true,
+    appearance: { showTitle: true },
   },
   { id: "quality", label: "请求质量", description: "所选区间的成功率与错误率", enabled: false },
-  { id: "token-mix", label: "Token 构成", description: "输入、输出与缓存占比", enabled: false },
   {
     id: "activity",
     label: "活跃概况",
     description: "活跃天数、日均调用与峰值日期",
     enabled: false,
   },
+  { id: "cache", label: "缓存用量", description: "缓存读取、写入与未知状态", enabled: false },
+  { id: "note", label: "自定义备注", description: "票面中间的个人留言", enabled: false },
+  { id: "trend", label: "趋势统计", description: "按统计区间查看每日费用变化", enabled: false },
   {
     id: "coverage",
     label: "数据覆盖",
     description: "可见应用、模型、供应商与未计价调用",
     enabled: false,
   },
+  { id: "token-mix", label: "Token 构成", description: "输入、输出与缓存占比", enabled: false },
 ];
 
 function boundedNumber(
@@ -106,10 +144,12 @@ function boundedNumber(
 
 export function normalizeModuleAppearance(value: unknown, moduleId?: string): ModuleAppearance {
   const source = asRecord(value);
+  if (moduleId === "barcode") {
+    return typeof source.showBarcodeValue === "boolean"
+      ? { showBarcodeValue: source.showBarcodeValue }
+      : {};
+  }
   const appearance: ModuleAppearance = {};
-  const moduleToggles = new Set(
-    moduleId ? getModuleDiyStrategy(moduleId).toggles.map(({ field }) => field) : [],
-  );
   if (source.layout === "inherit" || source.layout === "rows" || source.layout === "stacked")
     appearance.layout = source.layout;
   if (
@@ -120,20 +160,8 @@ export function normalizeModuleAppearance(value: unknown, moduleId?: string): Mo
   )
     appearance.alignment = source.alignment;
   if (typeof source.showTitle === "boolean") appearance.showTitle = source.showTitle;
-  for (const key of [
-    "showCostContext",
-    "showAverage",
-    "showUnpriced",
-    "showReasoning",
-    "showCacheHitRate",
-    "showCacheUnknown",
-    "showBreakdownUsage",
-    "showBreakdownAmount",
-    "showTrendCaption",
-    "showBarcodeValue",
-    "showFooterSecondary",
-  ] as const) {
-    if (moduleToggles.has(key) && typeof source[key] === "boolean") appearance[key] = source[key];
+  for (const { field } of moduleId ? getModuleDiyStrategy(moduleId).toggles : []) {
+    if (typeof source[field] === "boolean") appearance[field] = source[field];
   }
   for (const key of ["titleSize", "contentSize", "spacing"] as const) {
     const number = boundedNumber(source[key], MODULE_LIMITS[key]);
@@ -160,10 +188,11 @@ export function moduleSecondaryText(module: ReceiptModule): string {
 }
 
 export function resetModuleConfiguration(module: ReceiptModule): ReceiptModule {
+  const defaults = MODULES.find(({ id }) => id === module.id);
   return {
     ...module,
-    title: defaultModuleTitle(module),
-    appearance: undefined,
+    title: defaults?.title ?? module.label,
+    appearance: defaults?.appearance && { ...defaults.appearance },
     noteText: undefined,
     footerSecondary: undefined,
     barcodeHeight: undefined,
@@ -173,16 +202,18 @@ export function resetModuleConfiguration(module: ReceiptModule): ReceiptModule {
 
 export function normalizeModuleConfiguration(module: ReceiptModule, saved: unknown): ReceiptModule {
   const source = asRecord(saved);
-  let title =
-    typeof source.title === "string"
-      ? source.title.slice(0, MODULE_LIMITS.title)
-      : defaultModuleTitle(module);
-  if (module.id === "footer" && source.configurationVersion !== 1 && title === module.label)
-    title = defaultModuleTitle(module);
-  if (module.id === "trend" && title === "每日趋势") title = "趋势统计";
-  const normalized = { ...resetModuleConfiguration(module), title };
+  const normalized = resetModuleConfiguration(module);
+  const legacyFooter =
+    module.id === "footer" && source.configurationVersion !== 1 && source.title === module.label;
+  if (module.id !== "barcode" && !legacyFooter && typeof source.title === "string") {
+    normalized.title =
+      module.id === "trend" && source.title === "每日趋势"
+        ? module.label
+        : source.title.slice(0, MODULE_LIMITS.title);
+  }
   const appearance = normalizeModuleAppearance(source.appearance, module.id);
-  if (Object.keys(appearance).length) normalized.appearance = appearance;
+  if (Object.keys(appearance).length)
+    normalized.appearance = { ...normalized.appearance, ...appearance };
   if (module.id === "note" && typeof source.noteText === "string")
     normalized.noteText = source.noteText.slice(0, MODULE_LIMITS.noteText);
   if (module.id === "footer" && typeof source.footerSecondary === "string")

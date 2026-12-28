@@ -6,7 +6,7 @@ import {
   type FontRegionId,
 } from "./fonts.ts";
 import type { ModelMapping } from "./model-catalog.ts";
-import { MODULES, type ReceiptModule } from "./modules.ts";
+import { resolveModules, type ReceiptModule } from "./modules.ts";
 import { DEFAULT_RECEIPT_TITLE } from "./period.ts";
 
 export type ReceiptOptions = {
@@ -41,14 +41,14 @@ export const DEFAULT_OPTIONS: ReceiptOptions = {
   brand: "MAGPIE GATEWAY",
   receiptTitle: DEFAULT_RECEIPT_TITLE,
   note: "感谢使用 Magpie",
-  modules: MODULES,
+  modules: resolveModules(undefined).modules,
   paper: "#f8f4ec",
   ink: "#282821",
   accent: "#ad593f",
   thermalTexture: true,
   currency: "auto",
   decimals: 4,
-  barcodeHeight: 128,
+  barcodeHeight: 96,
   customFont: "",
   customFontId: "",
   fontId: DEFAULT_FONT_ID,

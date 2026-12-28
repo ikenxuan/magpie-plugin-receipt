@@ -194,6 +194,12 @@ async function isolatedPlugin(
   return { browserContext, base, bridge, directory };
 }
 
+async function enableTrend(page: Page) {
+  await page.locator('[data-settings-tab="modules"]').click();
+  await page.getByRole("button", { name: "添加趋势统计" }).click();
+  await page.locator("#receipt .module-trend").waitFor();
+}
+
 async function copiedStampPixels(page: Page) {
   return page.evaluate(async () => {
     const blob = (window as typeof window & { copiedPng?: Blob }).copiedPng;
@@ -588,6 +594,7 @@ test("thermal printing covers text, chart, barcode and icons in PNG while preser
   `);
   await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
   await page.locator("#receipt .receipt-stamp").first().waitFor();
+  await enableTrend(page);
   const content = page.locator("#receipt > .receipt-print-content");
   const appearance = page.locator('[data-settings-tab="appearance"]');
   const texture = page.getByRole("switch", { name: "热敏打印纹理", exact: true });
@@ -698,6 +705,8 @@ test("rolling receipts use gateway totals, not the calendar bridge's totals", as
   await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
   const cost = page.locator("#receipt .total-cost");
   await cost.waitFor();
+  await enableTrend(page);
+  await page.locator('[data-settings-tab="overview"]').click();
   const rolling = page.locator('[data-period="24h"]');
   await rolling.click();
   await page.locator("#load-state").waitFor();
@@ -1451,58 +1460,76 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   }
   await assertLayout(1440, { dark: true });
   await page.emulateMedia({ colorScheme: "light" });
-  await page.evaluate(() => {
-    const options = JSON.parse(sessionStorage.getItem("options") || "{}");
-    options.modules = (options.modules || []).map((module: { id: string; enabled: boolean }) =>
-      module.id === "barcode" ? { ...module, enabled: true } : module,
-    );
-    sessionStorage.setItem("options", JSON.stringify(options));
-  });
   await page.reload();
   await page.locator('[role="tab"][data-settings-tab="modules"]').click();
   const barcodeCard = page.locator('[data-module-id="barcode"]');
-  await barcodeCard.getByRole("button", { name: "高级 DIY" }).click();
-  const barcodeField = barcodeCard
+  const barcodeSwitch = barcodeCard.getByRole("switch", { name: "显示条码编号" });
+  const barcode = page.locator("#receipt #barcode-svg");
+  const caption = page.locator("#receipt #barcode-caption");
+  await barcode.waitFor();
+  assert.equal(await barcode.evaluate((node) => (node as SVGElement).style.height), "96px");
+  assert.equal(await barcodeCard.getByRole("switch").count(), 1);
+  assert.equal(await barcodeCard.getByRole("button", { name: "高级 DIY" }).count(), 0);
+  assert.equal(await barcodeCard.locator("input:not([type=checkbox])").count(), 0);
+  assert.equal(await page.locator("#barcode-title, #barcode-svg title").count(), 0);
+  assert.equal(await barcodeSwitch.isChecked(), true);
+  const number = await caption.innerText();
+  assert.match(number, /^\*MP-\d{8}-\d{4}.\*$/);
+  await barcodeSwitch.press("Space");
+  await caption.waitFor({ state: "detached" });
+  assert.ok(await barcode.isVisible(), "hiding the number must leave the barcode intact");
+  await page.waitForFunction(() => {
+    const settings = JSON.parse(sessionStorage.getItem("options") || "{}");
+    return (
+      settings.modules?.find((module: { id: string }) => module.id === "barcode")?.appearance
+        ?.showBarcodeValue === false
+    );
+  });
+  await page.reload();
+  await page.locator('[role="tab"][data-settings-tab="modules"]').click();
+  assert.equal(await barcodeSwitch.isChecked(), false);
+  await barcodeSwitch.press("Space");
+  assert.equal(await caption.innerText(), number);
+  assert.equal(await page.locator("#receipt .module-trend, #receipt .cost-caption").count(), 0);
+  assert.deepEqual(await page.locator("#receipt .receipt-section-heading-title").allInnerTexts(), [
+    "模型分项",
+    "供应商分项",
+  ]);
+  const costCard = page.locator('[data-module-id="cost"]');
+  await costCard.getByRole("button", { name: "高级 DIY" }).click();
+  const spacingField = costCard
     .locator('[data-slot="number-field"]')
-    .filter({ hasText: "条形码高度" });
-  const barcodeHeight = barcodeField.locator('[data-slot="number-field-input"]');
-  await barcodeHeight.waitFor();
-  const initialBarcodeHeight = Number(await barcodeHeight.inputValue());
-  await barcodeField.locator('[data-slot="number-field-increment-button"]').click();
-  await page.waitForFunction(
-    (expected) =>
-      document.querySelector<SVGElement>("#barcode-svg")?.style.height === `${expected}px`,
-    initialBarcodeHeight + 1,
-  );
-  assert.equal(
-    await barcodeHeight.inputValue(),
-    String(initialBarcodeHeight + 1),
-    "HeroUI NumberField increment should update barcode height",
-  );
-  await barcodeField.locator('[data-slot="number-field-decrement-button"]').click();
-  await page.waitForFunction(
-    (expected) =>
-      document.querySelector<SVGElement>("#barcode-svg")?.style.height === `${expected}px`,
-    initialBarcodeHeight,
-  );
-  assert.equal(
-    await barcodeHeight.inputValue(),
-    String(initialBarcodeHeight),
-    "HeroUI NumberField decrement should update barcode height",
-  );
-  await assertFieldInputDefaults(barcodeHeight, "barcode NumberField input");
+    .filter({ hasText: "模块间距" });
+  const spacing = spacingField.locator('[data-slot="number-field-input"]');
+  await spacing.fill("20");
+  await spacing.blur();
+  for (const [action, expected] of [
+    ["increment", 21],
+    ["decrement", 20],
+  ] as const) {
+    await spacingField.locator(`[data-slot="number-field-${action}-button"]`).click();
+    await page.waitForFunction(
+      (value) =>
+        document.querySelector<HTMLElement>("#receipt .module-cost")?.style.paddingBlock ===
+        `${value}px`,
+      expected,
+    );
+    assert.equal(await spacing.inputValue(), String(expected));
+  }
+  await assertFieldInputDefaults(spacing, "module spacing NumberField input");
   await screenshot("receipt-modules-1440.png");
   await page.setViewportSize({ width: 320, height: 900 });
   await assertSvgInsideButton(
-    barcodeField.locator('[data-slot="number-field-increment-button"]'),
-    "barcode increment control",
+    spacingField.locator('[data-slot="number-field-increment-button"]'),
+    "module spacing increment control",
   );
   if (screenshotDirectory)
-    await barcodeField.screenshot({
+    await spacingField.screenshot({
       path: path.join(screenshotDirectory, "receipt-number-field-320.png"),
       animations: "disabled",
     });
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await costCard.getByRole("button", { name: "重置费用总额配置" }).click();
   await page.locator('[role="tab"][data-settings-tab="overview"]').click();
   await page.getByRole("button", { name: "指定日期或日期区间" }).click();
   const dateMode = page.locator('[data-period-mode="date"]');
@@ -1810,6 +1837,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     "PNG export should stay inside the isolated test directory",
   );
 
+  await enableTrend(page);
   for (const period of ["month", "all"]) {
     await page.locator(`[data-period="${period}"]`).click();
     await page.waitForFunction(

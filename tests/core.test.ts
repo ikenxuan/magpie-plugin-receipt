@@ -341,7 +341,14 @@ test("rolling hours keep a fixed instant across DST and clip the two partial clo
     [17, 8],
   );
   const markup = renderToStaticMarkup(
-    createElement(Receipt, { options: DEFAULT_OPTIONS, summary, selection: { period: "24h" } }),
+    createElement(Receipt, {
+      options: {
+        ...DEFAULT_OPTIONS,
+        modules: setModuleEnabled(DEFAULT_OPTIONS.modules, "trend", true),
+      },
+      summary,
+      selection: { period: "24h" },
+    }),
   );
   assert.match(markup, /近 24 小时 · 按小时统计/);
   assert.doesNotMatch(markup, /共 2 日|共 25 小时/);
@@ -642,6 +649,69 @@ test("usage summaries tolerate missing and malformed optional records", () => {
   assert.equal(summary.days.length, 1);
 });
 
+test("new receipts use the default module order, DIY switches and Magpie branding", () => {
+  const { modules } = resolveModules(undefined);
+  assert.deepEqual(modules, DEFAULT_OPTIONS.modules);
+  assert.equal(DEFAULT_OPTIONS.brand, "MAGPIE GATEWAY");
+  assert.equal(DEFAULT_OPTIONS.barcodeHeight, 96);
+  assert.ok(modules.every(({ configurationVersion }) => configurationVersion === 1));
+  assert.deepEqual(
+    modules.filter(({ enabled }) => enabled).map(({ id }) => id),
+    ["cost", "calls", "tokens", "models", "providers", "barcode", "footer"],
+  );
+  assert.deepEqual(
+    modules.filter(({ enabled }) => !enabled).map(({ id }) => id),
+    ["quality", "activity", "cache", "note", "trend", "coverage", "token-mix"],
+  );
+  assert.equal(modules.find(({ id }) => id === "footer")?.title, "MAGPIE / USAGE RECEIPT");
+  assert.deepEqual(
+    modules.filter(({ enabled }) => enabled).map(({ appearance }) => appearance),
+    [
+      { showTitle: false, showCostContext: false, showAverage: true, showUnpriced: true },
+      { showTitle: false },
+      { showTitle: false, showReasoning: true },
+      {
+        layout: "inherit",
+        alignment: "inherit",
+        showTitle: true,
+        showBreakdownAmount: true,
+        showBreakdownUsage: true,
+      },
+      { showTitle: true, showBreakdownAmount: true, showBreakdownUsage: true },
+      { showBarcodeValue: true },
+      { showTitle: true },
+    ],
+  );
+});
+
+test("saved DIY overrides merge with defaults and resetting a module restores only its own settings", () => {
+  const { modules } = resolveModules([
+    { id: "trend", enabled: true },
+    {
+      id: "cost",
+      enabled: false,
+      title: "支出",
+      appearance: { showTitle: true, showAverage: false },
+    },
+  ]);
+  const [trend, cost] = modules;
+  assert.equal(trend.id, "trend");
+  assert.equal(trend.enabled, true);
+  assert.deepEqual(cost.appearance, {
+    showTitle: true,
+    showCostContext: false,
+    showAverage: false,
+    showUnpriced: true,
+  });
+  const reset = resetModuleConfiguration(cost);
+  assert.equal(reset.enabled, false);
+  assert.equal(reset.title, "费用总额");
+  assert.deepEqual(reset.appearance, DEFAULT_OPTIONS.modules[0].appearance);
+  assert.notEqual(reset.appearance, MODULES[0].appearance);
+  assert.equal(cost.title, "支出");
+  assert.equal(cost.appearance?.showTitle, true);
+});
+
 test("saved module order retains user choices and restores newly available built-ins", () => {
   const result = resolveModules([
     { id: "trend", enabled: false, title: "花费趋势" },
@@ -713,7 +783,7 @@ test("module DIY configuration normalizes bounded fields and leaves appearance u
         appearance: { showCostContext: false, showAverage: false, showCacheHitRate: false },
       },
     ]).modules.find(({ id }) => id === "cost")?.appearance,
-    { showCostContext: false, showAverage: false },
+    { showCostContext: false, showAverage: false, showTitle: false, showUnpriced: true },
   );
 });
 
@@ -726,7 +796,13 @@ test("module DIY fields are module scoped, resettable, and survive module reorde
       title: "My note",
       appearance: { alignment: "center" },
     },
-    { id: "barcode", enabled: true, barcodeHeight: 999 },
+    {
+      id: "barcode",
+      enabled: true,
+      title: "Legacy barcode title",
+      barcodeHeight: 999,
+      appearance: { showTitle: true, titleSize: 32, layout: "stacked", showBarcodeValue: false },
+    },
     {
       id: "footer",
       enabled: true,
@@ -741,6 +817,9 @@ test("module DIY fields are module scoped, resettable, and survive module reorde
   assert.equal(note?.noteText, "A note");
   assert.deepEqual(note?.appearance, { alignment: "center" });
   assert.equal(barcode?.barcodeHeight, MODULE_LIMITS.barcodeHeight.max);
+  assert.equal(barcode?.title, "票据条形码");
+  assert.deepEqual(barcode?.appearance, { showBarcodeValue: false });
+  assert.deepEqual(resetModuleConfiguration(barcode!).appearance, { showBarcodeValue: true });
   assert.equal(footer?.title, "MAGPIE / USAGE RECEIPT");
   assert.equal(footer?.footerSecondary, "THANK YOU");
 

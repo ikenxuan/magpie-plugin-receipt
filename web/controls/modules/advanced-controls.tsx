@@ -37,13 +37,11 @@ const weights = [
 export default function ModuleAdvancedControls({
   module,
   note,
-  barcodeHeight,
   onChange,
   onReset,
 }: {
   module: ReceiptModule;
   note: string;
-  barcodeHeight: number;
   onChange: (patch: ModuleConfiguration) => void;
   onReset: () => void;
 }) {
@@ -57,12 +55,7 @@ export default function ModuleAdvancedControls({
     ...strategy.layouts,
   ];
   const toggleValue = (field: ModuleDiyToggle) => appearance[field] !== false;
-  const showTitleLabel =
-    module.id === "footer"
-      ? "显示主文案"
-      : module.id === "barcode"
-        ? "显示条码标题"
-        : "显示模块标题";
+  const showTitleLabel = module.id === "footer" ? "显示主文案" : "显示模块标题";
 
   return (
     <Accordion>
@@ -101,24 +94,6 @@ export default function ModuleAdvancedControls({
                   <TextArea fullWidth rows={2} />
                   <Description>卡片的显示名称即落款主文案；副文案留空则隐藏。</Description>
                 </TextField>
-              )}
-              {module.id === "barcode" && (
-                <NumberField
-                  minValue={MODULE_LIMITS.barcodeHeight.min}
-                  maxValue={MODULE_LIMITS.barcodeHeight.max}
-                  value={module.barcodeHeight ?? barcodeHeight}
-                  onChange={(height) =>
-                    onChange({ barcodeHeight: Number.isFinite(height) ? height : undefined })
-                  }
-                >
-                  <Label>条形码高度 · px</Label>
-                  <NumberField.Group>
-                    <NumberField.DecrementButton />
-                    <NumberField.Input />
-                    <NumberField.IncrementButton />
-                  </NumberField.Group>
-                  <Description>只改变条码高度，不改变条码内容。</Description>
-                </NumberField>
               )}
               <Switch
                 isSelected={appearance.showTitle !== false}
