@@ -14,12 +14,15 @@ await mkdir(pageOutputDirectory, { recursive: true });
 await viteBuild({
   configFile: path.join(root, "vite.config.ts"),
   mode: "production",
+  define: { "import.meta.env.MAGPIE_PLUGIN": "true" },
   clearScreen: false,
   build: {
     outDir: pageOutputDirectory,
     emptyOutDir: false,
+    modulePreload: { polyfill: false },
     rolldownOptions: {
       input: path.join(pageSourceDirectory, "app.html"),
+      output: { charset: "ascii" },
     },
   },
 });

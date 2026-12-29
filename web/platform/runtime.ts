@@ -23,7 +23,7 @@ type Bridge = {
 };
 
 const session = document.querySelector<HTMLMetaElement>('meta[name="receipt-session"]')?.content;
-export const standalone = session === undefined;
+export const standalone = !import.meta.env.MAGPIE_PLUGIN && session === undefined;
 const base = new URL(".", location.href);
 export const endpoints = {
   vendors: "https://basellm.github.io/llm-metadata/api/i18n/zh/newapi/vendors.json",
@@ -126,7 +126,8 @@ const webBridge: Bridge = {
 
 export async function connect(): Promise<Bridge> {
   const bridge = standalone ? webBridge : (window as Window & { magpie?: Bridge }).magpie;
-  if (!bridge) throw new Error("未连接到 Magpie，请从插件侧边栏重新打开费用小票。");
+  if (!bridge || (!standalone && !session))
+    throw new Error("未连接到 Magpie，请从插件侧边栏重新打开费用小票。");
   await bridge.ready;
   const bridgeBase = document.querySelector<HTMLStyleElement>('style[data-magpie="base"]');
   if (bridgeBase?.sheet) {
@@ -159,6 +160,7 @@ async function request(path: string, body?: Blob) {
     body,
     headers: { "X-Receipt-Session": session! },
     cache: "no-store",
+    redirect: "error",
   });
   if (!response.ok) {
     const info = await response.json().catch(() => ({}));

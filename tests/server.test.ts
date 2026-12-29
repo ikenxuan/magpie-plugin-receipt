@@ -45,7 +45,8 @@ async function service(
   });
   const response = await fetch(`${base}/?bridge=${encodeURIComponent(bridge)}`);
   assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-security-policy") || "", /connect-src[^;]*https:/);
+  const policy = response.headers.get("content-security-policy") || "";
+  assert.equal(policy.match(/connect-src[^;]*/)?.[0], `connect-src 'self' ${base}`);
   const html = await response.text();
   assert.ok(html.includes(`src="${bridge}"`));
   const session = /name="receipt-session" content="([a-f0-9]{64})"/.exec(html)?.[1];

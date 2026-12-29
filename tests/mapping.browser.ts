@@ -328,6 +328,37 @@ async function copiedStampPixels(page: Page) {
   });
 }
 
+test("plugin requests catalogs locally and never falls back to standalone without a session", async (context) => {
+  const { browserContext, base, bridge } = await isolatedPlugin(context);
+  const page = await browserContext.newPage();
+  const entry = `${base}/?bridge=${encodeURIComponent(bridge)}`;
+  const connections: URL[] = [];
+  page.on("request", (request) => {
+    if (["fetch", "xhr", "eventsource"].includes(request.resourceType()))
+      connections.push(new URL(request.url()));
+  });
+  await page.route(
+    entry,
+    async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/<meta name="receipt-session"[^>]*>/, "");
+      await route.fulfill({ response, body });
+    },
+    { times: 1 },
+  );
+  await page.goto(entry);
+  await page.getByRole("alert").filter({ hasText: "未连接到 Magpie" }).waitFor();
+  assert.equal(connections.length, 0);
+
+  const catalogs = Object.keys(metadata).map((type) =>
+    page.waitForResponse(`${base}/api/metadata/${type}`),
+  );
+  await page.reload();
+  for (const response of await Promise.all(catalogs)) assert.equal(response.status(), 200);
+  assert.deepEqual(new Set(connections.map((url) => url.origin)), new Set([base]));
+  await page.close();
+});
+
 test("retains Magpie wall and panel transparency while removing base control defaults", async (context) => {
   const { browserContext, base, bridge } = await isolatedPlugin(context);
   const page = await browserContext.newPage();

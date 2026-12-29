@@ -19,6 +19,7 @@ async function checkPage(directory: string, entry: "app.html" | "index.html"): P
   if (entry === "app.html") {
     assert.match(html, /src="_magpie\/bridge\.js"/);
     assert.match(html, /name="receipt-session" content="__RECEIPT_SESSION__"/);
+    assert.match(html, /<link\b[^>]*rel="modulepreload"/);
   } else {
     assert.doesNotMatch(html, /_magpie\/bridge\.js|__RECEIPT_SESSION__|bootstrap\.js/);
   }
@@ -83,6 +84,14 @@ async function checkPage(directory: string, entry: "app.html" | "index.html"): P
       /\.(?:mjs|ts|tsx)$/,
       `Uncompiled page source in ${directory}: ${file}`,
     );
+    if (entry === "app.html" && file.endsWith(".js")) {
+      const contents = await readFile(path.join(directory, file), "utf8");
+      assert.ok(!/\p{Cf}/u.test(contents), `Unescaped Unicode format character in ${file}`);
+      assert.ok(
+        !/\bfetch\(\s*[\w$]+\.href\b/.test(contents),
+        `Unexpected link fetch in ${file}: use native module preloading`,
+      );
+    }
   }
   console.log(`Verified ${source} and ${chunks.size} imported chunks.`);
 }
