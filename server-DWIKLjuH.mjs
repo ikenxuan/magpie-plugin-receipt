@@ -379,7 +379,7 @@ async function servePage({ request, response, url, localOrigin, session, pageDir
 			`font-src 'self' ${localOrigin} data:`,
 			`img-src 'self' ${localOrigin} data: blob:`,
 			"frame-src blob:",
-			`connect-src 'self' ${localOrigin} https:`,
+			`connect-src 'self' ${localOrigin}`,
 			"base-uri 'none'",
 			"form-action 'none'",
 			"object-src 'none'"
