@@ -313,7 +313,7 @@ function LoadedApp({
   const addFont = async (file: File): Promise<string> => storeAsset("fonts", file);
   const exporter = useMemo(
     () => createReceiptExporter(options, currentSummary),
-    [options, currentSummary, selection, priceError, usageStatus, assets.fontError],
+    [options, currentSummary, selection, usageStatus, assets.fontError],
   );
 
   return (

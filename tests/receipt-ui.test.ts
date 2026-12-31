@@ -160,6 +160,7 @@ test("the default receipt omits summary headings and prints a numbered barcode w
   );
   assert.doesNotMatch(markup, /费用总额|网关调用|Token 明细|cost-caption|barcode-title|票据条形码/);
   assert.match(markup, /平均每次调用.*未计价调用.*推理 20.*模型分项.*供应商分项/);
+  assert.doesNotMatch(markup, /unpriced-note|次调用缺少价格|未计入已知费用/);
   assert.match(markup, /id="barcode-svg"[^>]*style="height:96px"/);
   assert.match(markup, /id="barcode-caption"[^>]*>\*MP-20261227-0002.\*<\/p>/);
   assert.match(markup, /MAGPIE \/ USAGE RECEIPT/);

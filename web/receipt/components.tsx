@@ -300,42 +300,67 @@ export function receiptStyle(options: ReceiptOptions, width: number): CSSPropert
   return style;
 }
 
+export function useReceiptFrame(paperWidth: number) {
+  const previewFrame = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = previewFrame.current;
+    const root = frame?.querySelector<HTMLElement>("#receipt-root");
+    if (!frame || !root) return;
+    const resize = () => {
+      const { width, height } = getComputedStyle(root);
+      const scale = Math.min(1, parseFloat(width) / paperWidth);
+      root.style.transform = `scale(${scale})`;
+      frame.style.height = `${Math.ceil(parseFloat(height) * scale)}px`;
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [paperWidth]);
+  return previewFrame;
+}
+
 export function useReceiptLayout() {
   const article = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const root = article.current;
     if (!root) return;
-    const numbers = [...root.querySelectorAll<HTMLElement>("[data-fit-number]")];
+    const fields = [...root.querySelectorAll<HTMLElement>("[data-fit-number], [data-fit-title]")];
     const fitted = new Map<HTMLElement, { original: string; adjusted: string }>();
     function reset() {
-      for (const [number, { original, adjusted }] of fitted) {
-        if (number.style.fontSize === adjusted) number.style.fontSize = original;
+      for (const [field, { original, adjusted }] of fitted) {
+        if (field.style.fontSize === adjusted) field.style.fontSize = original;
       }
       fitted.clear();
     }
     function fit() {
       reset();
-      const adjustments = numbers.map((number) => {
-        const available = Math.min(number.clientWidth, number.parentElement!.clientWidth);
+      const adjustments = fields.map((field) => {
+        const available = Math.min(field.clientWidth, field.parentElement!.clientWidth);
         if (!available) return null;
-        let required = number.scrollWidth;
-        if (number.classList.contains("total-cost")) {
-          const gap = parseFloat(getComputedStyle(number).columnGap);
-          required = Array.from(number.children).reduce(
+        let required = field.scrollWidth;
+        if (field.hasAttribute("data-fit-title")) {
+          const range = document.createRange();
+          range.selectNodeContents(field);
+          const scale = field.getBoundingClientRect().width / field.clientWidth;
+          if (scale) required = range.getBoundingClientRect().width / scale;
+        } else if (field.classList.contains("total-cost")) {
+          const gap = parseFloat(getComputedStyle(field).columnGap);
+          required = Array.from(field.children).reduce(
             (width, part) => width + parseFloat(getComputedStyle(part).width) + gap,
             -gap,
           );
         }
         if (required <= available) return null;
-        const size = parseFloat(getComputedStyle(number).fontSize);
+        const size = parseFloat(getComputedStyle(field).fontSize);
         const fittedSize = Math.max(1, Math.floor((size * (available - 1)) / required));
-        return { number, adjusted: `${fittedSize}px` };
+        return { field, adjusted: `${fittedSize}px` };
       });
       for (const entry of adjustments) {
         if (!entry) continue;
-        const { number, adjusted } = entry;
-        fitted.set(number, { original: number.style.fontSize, adjusted });
-        number.style.fontSize = adjusted;
+        const { field, adjusted } = entry;
+        fitted.set(field, { original: field.style.fontSize, adjusted });
+        field.style.fontSize = adjusted;
       }
     }
     fit();

@@ -549,6 +549,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
     .locator("#last-updated")
     .filter({ hasText: "用量已刷新；部分模型或价格接口读取失败。" })
     .waitFor();
+  assert.doesNotMatch(await receipt.innerText(), /价格配置读取失败|次调用缺少价格/);
   failPriceRequests = false;
   const recoveredRefreshResponses = waitForMetadataRefresh();
   await refreshButton.click();
@@ -736,6 +737,8 @@ test("standalone Web app renders examples, imports usage and persists settings",
   });
   await page.reload({ waitUntil: "domcontentloaded" });
   await receipt.locator(".total-cost").waitFor();
+  await page.locator('[data-period="24h"]').click();
+  await receipt.locator(".total-cost").waitFor();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await screenshot("receipt-neon-wide.png", false);
   await checkExport(wide.width, "SVG");
@@ -744,6 +747,11 @@ test("standalone Web app renders examples, imports usage and persists settings",
   for (const preset of RECEIPT_LAYOUTS) {
     await selectLayout(preset.id);
     const geometry = await receipt.evaluate((paper) => {
+      const title = paper.querySelector<HTMLElement>("#receipt-title-text")!;
+      const column = title.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(title);
+      const text = range.getBoundingClientRect();
       const [summary, thirdColumn, breakdowns, closing] = [
         [".module-cost", ".module-calls"],
         [".module-calls", ".module-tokens"],
@@ -760,6 +768,11 @@ test("standalone Web app renders examples, imports usage and persists settings",
       const details = paper.querySelector(".module-models .receipt-section-body")!;
       const applications = [...details.querySelectorAll(".receipt-application")];
       return {
+        title: title.textContent,
+        titleFits:
+          title.offsetHeight <= parseFloat(getComputedStyle(title).lineHeight) + 1 &&
+          text.left >= column.left - 1 &&
+          text.right <= column.right + 1,
         theme: getComputedStyle(paper).getPropertyValue("--receipt-paper"),
         summary,
         thirdColumn,
@@ -780,6 +793,8 @@ test("standalone Web app renders examples, imports usage and persists settings",
       };
     });
     const parallel = ["paired", "compare", "board"].includes(preset.flow);
+    assert.equal(geometry.title, "近 24 小时账单");
+    assert.ok(geometry.titleFits, `${preset.name} 24-hour title must fit its column on one line`);
     assert.equal(geometry.theme, RECEIPT_THEMES[0].light.paper);
     assert.equal(geometry.summary, parallel, `${preset.name} summary columns`);
     assert.equal(geometry.thirdColumn, preset.flow === "board", `${preset.name} third column`);
@@ -801,6 +816,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
       });
     }
   }
+  await page.locator('[data-period="day"]').click();
   await themePanel.getByText("深色模式", { exact: true }).click();
   await selectLayout("terminal");
   assert.equal(

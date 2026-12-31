@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
+import { memo, useEffect, useState, type JSX } from "react";
 import { FileTrigger } from "react-aria-components";
 import {
   Button,
@@ -28,6 +28,7 @@ import { useModelEdits } from "../models/config.tsx";
 import SettingsTabs from "./settings-tabs.tsx";
 import PeriodControls, { type PeriodControlsProps } from "./period.tsx";
 import ReceiptPreview from "../receipt/receipt.tsx";
+import { useReceiptFrame } from "../receipt/components.tsx";
 import type { ReceiptExporter } from "../receipt/export.ts";
 import { message, standalone } from "../platform/runtime.ts";
 import { type Options, type Update } from "../platform/settings.ts";
@@ -116,7 +117,7 @@ export default function Workspace({
   );
   const [fontStatus, setFontStatus] = useState("");
   const [applyUploadedFont, setApplyUploadedFont] = useState(true);
-  const previewFrame = useRef<HTMLDivElement>(null);
+  const previewFrame = useReceiptFrame(layout.width);
   const [dark, setDark] = useState(() => {
     try {
       const saved = localStorage.getItem("receipt-theme");
@@ -129,21 +130,6 @@ export default function Workspace({
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
-  useLayoutEffect(() => {
-    const frame = previewFrame.current;
-    const root = frame?.querySelector<HTMLElement>("#receipt-root");
-    if (!frame || !root) return;
-    const resize = () => {
-      const { width, height } = getComputedStyle(root);
-      const scale = Math.min(1, parseFloat(width) / layout.width);
-      root.style.transform = `scale(${scale})`;
-      frame.style.height = `${Math.ceil(parseFloat(height) * scale)}px`;
-    };
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, [layout.width]);
   const saveRule = (modelMappings: ModelMapping[]) => {
     edits.reconcile(options.modelMappings, modelMappings);
     update({ modelMappings });
@@ -454,7 +440,6 @@ export default function Workspace({
                 options={options}
                 summary={summary}
                 selection={selection}
-                priceConfigError={priceError}
                 loadError={usageStatus.includes("读取失败") ? usageStatus : ""}
               />
             </div>

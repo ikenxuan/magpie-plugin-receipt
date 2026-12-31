@@ -8,7 +8,7 @@ import {
 } from "../domain/core.ts";
 import { modulesForPeriod } from "../domain/modules.ts";
 import ReceiptSection from "./section.tsx";
-import { count, periodText } from "./format.ts";
+import { periodText } from "./format.ts";
 import { receiptStyle, useReceiptLayout } from "./components.tsx";
 import { receiptBands } from "./layout/bands.ts";
 import { ReceiptPrintContent } from "./thermal-print.tsx";
@@ -21,7 +21,6 @@ export type ReceiptProps = {
   selection: UsageSelection;
   extensionData?: Record<string, unknown>;
   extensionErrors?: Record<string, string>;
-  priceConfigError?: string;
   loadError?: string;
 };
 
@@ -31,7 +30,6 @@ export default function Receipt({
   selection,
   extensionData = {},
   extensionErrors = {},
-  priceConfigError,
   loadError,
 }: ReceiptProps) {
   const article = useReceiptLayout();
@@ -39,11 +37,7 @@ export default function Receipt({
   const thermalTexture = options.thermalTexture !== false;
   const bands = receiptBands(layout, modulesForPeriod(options.modules, selection.period));
   const title = resolveReceiptTitle(options.receiptTitle, selection, summary?.today);
-  const unpriced = priceConfigError
-    ? `价格配置读取失败，已保留网关原始费用 · ${priceConfigError}`
-    : summary?.unpriced
-      ? `${count(summary.unpriced)} 次调用缺少价格，未计入已知费用。`
-      : "";
+  const automaticTitle = title === resolveReceiptTitle("", selection, summary?.today);
   return (
     <article
       ref={article}
@@ -68,7 +62,8 @@ export default function Receipt({
           </span>
           <h2
             id="receipt-title-text"
-            className="my-6 text-[76px] leading-tight font-[650] tracking-[-.04em] [overflow-wrap:anywhere] [font-family:var(--receipt-font-title)]"
+            data-fit-title={automaticTitle || undefined}
+            className="my-6 min-w-0 text-[76px] leading-tight font-[650] tracking-[-.04em] data-fit-title:whitespace-nowrap [overflow-wrap:anywhere] [font-family:var(--receipt-font-title)]"
           >
             {title}
           </h2>
@@ -115,9 +110,6 @@ export default function Receipt({
           )}
         </div>
         <footer className="receipt-foot text-[24px] leading-relaxed [font-family:var(--receipt-font-body)]">
-          <div className="unpriced-note mt-6" id="unpriced-note" hidden={!unpriced}>
-            {unpriced}
-          </div>
           <div
             className="status-block mt-6 text-(--receipt-accent)"
             id="load-state"
