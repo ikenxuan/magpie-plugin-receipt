@@ -51,7 +51,8 @@ test("mobile preview and touch settings share a single scrollable editor", async
     await phone.screenshot({ path: path.join(directory, `mobile-${name}.png`) });
   };
   await phone.goto(origin);
-  await phone.locator('#connection-indicator[data-state="live"]').waitFor({ state: "attached" });
+  const live = phone.locator('#connection-indicator[data-state="live"]');
+  await live.waitFor({ state: "attached" });
   const previewFrame = phone.locator("#receipt-frame");
   const navigation = phone.getByRole("navigation", { name: "小票工具" });
   const body = phone.locator('[data-slot="drawer-body"]');
@@ -125,12 +126,25 @@ test("mobile preview and touch settings share a single scrollable editor", async
   }
   await phone.locator('[data-period="week"]').tap();
   await phone.locator('[data-period="week"][data-selected="true"]').waitFor();
+  await live.waitFor({ state: "attached" });
+  await phone.locator("#receipt-title-text").filter({ hasText: "近 7 日账单" }).waitFor();
+  await phone.evaluate(() => document.fonts.ready.then(() => undefined));
+  await phone.waitForFunction(() => {
+    const receipt = document.querySelector("#receipt-root")!.getBoundingClientRect();
+    const frame = document.querySelector("#receipt-frame")!.getBoundingClientRect();
+    return receipt.height > 0 && Math.abs(receipt.height - frame.height) <= 1;
+  });
   await phone.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  const scrollPosition = await phone.evaluate(() => window.scrollY);
-  assert.ok(scrollPosition > 0);
   const frame = await previewFrame.boundingBox();
   const dock = await navigation.boundingBox();
   assert.ok(frame && dock && frame.y + frame.height <= dock.y && dock.y + dock.height === 844);
+
+  const scrollPosition = await phone.evaluate(() => {
+    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+    window.scrollTo(0, Math.floor(maxScroll / 2));
+    return window.scrollY;
+  });
+  assert.ok(scrollPosition > 0);
   await navigation.getByRole("button", { name: "外观" }).tap();
   await expanded.waitFor();
   await capture("appearance");
