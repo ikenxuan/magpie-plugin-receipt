@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
+import { closeSettings, openSettings } from "./settings.ts";
 import { THEME_GROUPS } from "../web/appearance/themes.ts";
 import {
   FONT_CATEGORIES,
@@ -613,6 +614,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
     await page.locator('[data-settings-tab="appearance"]').click();
   };
   await page.setViewportSize({ width: 375, height: 812 });
+  await openSettings(page, "appearance");
   await layoutPanel.locator('[data-slot="select-trigger"]').click();
   const layoutMenu = page.getByRole("listbox");
   await layoutMenu.waitFor();
@@ -810,6 +812,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await selectLayout("classic");
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 1000 });
+    await openSettings(page, "appearance");
     const colorTriggers = await page
       .locator('[data-slot="color-picker-trigger"]')
       .evaluateAll((triggers) =>
@@ -907,6 +910,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await page.keyboard.press("Escape");
   await themeMenu.waitFor({ state: "hidden" });
   await page.setViewportSize({ width: 320, height: 900 });
+  await openSettings(page, "appearance");
   await paperPicker.click();
   await colorPopover.waitFor({ state: "visible" });
   const narrowColorLayout = await page.evaluate(() => {
@@ -968,6 +972,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
     "全部",
   ]);
   await page.setViewportSize({ width: 320, height: 900 });
+  await page.locator('[data-settings-open="overview"]').waitFor();
   assert.ok(
     await quickPeriods.evaluate((group) => {
       const bounds = group.getBoundingClientRect();
@@ -985,7 +990,9 @@ test("standalone Web app renders examples, imports usage and persists settings",
   const selectedPeriod = quickPeriods.locator('[data-period][data-selected="true"]');
   await quickPeriods.locator('[data-period="24h"]').click();
   assert.equal(await selectedPeriod.getAttribute("data-period"), "24h");
+  await openSettings(page, "overview");
   assert.match(await overview.innerText(), /近 24 小时/);
+  await closeSettings(page);
   assert.equal(await receipt.locator("#receipt-title-text").textContent(), "近 24 小时账单");
   const [rollingStart, rollingEnd] = await receipt
     .locator("#receipt-period-text")
@@ -1237,6 +1244,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
   }, longFontName);
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 900 });
+    await openSettings(page, "appearance");
     await fontTrigger.scrollIntoViewIfNeeded();
     const geometry = await fontTrigger.evaluate((trigger) => {
       const rect = trigger.getBoundingClientRect();
@@ -1280,9 +1288,9 @@ test("standalone Web app renders examples, imports usage and persists settings",
       `${width}px long selected font must truncate inside the sidebar: ${JSON.stringify(geometry)}`,
     );
   }
-  const sidebarScroll = page.locator(".sidebar > .scroll-shadow--vertical");
+  const sidebarScroll = page.locator('[data-slot="drawer-body"]');
   for (const tab of ["overview", "modules", "appearance", "models", "export"]) {
-    await page.locator(`[data-settings-tab="${tab}"]`).click();
+    await openSettings(page, tab);
     if (tab === "export") {
       await page.locator('[data-export-details][data-state="ready"]').waitFor();
       const columns = await page.locator("[data-export-details] dd").evaluateAll((values) =>
@@ -1425,7 +1433,11 @@ test("standalone Web app renders examples, imports usage and persists settings",
     { width: 812, height: 375 },
   ]) {
     await page.setViewportSize(viewport);
-    const moduleCard = page.locator('[data-module-id="cost"] [data-slot="card"]');
+    await openSettings(page, "modules");
+    const moduleCard = page.locator('[data-module-id="cost"]');
+    const trigger = moduleCard.getByRole("button", { name: "编辑费用总额" });
+    if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+    await moduleCard.locator('[data-slot="input"]').waitFor();
     const layout = await moduleCard.evaluate((card) => {
       const input = card.querySelector<HTMLElement>('[data-slot="input"]');
       return {
@@ -1684,6 +1696,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
   const expectedOrder = stressSettings.modules.map((module: ReceiptModule) => module.id);
   for (const preset of RECEIPT_LAYOUTS) {
     await page.setViewportSize({ width: preset.group === "mobile" ? 375 : 1600, height: 900 });
+    await openSettings(page, "appearance");
     await selectLayout(preset.id);
     const metrics = await page.evaluate(async () => {
       await new Promise<void>((resolve) =>

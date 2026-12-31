@@ -1,7 +1,12 @@
-import { useRef, useState, type JSX } from "react";
+import { useRef, useState, type JSX, type ReactNode } from "react";
 import { useGSAP } from "@gsap/react";
 import { gsap } from "gsap";
 import { Tabs } from "@heroui/react";
+import { ChartPieSliceIcon } from "@phosphor-icons/react/dist/csr/ChartPieSlice";
+import { CubeIcon } from "@phosphor-icons/react/dist/csr/Cube";
+import { PaletteIcon } from "@phosphor-icons/react/dist/csr/Palette";
+import { SquaresFourIcon } from "@phosphor-icons/react/dist/csr/SquaresFour";
+import { ExportIcon } from "@phosphor-icons/react/dist/csr/Export";
 import { type UsageSelection, type UsageSummary } from "../domain/core.ts";
 import AppearanceControls from "../appearance/appearance-controls.tsx";
 import ModelConfig, { type ModelConfigProps } from "../models/config.tsx";
@@ -13,12 +18,12 @@ import HeaderControls from "./header-controls.tsx";
 
 gsap.registerPlugin(useGSAP);
 
-const SETTINGS = [
-  { id: "overview", label: "概览" },
-  { id: "modules", label: "模块" },
-  { id: "appearance", label: "外观" },
-  { id: "models", label: "模型" },
-  { id: "export", label: "导出" },
+export const SETTINGS = [
+  { id: "overview", label: "概览", icon: ChartPieSliceIcon },
+  { id: "modules", label: "模块", icon: SquaresFourIcon },
+  { id: "appearance", label: "外观", icon: PaletteIcon },
+  { id: "models", label: "模型", icon: CubeIcon },
+  { id: "export", label: "导出", icon: ExportIcon },
 ];
 
 export type SettingsPage = JSX.Element | ((active: boolean) => JSX.Element);
@@ -37,9 +42,13 @@ function SettingsPager({
   const select = (next: string) => {
     if (next === section) return;
     const current = stage.current?.querySelector<HTMLElement>(`[data-settings-page="${section}"]`);
-    const scroller = stage.current?.closest<HTMLElement>('[data-slot="scroll-shadow"]');
+    const scroller = stage.current?.closest<HTMLElement>(
+      '[data-slot="scroll-shadow"], [data-slot="drawer-body"]',
+    );
     const tabs = stage.current?.parentElement;
-    if (tabs && scroller) {
+    if (scroller?.dataset.slot === "drawer-body") {
+      scroller.scrollTop = 0;
+    } else if (tabs && scroller) {
       const hidden = scroller.getBoundingClientRect().top - tabs.getBoundingClientRect().top;
       if (hidden > 0) scroller.scrollTop -= hidden;
     }
@@ -84,12 +93,13 @@ function SettingsPager({
 
   return (
     <Tabs selectedKey={section} onSelectionChange={(key) => select(String(key))}>
-      <div className="sticky top-0 z-20 min-w-0 bg-background">
+      <div className="sticky -top-1 z-20 min-w-0 bg-overlay py-1 lg:top-0 lg:bg-background lg:py-0">
         <Tabs.ListContainer>
           <Tabs.List aria-label="工作台设置分类">
-            {SETTINGS.map((item) => (
-              <Tabs.Tab key={item.id} id={item.id} data-settings-tab={item.id}>
-                {item.label}
+            {SETTINGS.map(({ id, label, icon: Icon }) => (
+              <Tabs.Tab key={id} id={id} aria-label={label} data-settings-tab={id}>
+                <Icon aria-hidden="true" className="min-[22.5rem]:hidden" size={18} weight="fill" />
+                <span className="max-[22.5rem]:hidden">{label}</span>
                 <Tabs.Indicator />
               </Tabs.Tab>
             ))}
@@ -118,6 +128,8 @@ function SettingsPager({
 }
 
 export default function SettingsTabs({
+  compact,
+  importControls,
   section,
   onSection,
   options,
@@ -134,6 +146,8 @@ export default function SettingsTabs({
   exportPanel,
   modelProps,
 }: {
+  compact: boolean;
+  importControls?: ReactNode;
   section: string;
   onSection: (value: string) => void;
   options: Options;
@@ -152,19 +166,27 @@ export default function SettingsTabs({
 }) {
   const pages: Record<string, SettingsPage> = {
     overview: (
-      <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5">
-        <OverviewPanel money={money} options={options} selection={selection} summary={summary} />
-        <DisplayControls options={options} update={update} />
+      <div className="settings-panel grid min-w-0 content-start gap-4 lg:gap-5 lg:p-5">
+        <OverviewPanel
+          compact={compact}
+          money={money}
+          options={options}
+          selection={selection}
+          summary={summary}
+        />
+        <DisplayControls compact={compact} options={options} update={update} />
+        {importControls}
       </div>
     ),
     models: (
-      <div className="settings-panel grid min-w-0 content-start gap-4 p-4 sm:p-5">
-        <ModelConfig {...modelProps} />
+      <div className="settings-panel grid min-w-0 content-start gap-4 lg:p-5">
+        <ModelConfig {...modelProps} compact={compact} />
       </div>
     ),
     appearance: (
-      <div className="settings-panel grid min-w-0 content-start gap-5 p-4 sm:p-5">
+      <div className="settings-panel grid min-w-0 content-start gap-4 lg:gap-5 lg:p-5">
         <AppearanceControls
+          compact={compact}
           options={options}
           update={update}
           onFont={onFont}
@@ -177,9 +199,9 @@ export default function SettingsTabs({
       </div>
     ),
     modules: (
-      <div className="settings-panel grid min-w-0 content-start gap-4 p-4 sm:p-5">
+      <div className="settings-panel grid min-w-0 content-start gap-4 lg:p-5">
         <HeaderControls options={options} update={update} />
-        <ModuleControls options={options} update={update} />
+        <ModuleControls compact={compact} options={options} update={update} />
       </div>
     ),
     export: exportPanel,

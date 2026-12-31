@@ -10,6 +10,7 @@ import { RECEIPT_THEMES } from "../web/domain/core.ts";
 import { magpieBaseStyles } from "./fixtures/magpie-base.ts";
 import { sampleSvgPathFill } from "./fixtures/svg-path.ts";
 import { capturePrintPixels, comparePrintPixels } from "./fixtures/thermal-pixels.ts";
+import { closeSettings, openSettings } from "./settings.ts";
 
 const upstreamIcon = (shapes: string) => ({
   src: `data:image/svg+xml;base64,${Buffer.from(
@@ -899,6 +900,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   const sourcesTooltip = page.locator('[data-slot="popover-dialog"]');
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
+    await openSettings(page, "models");
     await refreshPrices.hover();
     await sourcesTooltip.waitFor();
     await sourcesTooltip.evaluate(async (element) => {
@@ -919,6 +921,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       await screenshot("receipt-price-sources-320.png", false);
       await page.mouse.move(0, 0);
       await sourcesTooltip.waitFor({ state: "hidden" });
+      await closeSettings(page);
     }
   }
   assert.doesNotMatch(await sourcesTooltip.innerText(), /https?:\/\//);
@@ -1128,18 +1131,16 @@ test("add and restore a priced rule in an isolated receipt page", async (context
         const value = trigger.querySelector<HTMLElement>("span[title]")!;
         const triggerBounds = trigger.getBoundingClientRect();
         const sidebarBounds = trigger.closest<HTMLElement>(".sidebar")!.getBoundingClientRect();
-        const shadow = trigger
-          .closest<HTMLElement>(".sidebar")!
-          .querySelector<HTMLElement>(
-            ':scope > [data-slot="scroll-shadow"][data-orientation="vertical"]',
-          )!;
+        const scroller = trigger.closest<HTMLElement>(
+          '.sidebar > [data-slot="scroll-shadow"][data-orientation="vertical"], [data-slot="drawer-body"]',
+        )!;
         return {
           triggerFits:
             triggerBounds.left >= sidebarBounds.left - 1 &&
             triggerBounds.right <= sidebarBounds.right + 1,
           visibleValueWidth: value.clientWidth,
           fullValueWidth: value.scrollWidth,
-          horizontalOverflow: shadow.scrollWidth - shadow.clientWidth,
+          horizontalOverflow: scroller.scrollWidth - scroller.clientWidth,
         };
       });
     assert.ok(
@@ -1179,8 +1180,17 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await popover.waitFor({ state: "hidden" });
   await choosePrice(draftPricePicker, longPriceId);
   await page.setViewportSize({ width: 320, height: 900 });
+  await openSettings(page, "models");
   await assertLongPriceLayout(draftPricePicker);
+  await closeSettings(page);
+  await openSettings(page, "overview");
+  await openSettings(page, "models");
+  assert.equal(await draftName.inputValue(), "deepseek");
+  for (const id of ids) assert.ok(await draft.getByTitle(id, { exact: true }).isVisible());
+  assert.ok(await draftPricePicker.getByTitle(longPriceId, { exact: true }).isVisible());
+  await closeSettings(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await openSettings(page, "models");
   await assertLongPriceLayout(draftPricePicker, 192, 560);
   await choosePrice(draftPricePicker, "自动匹配");
   await draftName.click();
@@ -1301,8 +1311,19 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   assert.equal(await deepseekRule.locator('button[aria-label^="移除模型 ID "]').count(), 2);
   await choosePrice(savedPricePicker, longPriceId);
   await page.setViewportSize({ width: 320, height: 900 });
+  await openSettings(page, "models");
+  await expandDeepseek();
   await assertLongPriceLayout(savedPricePicker);
+  await openSettings(page, "overview");
+  await openSettings(page, "models");
+  await expandDeepseek();
+  assert.equal(await draftName.inputValue(), "另一条规则");
+  assert.ok(await savedPricePicker.getByTitle(longPriceId, { exact: true }).isVisible());
+  assert.ok(await saveRule.isEnabled());
+  await closeSettings(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await openSettings(page, "models");
+  await expandDeepseek();
   const total = page.locator("#receipt .total-cost");
   assert.equal(await total.textContent(), "$0.2709");
   await saveRule.click();
@@ -1341,7 +1362,12 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   ) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
-    await modelTab.click();
+    if (width < 1024) {
+      await page.locator('[data-settings-open="models"]').waitFor();
+      assert.equal(await page.locator("#editor:visible").count(), 0);
+      assert.ok(await page.locator("#receipt-frame").isVisible());
+    }
+    await openSettings(page, "models");
     await expandDeepseek();
     await page.locator('[aria-label="deepseek 上游模型 ID"]').waitFor();
     if (screenshotName) await screenshot(screenshotName);
@@ -1368,17 +1394,11 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       return {
         viewport,
         scrollWidth,
-        frame: frame && {
-          left: frame.left,
-          right: frame.right,
-          width: frame.width,
-          top: frame.top,
-        },
+        frame: frame && { left: frame.left, right: frame.right, width: frame.width },
         controls: controls && {
           left: controls.left,
           right: controls.right,
           width: controls.width,
-          top: controls.top,
         },
         overflowing,
       };
@@ -1399,10 +1419,19 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     );
     if (width >= 1440)
       assert.ok(layout.controls.width >= 400, "desktop settings panel should remain usable");
-    if (width <= 1360) {
+    if (width <= 390)
+      assert.ok(layout.frame.width >= width * 0.9, "phone previews should use the available width");
+    if (width < 1024) {
+      const dialog = await page.locator('[data-slot="drawer-dialog"]').boundingBox();
       assert.ok(
-        layout.controls.top <= layout.frame.top + 1,
-        `${width}px settings should precede preview (${layout.controls.top} vs ${layout.frame.top})`,
+        dialog && dialog.y >= -1 && Math.abs(dialog.y + dialog.height - 1000) <= 2,
+        `${width}px settings should open at the bottom of the viewport`,
+      );
+      assert.equal(await page.locator('[data-slot="drawer-body"] #editor.sidebar').count(), 1);
+    } else {
+      assert.ok(
+        layout.controls.right <= layout.frame.left + 1,
+        `${width}px settings should sit beside the receipt without overlap`,
       );
     }
     const modelSelect = await modelTrigger.boundingBox();
@@ -1445,6 +1474,14 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       ["overview", "modules", "appearance", "models", "export"],
       "settings tabs should follow the requested order",
     );
+    if (width < 1024) {
+      const tools = await page
+        .locator("[data-settings-open]")
+        .evaluateAll((buttons) =>
+          buttons.map((button) => button.getAttribute("data-settings-open")),
+        );
+      assert.deepEqual(tools, tabIds, "mobile tools and drawer tabs should have the same order");
+    }
     for (const tab of tabLayout) {
       assert.ok(tab.visible, `settings tab should remain visible at ${width}px`);
       assert.ok(
@@ -1453,7 +1490,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       );
     }
     for (const tabId of tabIds) {
-      await page.locator(`[role="tab"][data-settings-tab="${tabId}"]`).click();
+      await openSettings(page, tabId);
       assert.equal(
         await page.locator(".settings-panel:visible").count(),
         1,
@@ -1470,12 +1507,15 @@ test("add and restore a priced rule in an isolated receipt page", async (context
         selectedTabId,
         `${tabId} should activate its matching settings panel`,
       );
-      const tabScrollWidth = await page.evaluate(
-        () => document.scrollingElement?.scrollWidth || document.documentElement.scrollWidth,
-      );
-      assert.ok(tabScrollWidth <= width + 1, `${tabId} overflows horizontally at ${width}px`);
+      const overflow = await page.evaluate(() => {
+        const root = document.scrollingElement || document.documentElement;
+        const body = document.querySelector('[data-slot="drawer-body"]') ?? root;
+        return Math.max(root.scrollWidth - root.clientWidth, body.scrollWidth - body.clientWidth);
+      });
+      assert.ok(overflow <= 1, `${tabId} overflows horizontally at ${width}px`);
     }
-    await modelTab.click();
+    await openSettings(page, "models");
+    await closeSettings(page);
   };
 
   await screenshot("receipt-model-1440.png");
@@ -1527,7 +1567,8 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     "供应商分项",
   ]);
   const costCard = page.locator('[data-module-id="cost"]');
-  await costCard.getByRole("button", { name: "高级 DIY" }).click();
+  const costDiy = costCard.getByRole("button", { name: "高级 DIY" });
+  await costDiy.click();
   const spacingField = costCard
     .locator('[data-slot="number-field"]')
     .filter({ hasText: "模块间距" });
@@ -1550,6 +1591,10 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await assertFieldInputDefaults(spacing, "module spacing NumberField input");
   await screenshot("receipt-modules-1440.png");
   await page.setViewportSize({ width: 320, height: 900 });
+  await openSettings(page, "modules");
+  await costCard.getByRole("button", { name: "编辑费用总额" }).click();
+  if (!(await spacing.isVisible())) await costDiy.click();
+  assert.equal(await spacing.inputValue(), "20");
   await assertSvgInsideButton(
     spacingField.locator('[data-slot="number-field-increment-button"]'),
     "module spacing increment control",
@@ -1559,10 +1604,14 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       path: path.join(screenshotDirectory, "receipt-number-field-320.png"),
       animations: "disabled",
     });
+  await closeSettings(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await openSettings(page, "modules");
+  if (!(await spacing.isVisible())) await costDiy.click();
   await costCard.getByRole("button", { name: "重置费用总额配置" }).click();
   await page.locator('[role="tab"][data-settings-tab="overview"]').click();
-  await page.getByRole("button", { name: "指定日期或日期区间" }).click();
+  const dateDisclosure = page.getByRole("button", { name: "指定日期或日期区间" });
+  await dateDisclosure.click();
   const dateMode = page.locator('[data-period-mode="date"]');
   const rangeMode = page.locator('[data-period-mode="range"]');
   await dateMode.waitFor();
@@ -1626,6 +1675,14 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   };
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: width === 320 ? 900 : 1000 });
+    if (width < 1024) {
+      await page.locator('[data-settings-open="overview"]').waitFor();
+      assert.equal(await dateDisclosure.getAttribute("aria-expanded"), "false");
+    } else {
+      await openSettings(page, "overview");
+    }
+    if ((await dateDisclosure.getAttribute("aria-expanded")) !== "true")
+      await dateDisclosure.click();
     const singleCalendar = await openDateCalendar();
     await assertCalendarHeader(
       singleCalendar.locator('[data-slot="calendar-grid-header"]'),
@@ -1938,14 +1995,17 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   await page.locator(".module-models .receipt-model-row").first().waitFor();
   for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
+    await openSettings(page, "overview");
     const tabs = await page.getByRole("tab").evaluateAll((nodes) =>
       nodes.map((tab) => {
         const range = document.createRange();
-        range.selectNodeContents(tab.firstChild!);
+        range.selectNodeContents(tab.querySelector("span")!);
+        const icon = tab.querySelector("svg")!.getBoundingClientRect();
         return {
-          text: tab.textContent?.trim(),
+          text: tab.getAttribute("aria-label"),
           top: tab.getBoundingClientRect().top,
           lines: range.getClientRects().length,
+          iconVisible: icon.width > 0 && icon.height > 0,
           overflow: tab.scrollWidth > tab.clientWidth,
         };
       }),
@@ -1955,9 +2015,15 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       ["概览", "模块", "外观", "模型", "导出"],
     );
     assert.ok(
-      tabs.every((tab) => tab.top === tabs[0].top && tab.lines === 1 && !tab.overflow),
-      `settings tabs must fit on one line at ${width}px`,
+      tabs.every(
+        (tab) =>
+          tab.top === tabs[0].top &&
+          !tab.overflow &&
+          (width < 360 ? tab.iconVisible && tab.lines === 0 : !tab.iconVisible && tab.lines === 1),
+      ),
+      `settings tabs must fit on one line at ${width}px: ${JSON.stringify(tabs)}`,
     );
+    await closeSettings(page);
     for (const selector of [
       ".module-models .receipt-model-row",
       ".module-providers .receipt-provider-row",

@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Description,
+  Disclosure,
   EmptyState,
   Input,
   Label,
@@ -36,6 +37,7 @@ import { createDirectory, ModelIdPicker, PricePicker, type ModelDirectory } from
 import { suggestUpstreamId } from "./suggestions.ts";
 
 export type ModelConfigProps = {
+  edits: ReturnType<typeof useModelEdits>;
   catalog: ModelCatalogEntry[];
   priceConfig: PriceConfig | null;
   loading: boolean;
@@ -47,6 +49,30 @@ export type ModelConfigProps = {
   onReload: () => void;
   money: (usd: number) => string;
 };
+
+export function useModelEdits() {
+  const [drafts, setDrafts] = useState(new Map<string, ModelMapping>());
+  return {
+    drafts,
+    change(key: string, draft?: ModelMapping) {
+      setDrafts((current) => {
+        const next = new Map(current);
+        if (draft) next.set(key, draft);
+        else next.delete(key);
+        return next;
+      });
+    },
+    reconcile(previous: ModelMapping[], saved: ModelMapping[]) {
+      setDrafts((current) => {
+        const next = new Map(current);
+        for (const mapping of previous) {
+          if (!saved.includes(mapping)) next.delete(mapping.name);
+        }
+        return next;
+      });
+    },
+  };
+}
 
 const sources = [
   { url: endpoints.vendors, title: "供应商目录", detail: "识别供应商名称和图标，用于计价分组。" },
@@ -263,6 +289,7 @@ function UsagePriceSummary({
 
 type EditorProps = Pick<
   ModelConfigProps,
+  | "edits"
   | "catalog"
   | "priceConfig"
   | "catalogError"
@@ -278,6 +305,7 @@ const emptyRule: ModelMapping = { name: "", ids: [] };
 
 function RuleEditor({
   directory,
+  edits,
   source,
   mappings,
   onMappingsChange,
@@ -288,7 +316,10 @@ function RuleEditor({
   money,
   expanded,
 }: EditorProps & { source?: ModelMapping; expanded?: boolean }) {
-  const [draft, setDraft] = useState(source ?? emptyRule);
+  const key = source?.name ?? "";
+  const draft = edits.drafts.get(key) ?? source ?? emptyRule;
+  const setDraft = (value: ModelMapping) =>
+    edits.change(key, value === source || value === emptyRule ? undefined : value);
   const [confirming, setConfirming] = useState(false);
   const excluded = useMemo(
     () => (source ? undefined : new Set(mappings.flatMap((item) => item.ids))),
@@ -302,13 +333,9 @@ function RuleEditor({
     [rawSummary, catalog, excluded],
   );
   useEffect(() => {
-    if (!excluded) return;
-    setDraft((current) =>
-      current.ids.some((id) => excluded.has(id))
-        ? { ...current, ids: current.ids.filter((id) => !excluded.has(id)) }
-        : current,
-    );
-  }, [excluded]);
+    if (!excluded || !draft.ids.some((id) => excluded.has(id))) return;
+    setDraft({ ...draft, ids: draft.ids.filter((id) => !excluded.has(id)) });
+  }, [excluded, draft]);
   useEffect(() => {
     if (!expanded) setConfirming(false);
   }, [expanded]);
@@ -352,7 +379,7 @@ function RuleEditor({
     });
     if (!source && !target) updated.push(next);
     onMappingsChange(updated);
-    setDraft(source ? next : emptyRule);
+    if (!source) setDraft(emptyRule);
   };
 
   return (
@@ -492,7 +519,9 @@ function RuleEditor({
 }
 
 function SavedRule({ mapping, ...props }: EditorProps & { mapping: ModelMapping }) {
-  const [expanded, setExpanded] = useState<boolean>();
+  const [expanded, setExpanded] = useState<boolean | undefined>(() =>
+    props.edits.drafts.has(mapping.name) ? true : undefined,
+  );
   const { name, ids, priceModel } = mapping;
   const brand = props.directory.models.get(ids[0])?.brand ?? resolveCatalogBrand("model", name);
   return (
@@ -529,7 +558,10 @@ function SavedRule({ mapping, ...props }: EditorProps & { mapping: ModelMapping 
   );
 }
 
-export default function ModelConfig(props: ModelConfigProps): JSX.Element {
+export default function ModelConfig({
+  compact,
+  ...props
+}: ModelConfigProps & { compact: boolean }): JSX.Element {
   const { catalog, rawSummary, priceConfig, mappings } = props;
   const directory = useMemo(
     () => createDirectory(catalog, rawSummary?.modelUsage || [], priceConfig),
@@ -544,17 +576,34 @@ export default function ModelConfig(props: ModelConfigProps): JSX.Element {
       className="@container flex min-w-0 flex-col gap-3"
     >
       <PriceSourceCard {...props} count={directory.prices.size} />
-      <Card variant="transparent">
-        <Card.Header>
-          <Card.Title>新建模型归并</Card.Title>
-          <Card.Description>选择上游模型 ID，核对匹配的价格后再添加。</Card.Description>
-        </Card.Header>
-        <Card.Content>
-          <RuleEditor directory={directory} {...props} />
-        </Card.Content>
-      </Card>
+      {compact ? (
+        <Disclosure defaultExpanded={!mappings.length || props.edits.drafts.has("")}>
+          <Disclosure.Heading>
+            <Button fullWidth slot="trigger" variant="tertiary">
+              <PlusIcon aria-hidden="true" weight="fill" />
+              新建模型归并
+              <Disclosure.Indicator />
+            </Button>
+          </Disclosure.Heading>
+          <Disclosure.Content>
+            <Disclosure.Body>
+              <RuleEditor directory={directory} {...props} />
+            </Disclosure.Body>
+          </Disclosure.Content>
+        </Disclosure>
+      ) : (
+        <Card variant="transparent">
+          <Card.Header>
+            <Card.Title>新建模型归并</Card.Title>
+            <Card.Description>选择上游模型 ID，核对匹配的价格后再添加。</Card.Description>
+          </Card.Header>
+          <Card.Content>
+            <RuleEditor directory={directory} {...props} />
+          </Card.Content>
+        </Card>
+      )}
       <section aria-labelledby="saved-model-heading" className="grid min-w-0 grid-cols-1 gap-2">
-        <div className="flex min-w-0 items-center justify-between gap-3 px-4">
+        <div className="flex min-w-0 items-center justify-between gap-3 lg:px-4">
           <h3 className="m-0 text-sm font-semibold text-foreground" id="saved-model-heading">
             已保存的模型归并
           </h3>
@@ -567,6 +616,7 @@ export default function ModelConfig(props: ModelConfigProps): JSX.Element {
             <Accordion
               key={mapping.name}
               aria-label={`模型归并 ${mapping.name}`}
+              defaultExpandedKeys={props.edits.drafts.has(mapping.name) ? [mapping.name] : []}
               hideSeparator
               variant="surface"
             >

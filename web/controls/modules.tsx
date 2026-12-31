@@ -1,9 +1,22 @@
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { Button, Card, Description, Input, Label, Switch, TextField, Tooltip } from "@heroui/react";
+import {
+  Button,
+  Card,
+  Description,
+  Disclosure,
+  DisclosureGroup,
+  Input,
+  Label,
+  Switch,
+  TextField,
+  Tooltip,
+} from "@heroui/react";
 import { ArrowDownIcon } from "@phosphor-icons/react/dist/csr/ArrowDown";
 import { ArrowUpIcon } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { DotsSixVerticalIcon } from "@phosphor-icons/react/dist/csr/DotsSixVertical";
+import { MinusCircleIcon } from "@phosphor-icons/react/dist/csr/MinusCircle";
+import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus";
 import { useEffect, useState } from "react";
 import {
   getReceiptLayout,
@@ -23,6 +36,7 @@ import type { Options, Update } from "../platform/settings.ts";
 import ModuleAdvancedControls from "./modules/advanced-controls.tsx";
 
 function SortableModuleCard({
+  compact,
   module,
   index,
   count,
@@ -32,6 +46,7 @@ function SortableModuleCard({
   onChange,
   onReset,
 }: {
+  compact: boolean;
   module: ReceiptModule;
   index: number;
   count: number;
@@ -47,6 +62,7 @@ function SortableModuleCard({
     transition: { idle: true },
   });
   const title = moduleDisplayTitle(module);
+  const actionTitle = compact ? module.label : title;
   const [hovered, setHovered] = useState(false);
   useEffect(() => {
     if (!hovered) return;
@@ -57,116 +73,198 @@ function SortableModuleCard({
     return () => target?.removeAttribute("data-highlighted");
   }, [hovered, module.id]);
 
+  const handle = (
+    <div className="touch-none">
+      <Tooltip delay={0} isDisabled={isDragging}>
+        <Button
+          ref={handleRef}
+          isIconOnly
+          aria-label={`拖动排序${actionTitle}`}
+          size={compact ? "lg" : "md"}
+          variant="ghost"
+        >
+          <DotsSixVerticalIcon aria-hidden="true" size={20} weight="fill" />
+        </Button>
+        <Tooltip.Content>拖动排序，或按空格键拿起和放下</Tooltip.Content>
+      </Tooltip>
+    </div>
+  );
+  const titleField =
+    module.id === "barcode" ? (
+      <div className="grid min-w-0 gap-2">
+        {!compact && <Card.Title>{module.label}</Card.Title>}
+        <Switch
+          isSelected={module.appearance?.showBarcodeValue !== false}
+          onChange={(showBarcodeValue) => onChange({ appearance: { showBarcodeValue } })}
+        >
+          <Switch.Content>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+            显示条码编号
+          </Switch.Content>
+        </Switch>
+      </div>
+    ) : (
+      <TextField
+        fullWidth
+        value={title}
+        onChange={(title) => onChange({ title })}
+        maxLength={MODULE_LIMITS.title}
+      >
+        <Label>
+          {!compact && `${module.label} · `}
+          {module.id === "footer" ? "主文案" : "显示名称"}
+        </Label>
+        <Input fullWidth placeholder={defaultModuleTitle(module)} />
+        <Description>{module.description}</Description>
+      </TextField>
+    );
+  const moveButtons = [
+    { label: "上移", offset: -1, icon: ArrowUpIcon, disabled: index === 0 },
+    { label: "下移", offset: 1, icon: ArrowDownIcon, disabled: index === count - 1 },
+  ].map(({ label, offset, icon: Icon, disabled }) => (
+    <Tooltip delay={0} key={label}>
+      <Button
+        isIconOnly={!compact}
+        fullWidth={compact}
+        size={compact ? "lg" : "sm"}
+        aria-label={`${label}${actionTitle}`}
+        isDisabled={disabled}
+        onPress={() => onMove(offset)}
+        variant={compact ? "tertiary" : "ghost"}
+      >
+        <Icon aria-hidden="true" size={16} weight="fill" />
+        {compact && label}
+      </Button>
+      <Tooltip.Content>{label}一位</Tooltip.Content>
+    </Tooltip>
+  ));
+  const removeButton = (
+    <Button
+      size={compact ? "lg" : "sm"}
+      isIconOnly={compact}
+      aria-label={`从票面移除${actionTitle}`}
+      onPress={onRemove}
+      variant={compact ? "ghost" : "tertiary"}
+    >
+      {compact ? <MinusCircleIcon aria-hidden="true" weight="fill" /> : "移除"}
+    </Button>
+  );
+  const advanced = module.id !== "barcode" && (
+    <ModuleAdvancedControls
+      compact={compact}
+      module={module}
+      note={note}
+      onChange={onChange}
+      onReset={onReset}
+    />
+  );
+
   return (
     <li
       ref={ref}
       data-dragging={isDragging || undefined}
       data-module-id={module.id}
-      className={`@container min-w-0 ${isDragging ? "opacity-50" : ""}`}
+      className={`@container min-w-0 ${compact ? "rounded-2xl bg-surface-secondary p-1 hover:bg-surface-tertiary" : ""} ${isDragging ? "opacity-50" : ""}`}
       onPointerEnter={(event) => setHovered(event.pointerType !== "touch")}
       onPointerLeave={() => setHovered(false)}
       onPointerCancel={() => setHovered(false)}
     >
-      <Card variant={hovered ? "tertiary" : "secondary"}>
-        <Card.Content>
-          <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 @sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-            <div className="touch-none">
-              <Tooltip delay={0} isDisabled={isDragging}>
-                <Button ref={handleRef} isIconOnly aria-label={`拖动排序${title}`} variant="ghost">
-                  <DotsSixVerticalIcon aria-hidden="true" size={20} weight="fill" />
-                </Button>
-                <Tooltip.Content>拖动排序，或按空格键拿起和放下</Tooltip.Content>
-              </Tooltip>
-            </div>
-            <div className="col-span-full row-start-2 min-w-0 @sm:col-span-1 @sm:col-start-2 @sm:row-start-1">
-              {module.id === "barcode" ? (
-                <div className="grid min-w-0 gap-2">
-                  <Card.Title>{module.label}</Card.Title>
-                  <Switch
-                    isSelected={module.appearance?.showBarcodeValue !== false}
-                    onChange={(showBarcodeValue) => onChange({ appearance: { showBarcodeValue } })}
-                  >
-                    <Switch.Content>
-                      <Switch.Control>
-                        <Switch.Thumb />
-                      </Switch.Control>
-                      显示条码编号
-                    </Switch.Content>
-                  </Switch>
-                </div>
-              ) : (
-                <TextField
-                  fullWidth
-                  value={title}
-                  onChange={(title) => onChange({ title })}
-                  maxLength={MODULE_LIMITS.title}
-                >
-                  <Label>
-                    {module.label} · {module.id === "footer" ? "主文案" : "显示名称"}
-                  </Label>
-                  <Input fullWidth placeholder={defaultModuleTitle(module)} />
-                  <Description>{module.description}</Description>
-                </TextField>
-              )}
-            </div>
-            <div className="flex items-center justify-end gap-1">
-              <Tooltip delay={0}>
-                <Button
-                  isIconOnly
-                  size="sm"
-                  aria-label={`上移${title}`}
-                  isDisabled={index === 0}
-                  onPress={() => onMove(-1)}
-                  variant="ghost"
-                >
-                  <ArrowUpIcon aria-hidden="true" size={16} weight="fill" />
-                </Button>
-                <Tooltip.Content>上移一位</Tooltip.Content>
-              </Tooltip>
-              <Tooltip delay={0}>
-                <Button
-                  isIconOnly
-                  size="sm"
-                  aria-label={`下移${title}`}
-                  isDisabled={index === count - 1}
-                  onPress={() => onMove(1)}
-                  variant="ghost"
-                >
-                  <ArrowDownIcon aria-hidden="true" size={16} weight="fill" />
-                </Button>
-                <Tooltip.Content>下移一位</Tooltip.Content>
-              </Tooltip>
+      {compact ? (
+        <Disclosure id={module.id}>
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center">
+            {handle}
+            <Disclosure.Heading>
               <Button
-                size="sm"
-                aria-label={`从票面移除${title}`}
-                onPress={onRemove}
-                variant="tertiary"
+                fullWidth
+                slot="trigger"
+                size="lg"
+                variant="ghost"
+                aria-label={`编辑${module.label}`}
               >
-                移除
+                <span className="min-w-0 flex-1 truncate text-start">{module.label}</span>
+                <Disclosure.Indicator />
               </Button>
-            </div>
+            </Disclosure.Heading>
+            {removeButton}
           </div>
-          {module.id !== "barcode" && (
-            <ModuleAdvancedControls
-              module={module}
-              note={note}
-              onChange={onChange}
-              onReset={onReset}
-            />
-          )}
-        </Card.Content>
-      </Card>
+          <Disclosure.Content>
+            <Disclosure.Body>
+              <div className="grid min-w-0 gap-3">
+                {titleField}
+                <div className="grid grid-cols-2 gap-2">{moveButtons}</div>
+                {advanced}
+              </div>
+            </Disclosure.Body>
+          </Disclosure.Content>
+        </Disclosure>
+      ) : (
+        <Card variant={hovered ? "tertiary" : "secondary"}>
+          <Card.Content>
+            <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 @sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+              {handle}
+              <div className="col-span-full row-start-2 min-w-0 @sm:col-span-1 @sm:col-start-2 @sm:row-start-1">
+                {titleField}
+              </div>
+              <div className="flex items-center justify-end gap-1">
+                {moveButtons}
+                {removeButton}
+              </div>
+            </div>
+            {advanced}
+          </Card.Content>
+        </Card>
+      )}
     </li>
   );
 }
 
-export default function ModuleControls({ options, update }: { options: Options; update: Update }) {
+export default function ModuleControls({
+  compact = false,
+  options,
+  update,
+}: {
+  compact?: boolean;
+  options: Options;
+  update: Update;
+}) {
   const { modules } = options;
   const layout = getReceiptLayout(options.layout);
   const multiColumn = ["paired", "compare", "board"].includes(layout.flow);
   const enabled = modules.filter((module) => module.enabled);
   const library = modules.filter((module) => !module.enabled);
   const move = (id: string, offset: number) => update({ modules: moveModule(modules, id, offset) });
+  const list = (
+    <ol className="m-0 grid min-w-0 list-none gap-2 p-0" aria-label="票面图层顺序">
+      {enabled.map((module, index) => (
+        <SortableModuleCard
+          key={module.id}
+          compact={compact}
+          module={module}
+          index={index}
+          count={enabled.length}
+          note={options.note}
+          onMove={(offset) => move(module.id, offset)}
+          onRemove={() => update({ modules: setModuleEnabled(modules, module.id, false) })}
+          onChange={(patch) =>
+            update({
+              modules: modules.map((item) =>
+                item.id === module.id ? updateModuleConfiguration(item, patch) : item,
+              ),
+            })
+          }
+          onReset={() =>
+            update({
+              modules: modules.map((item) =>
+                item.id === module.id ? resetModuleConfiguration(item) : item,
+              ),
+            })
+          }
+        />
+      ))}
+    </ol>
+  );
 
   return (
     <>
@@ -178,7 +276,9 @@ export default function ModuleControls({ options, update }: { options: Options; 
           </span>
         </div>
         <p className="m-0 text-xs text-muted">
-          拖动手柄排序，或聚焦手柄后按空格键拿起和放下，用方向键移动，Esc 取消。
+          {compact
+            ? "拖动左侧手柄排序，点按模块名编辑。"
+            : "拖动手柄排序，或聚焦手柄后按空格键拿起和放下，用方向键移动，Esc 取消。"}
         </p>
         <DragDropProvider
           onDragEnd={({ canceled, operation: { source } }) => {
@@ -187,63 +287,55 @@ export default function ModuleControls({ options, update }: { options: Options; 
             }
           }}
         >
-          <ol className="m-0 grid min-w-0 list-none gap-2 p-0" aria-label="票面图层顺序">
-            {enabled.map((module, index) => (
-              <SortableModuleCard
-                key={module.id}
-                module={module}
-                index={index}
-                count={enabled.length}
-                note={options.note}
-                onMove={(offset) => move(module.id, offset)}
-                onRemove={() => update({ modules: setModuleEnabled(modules, module.id, false) })}
-                onChange={(patch) =>
-                  update({
-                    modules: modules.map((item) =>
-                      item.id === module.id ? updateModuleConfiguration(item, patch) : item,
-                    ),
-                  })
-                }
-                onReset={() =>
-                  update({
-                    modules: modules.map((item) =>
-                      item.id === module.id ? resetModuleConfiguration(item) : item,
-                    ),
-                  })
-                }
-              />
-            ))}
-          </ol>
+          {compact ? <DisclosureGroup>{list}</DisclosureGroup> : list}
         </DragDropProvider>
       </section>
       {library.length > 0 && (
-        <section aria-label="模块库" className="grid min-w-0 gap-3">
+        <section aria-label="模块库" className="@container grid min-w-0 gap-3">
           <h2 className="m-0 text-base font-medium">模块库</h2>
-          <ul className="m-0 grid min-w-0 list-none gap-2 p-0">
-            {library.map((module) => (
-              <li key={module.id} className="min-w-0">
-                <Card variant="secondary">
-                  <Card.Content>
-                    <div className="flex min-w-0 items-center justify-between gap-2">
-                      <div className="grid min-w-0 gap-1 wrap-anywhere">
-                        <Card.Title>{moduleDisplayTitle(module)}</Card.Title>
-                        <Card.Description>{module.description}</Card.Description>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={`添加${moduleDisplayTitle(module)}`}
-                        onPress={() =>
-                          update({ modules: setModuleEnabled(modules, module.id, true) })
-                        }
-                      >
-                        添加
-                      </Button>
-                    </div>
-                  </Card.Content>
-                </Card>
-              </li>
-            ))}
+          <ul
+            className={`m-0 grid min-w-0 list-none gap-2 p-0 ${compact ? "grid-cols-2 @min-[440px]:grid-cols-3 @min-[600px]:grid-cols-4" : ""}`}
+          >
+            {library.map((module) => {
+              const label = compact ? module.label : moduleDisplayTitle(module);
+              const addButton = (
+                <Button
+                  size={compact ? "lg" : "sm"}
+                  fullWidth={compact}
+                  variant="secondary"
+                  aria-label={`添加${label}`}
+                  onPress={() => update({ modules: setModuleEnabled(modules, module.id, true) })}
+                >
+                  {compact ? (
+                    <>
+                      <PlusIcon aria-hidden="true" weight="fill" />
+                      <span className="min-w-0 truncate text-sm">{label}</span>
+                    </>
+                  ) : (
+                    "添加"
+                  )}
+                </Button>
+              );
+              return (
+                <li key={module.id} className="min-w-0">
+                  {compact ? (
+                    addButton
+                  ) : (
+                    <Card variant="secondary">
+                      <Card.Content>
+                        <div className="flex min-w-0 items-center justify-between gap-2">
+                          <div className="grid min-w-0 gap-1 wrap-anywhere">
+                            <Card.Title>{label}</Card.Title>
+                            <Card.Description>{module.description}</Card.Description>
+                          </div>
+                          {addButton}
+                        </div>
+                      </Card.Content>
+                    </Card>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

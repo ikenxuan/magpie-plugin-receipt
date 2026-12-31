@@ -23,7 +23,15 @@ const PRECISIONS = [2, 3, 4, 6].map((digits) => ({
   label: `${digits} 位小数`,
 }));
 
-export default function DisplayControls({ options, update }: { options: Options; update: Update }) {
+export default function DisplayControls({
+  compact,
+  options,
+  update,
+}: {
+  compact: boolean;
+  options: Options;
+  update: Update;
+}) {
   const choices = [
     {
       label: "显示货币",
@@ -55,9 +63,9 @@ export default function DisplayControls({ options, update }: { options: Options;
     <section aria-label="金额和 Token" className="grid min-w-0 gap-3">
       <div className="grid gap-1">
         <h2 className="m-0 text-base font-medium">金额和 Token</h2>
-        <p className="m-0 text-xs text-muted">概览数据与小票共用这些显示格式。</p>
+        {!compact && <p className="m-0 text-xs text-muted">概览数据与小票共用这些显示格式。</p>}
       </div>
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-2 gap-3">
         {choices.map((choice) => (
           <Select
             key={choice.label}
@@ -69,7 +77,11 @@ export default function DisplayControls({ options, update }: { options: Options;
           >
             <Label>{choice.label}</Label>
             <Select.Trigger>
-              <Select.Value />
+              <Select.Value>
+                {({ defaultChildren, selectedText }) =>
+                  compact ? selectedText.split(" · ")[0] : defaultChildren
+                }
+              </Select.Value>
               <Select.Indicator />
             </Select.Trigger>
             <Select.Popover>

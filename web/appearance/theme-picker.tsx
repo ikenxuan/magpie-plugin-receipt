@@ -14,16 +14,19 @@ export default function ThemePicker({
   theme,
   mode,
   accent,
+  compact = false,
   onChange,
 }: {
   theme?: ReceiptTheme;
   mode: ThemeMode;
   accent: string;
+  compact?: boolean;
   onChange: (id: string) => void;
 }) {
   return (
     <Select
       fullWidth
+      variant={compact ? "secondary" : "primary"}
       value={theme?.id ?? "custom"}
       onChange={(key) => {
         if (key !== null && key !== "custom") onChange(String(key));
@@ -33,9 +36,13 @@ export default function ThemePicker({
       <Select.Trigger>
         <Select.Value>
           <span className="flex min-w-0 items-center gap-2">
-            <ColorSwatch aria-hidden="true" color={accent} size="xs" />
-            <span>{theme?.name ?? "自定义配色"}</span>
-            {theme && (
+            <span className={compact ? "hidden min-[360px]:flex" : "flex"}>
+              <ColorSwatch aria-hidden="true" color={accent} size="xs" />
+            </span>
+            <span className="truncate max-[24rem]:text-sm" title={theme?.name ?? "自定义配色"}>
+              {theme?.name ?? "自定义配色"}
+            </span>
+            {!compact && theme && (
               <span className="text-xs text-muted">
                 {THEME_GROUPS.find((group) => group.id === theme.group)?.name}
               </span>
@@ -76,7 +83,7 @@ export default function ThemePicker({
           ))}
         </ListBox>
       </Select.Popover>
-      <Description>主题设置配色和默认字体，切换明暗只更换配色。</Description>
+      {!compact && <Description>主题设置配色和默认字体，切换明暗只更换配色。</Description>}
     </Select>
   );
 }

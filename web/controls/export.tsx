@@ -174,7 +174,7 @@ export function useExportPanel(
   };
 
   return (active: boolean) => (
-    <div className="settings-panel @container grid min-w-0 content-start gap-5 p-4 sm:p-5">
+    <div className="settings-panel @container grid min-w-0 content-start gap-4 lg:gap-5 lg:p-5">
       <div className="grid gap-1">
         <h2 className="m-0 text-base font-semibold">复制与导出</h2>
         <p className="m-0 text-xs text-muted">
@@ -183,7 +183,7 @@ export function useExportPanel(
             : `以 ${baseWidth} px 原始宽度为基准，复制图片始终使用 PNG。`}
         </p>
       </div>
-      <div className="grid min-w-0 grid-cols-1 gap-3 @xs:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[2fr_3fr] gap-3 @sm:grid-cols-2">
         <Select
           fullWidth
           isDisabled={busy}

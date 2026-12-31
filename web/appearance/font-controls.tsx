@@ -1,4 +1,5 @@
 import {
+  Accordion,
   Autocomplete,
   Description,
   EmptyState,
@@ -6,9 +7,10 @@ import {
   Label,
   ListBox,
   SearchField,
+  Select,
   useFilter,
 } from "@heroui/react";
-import { useMemo } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   BUILTIN_FONT_IDS,
   FONT_CATEGORIES,
@@ -67,6 +69,7 @@ function fontGroups(fontId: string, customFonts: CustomFont[]) {
 }
 
 function FontPicker({
+  compact,
   dataTestId,
   label,
   searchLabel,
@@ -74,6 +77,7 @@ function FontPicker({
   groups,
   onSelect,
 }: {
+  compact: boolean;
   dataTestId?: string;
   label: string;
   searchLabel: string;
@@ -89,6 +93,7 @@ function FontPicker({
     <Autocomplete
       data-testid={dataTestId}
       fullWidth
+      variant={compact ? "secondary" : "primary"}
       selectionMode="single"
       value={selectedId}
       onChange={(key) => {
@@ -106,7 +111,7 @@ function FontPicker({
       </Autocomplete.Trigger>
       <Autocomplete.Popover>
         <Autocomplete.Filter filter={contains}>
-          <SearchField autoFocus variant="secondary" aria-label={searchLabel}>
+          <SearchField autoFocus={!compact} variant="secondary" aria-label={searchLabel}>
             <SearchField.Group>
               <SearchField.SearchIcon />
               <SearchField.Input placeholder="搜索字体或分组…" />
@@ -157,18 +162,45 @@ function FontPicker({
   );
 }
 
-export default function FontControls({ options, update }: { options: Options; update: Update }) {
+export default function FontControls({
+  options,
+  update,
+  compact,
+  children,
+}: {
+  options: Options;
+  update: Update;
+  compact: boolean;
+  children: ReactNode;
+}) {
+  const [activeRegion, setActiveRegion] = useState(FONT_REGIONS[0]);
   const { groups, regionGroups } = useMemo(
     () => fontGroups(options.fontId, options.customFonts),
     [options.fontId, options.customFonts],
   );
   const validIds = new Set([...BUILTIN_FONT_IDS, ...options.customFonts.map((font) => font.id)]);
+  const regionPicker = (region: FontRegion) => (
+    <FontPicker
+      key={region.id}
+      compact={compact}
+      groups={regionGroups}
+      label={compact ? `${region.label}字体` : region.label}
+      searchLabel={`搜索${region.label}`}
+      selectedId={options.fontRegions[region.id]}
+      onSelect={(fontId) => {
+        if (fontId === "inherit" || validIds.has(fontId)) {
+          update({ fontRegions: { ...options.fontRegions, [region.id]: fontId } });
+        }
+      }}
+    />
+  );
 
   return (
-    <section aria-label="字体" className="grid min-w-0 gap-3">
-      <h2 className="m-0 text-base font-medium">字体</h2>
-      <div className="grid min-w-0 grid-cols-1 gap-4">
+    <>
+      <section aria-label="字体" className="grid min-w-0 grid-cols-1 gap-3">
+        {!compact && <h2 className="m-0 text-base font-medium">字体</h2>}
         <FontPicker
+          compact={compact}
           dataTestId="font-default"
           groups={groups}
           label="默认字体"
@@ -178,28 +210,78 @@ export default function FontControls({ options, update }: { options: Options; up
             if (validIds.has(fontId)) update({ fontId });
           }}
         />
-        <p className="m-0 text-xs leading-relaxed text-muted">
-          内置 {FONTS.length} 款离线字体。可按名称或分组搜索，也可为各区域单独指定字体。
-        </p>
-        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-          {FONT_REGIONS.map((region: FontRegion) => (
-            <FontPicker
-              key={region.id}
-              groups={regionGroups}
-              label={region.label}
-              searchLabel={`搜索${region.label}`}
-              selectedId={options.fontRegions[region.id]}
-              onSelect={(fontId) => {
-                if (fontId === "inherit" || validIds.has(fontId)) {
-                  update({
-                    fontRegions: { ...options.fontRegions, [region.id]: fontId },
-                  });
-                }
-              }}
-            />
-          ))}
-        </div>
-      </div>
-    </section>
+        {compact ? (
+          <Accordion variant="surface">
+            <Accordion.Item id="font-regions">
+              <Accordion.Heading>
+                <Accordion.Trigger>
+                  分区字体
+                  <Accordion.Indicator />
+                </Accordion.Trigger>
+              </Accordion.Heading>
+              <Accordion.Panel>
+                <Accordion.Body>
+                  <div className="grid min-w-0 grid-cols-1 gap-3">
+                    <Select
+                      fullWidth
+                      variant="secondary"
+                      value={activeRegion.id}
+                      onChange={(key) => {
+                        const region = FONT_REGIONS.find(({ id }) => id === key);
+                        if (region) setActiveRegion(region);
+                      }}
+                    >
+                      <Label>票面区域</Label>
+                      <Select.Trigger>
+                        <Select.Value>{activeRegion.label}</Select.Value>
+                        <Select.Indicator />
+                      </Select.Trigger>
+                      <Select.Popover>
+                        <ListBox>
+                          {FONT_REGIONS.map(({ id, label, description }) => (
+                            <ListBox.Item key={id} id={id} textValue={label}>
+                              <div className="flex min-w-0 flex-col">
+                                <Label>{label}</Label>
+                                <Description>{description}</Description>
+                              </div>
+                              <ListBox.ItemIndicator />
+                            </ListBox.Item>
+                          ))}
+                        </ListBox>
+                      </Select.Popover>
+                    </Select>
+                    {regionPicker(activeRegion)}
+                  </div>
+                </Accordion.Body>
+              </Accordion.Panel>
+            </Accordion.Item>
+            <Accordion.Item id="font-management">
+              <Accordion.Heading>
+                <Accordion.Trigger>
+                  字体管理
+                  <Accordion.Indicator />
+                </Accordion.Trigger>
+              </Accordion.Heading>
+              <Accordion.Panel>
+                <Accordion.Body>{children}</Accordion.Body>
+              </Accordion.Panel>
+            </Accordion.Item>
+          </Accordion>
+        ) : (
+          <>
+            <p className="m-0 text-xs leading-relaxed text-muted">
+              内置 {FONTS.length} 款离线字体。可按名称或分组搜索，也可为各区域单独指定字体。
+            </p>
+            <div className="grid min-w-0 grid-cols-2 gap-3">{FONT_REGIONS.map(regionPicker)}</div>
+          </>
+        )}
+      </section>
+      {!compact && (
+        <section aria-label="字体管理" className="grid min-w-0 gap-3">
+          <h2 className="m-0 text-base font-medium">字体管理</h2>
+          {children}
+        </section>
+      )}
+    </>
   );
 }

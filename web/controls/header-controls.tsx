@@ -3,7 +3,7 @@ import type { Options, Update } from "../platform/settings.ts";
 
 export default function HeaderControls({ options, update }: { options: Options; update: Update }) {
   return (
-    <section aria-label="票头文案">
+    <section aria-label="票头文案" className="@container min-w-0">
       <Accordion variant="surface">
         <Accordion.Item id="receipt-heading-copy">
           <Accordion.Heading>
@@ -14,7 +14,7 @@ export default function HeaderControls({ options, update }: { options: Options; 
           </Accordion.Heading>
           <Accordion.Panel>
             <Accordion.Body>
-              <div className="grid min-w-0 gap-4">
+              <div className="grid min-w-0 grid-cols-1 gap-3 @min-[272px]:max-lg:grid-cols-2 lg:gap-4">
                 <TextField
                   fullWidth
                   value={options.brand}
@@ -23,7 +23,7 @@ export default function HeaderControls({ options, update }: { options: Options; 
                 >
                   <Label>店面名称</Label>
                   <Input fullWidth placeholder="MAGPIE GATEWAY" />
-                  <Description>显示在小票顶部的品牌名称。</Description>
+                  <Description>显示在小票顶部。</Description>
                 </TextField>
                 <TextField
                   fullWidth
@@ -32,8 +32,8 @@ export default function HeaderControls({ options, update }: { options: Options; 
                   onChange={(receiptTitle) => update({ receiptTitle })}
                 >
                   <Label>小票标题</Label>
-                  <Input fullWidth placeholder="留空时按统计周期自动命名" />
-                  <Description>留空则按日、周、月或全部历史自动命名。</Description>
+                  <Input fullWidth placeholder="按周期命名" />
+                  <Description>留空则按统计周期自动命名。</Description>
                 </TextField>
               </div>
             </Accordion.Body>

@@ -30,12 +30,21 @@ function LayoutDiagram({ id, size }: { id: ReceiptLayout; size: number }) {
   );
 }
 
-export default function LayoutPicker({ value, update }: { value: ReceiptLayout; update: Update }) {
+export default function LayoutPicker({
+  value,
+  update,
+  compact = false,
+}: {
+  value: ReceiptLayout;
+  update: Update;
+  compact?: boolean;
+}) {
   const selected = getReceiptLayout(value);
   return (
     <section aria-label="票面布局" className="min-w-0">
       <Select
         fullWidth
+        variant={compact ? "secondary" : "primary"}
         value={selected.id}
         onChange={(key) => {
           if (key !== null) update({ layout: getReceiptLayout(key).id });
@@ -45,9 +54,15 @@ export default function LayoutPicker({ value, update }: { value: ReceiptLayout; 
         <Select.Trigger>
           <Select.Value>
             <span className="flex min-w-0 items-center gap-2">
-              <LayoutDiagram id={selected.id} size={20} />
-              <span>{selected.name}</span>
-              <span className="text-xs text-muted tabular-nums">{selected.width} px</span>
+              <span className={compact ? "hidden min-[360px]:flex" : "flex"}>
+                <LayoutDiagram id={selected.id} size={20} />
+              </span>
+              <span className="truncate max-[24rem]:text-sm" title={selected.name}>
+                {selected.name}
+              </span>
+              {!compact && (
+                <span className="text-xs text-muted tabular-nums">{selected.width} px</span>
+              )}
             </span>
           </Select.Value>
           <Select.Indicator />
@@ -73,7 +88,7 @@ export default function LayoutPicker({ value, update }: { value: ReceiptLayout; 
             ))}
           </ListBox>
         </Select.Popover>
-        <Description>仅调整排版和导出宽度，保留模块顺序与 DIY 设置。</Description>
+        {!compact && <Description>仅调整排版和导出宽度，保留模块顺序与 DIY 设置。</Description>}
       </Select>
     </section>
   );

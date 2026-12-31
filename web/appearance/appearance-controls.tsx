@@ -12,6 +12,8 @@ import {
   Radio,
   RadioGroup,
   Switch,
+  ToggleButton,
+  ToggleButtonGroup,
   parseColor,
 } from "@heroui/react";
 import type { JSX } from "react";
@@ -35,6 +37,7 @@ export function presetThemeUpdate(themeId: string, mode: "light" | "dark"): Part
 }
 
 export default function AppearanceControls({
+  compact = false,
   options,
   update,
   onFont,
@@ -44,6 +47,7 @@ export default function AppearanceControls({
   applyUploadedFont,
   fontError,
 }: {
+  compact?: boolean;
   options: Options;
   update: Update;
   onFont: (file?: File) => void;
@@ -76,61 +80,96 @@ export default function AppearanceControls({
     const preset = theme ?? RECEIPT_THEMES[0];
     update({ themeId: preset.id, themeMode: mode, ...preset[mode] });
   };
+  const texture = (
+    <Switch
+      aria-label="热敏打印纹理"
+      isSelected={options.thermalTexture}
+      onChange={(thermalTexture) => update({ thermalTexture })}
+    >
+      <Switch.Content>
+        <Switch.Control>
+          <Switch.Thumb />
+        </Switch.Control>
+        {compact ? "打印纹理" : "热敏打印纹理"}
+      </Switch.Content>
+      {!compact && (
+        <Description>给文字、图标、图表和条码添加细微的断墨效果，纸面保持不变。</Description>
+      )}
+    </Switch>
+  );
 
   return (
-    <div className="grid min-w-0 content-start gap-5">
-      <LayoutPicker value={options.layout} update={update} />
-      <section aria-label="票面主题" className="grid min-w-0 gap-3">
-        <ThemePicker
-          theme={theme}
-          mode={options.themeMode}
-          accent={options.accent}
-          onChange={(id) => update(presetThemeUpdate(id, options.themeMode))}
-        />
-        <RadioGroup
-          aria-label="票面明暗模式"
-          name="receipt-theme-mode"
-          value={options.themeMode}
-          onChange={(value) => changeMode(value as "light" | "dark")}
-        >
-          <Label>明暗模式</Label>
-          <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
-            <Radio value="light">
-              <Radio.Content>
-                <Radio.Control>
-                  <Radio.Indicator />
-                </Radio.Control>
-                浅色模式
-              </Radio.Content>
-              <Description>高明度纸面与深色文字</Description>
-            </Radio>
-            <Radio value="dark">
-              <Radio.Content>
-                <Radio.Control>
-                  <Radio.Indicator />
-                </Radio.Control>
-                深色模式
-              </Radio.Content>
-              <Description>低明度底色与亮色文字</Description>
-            </Radio>
-          </div>
-        </RadioGroup>
-        <Switch
-          isSelected={options.thermalTexture}
-          onChange={(thermalTexture) => update({ thermalTexture })}
-        >
-          <Switch.Content>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-            热敏打印纹理
-          </Switch.Content>
-          <Description>给文字、图标、图表和条码添加细微的断墨效果，纸面保持不变。</Description>
-        </Switch>
-      </section>
+    <div className={compact ? "grid min-w-0 gap-4" : "grid min-w-0 content-start gap-5"}>
+      <div className={compact ? "grid min-w-0 grid-cols-2 items-start gap-3" : "contents"}>
+        <LayoutPicker compact={compact} value={options.layout} update={update} />
+        <section aria-label="票面主题" className="grid min-w-0 gap-3">
+          <ThemePicker
+            compact={compact}
+            theme={theme}
+            mode={options.themeMode}
+            accent={options.accent}
+            onChange={(id) => update(presetThemeUpdate(id, options.themeMode))}
+          />
+          {!compact && (
+            <>
+              <RadioGroup
+                aria-label="票面明暗模式"
+                name="receipt-theme-mode"
+                value={options.themeMode}
+                onChange={(value) => changeMode(value as "light" | "dark")}
+              >
+                <Label>明暗模式</Label>
+                <div className="grid min-w-0 grid-cols-2 gap-2">
+                  <Radio value="light">
+                    <Radio.Content>
+                      <Radio.Control>
+                        <Radio.Indicator />
+                      </Radio.Control>
+                      浅色模式
+                    </Radio.Content>
+                    <Description>高明度纸面与深色文字</Description>
+                  </Radio>
+                  <Radio value="dark">
+                    <Radio.Content>
+                      <Radio.Control>
+                        <Radio.Indicator />
+                      </Radio.Control>
+                      深色模式
+                    </Radio.Content>
+                    <Description>低明度底色与亮色文字</Description>
+                  </Radio>
+                </div>
+              </RadioGroup>
+              {texture}
+            </>
+          )}
+        </section>
+      </div>
+      {compact && (
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <ToggleButtonGroup
+            aria-label="票面明暗模式"
+            disallowEmptySelection
+            selectionMode="single"
+            selectedKeys={[options.themeMode]}
+            onSelectionChange={([mode]) => {
+              if (mode === "light" || mode === "dark") changeMode(mode);
+            }}
+          >
+            <ToggleButton id="light" aria-label="浅色模式">
+              浅色
+            </ToggleButton>
+            <ToggleButton id="dark" aria-label="深色模式">
+              <ToggleButtonGroup.Separator />
+              深色
+            </ToggleButton>
+          </ToggleButtonGroup>
+          {texture}
+        </div>
+      )}
       <section aria-label="票面配色" className="grid min-w-0 gap-3">
-        <h2 className="m-0 text-base font-medium">票面配色</h2>
-        <div className="flex flex-wrap gap-4">
+        {!compact && <h2 className="m-0 text-base font-medium">票面配色</h2>}
+        <div className={compact ? "flex flex-wrap justify-between gap-1" : "flex flex-wrap gap-4"}>
           {[
             {
               label: "纸张",
@@ -208,10 +247,8 @@ export default function AppearanceControls({
           ))}
         </div>
       </section>
-      <FontControls options={options} update={update} />
-      <section aria-label="字体管理" className="grid min-w-0 gap-3">
-        <h2 className="m-0 text-base font-medium">字体管理</h2>
-        <div className="grid min-w-0 gap-4">
+      <FontControls options={options} update={update} compact={compact}>
+        <div className="grid min-w-0 gap-4 text-foreground">
           <div className="grid min-w-0 gap-3">
             <div className="grid gap-2">
               <p className="m-0 text-sm font-medium">上传字体 · WOFF / WOFF2 / TTF / OTF</p>
@@ -250,11 +287,11 @@ export default function AppearanceControls({
               </li>
             ))}
           </ul>
-          <p className="m-0 text-xs text-muted" role="status">
-            {fontStatus || fontError}
-          </p>
         </div>
-      </section>
+      </FontControls>
+      <p className="m-0 text-xs wrap-anywhere text-muted empty:hidden" role="status">
+        {fontStatus || fontError}
+      </p>
     </div>
   );
 }
