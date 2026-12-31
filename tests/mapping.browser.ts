@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 import { chromium, type Locator, type Page } from "playwright-core";
 import { startReceiptServer } from "../src/server.ts";
-import { RECEIPT_THEMES } from "../web/domain/core.ts";
+import { RECEIPT_THEMES, shiftDate } from "../web/domain/core.ts";
+import type { Bridge } from "../web/platform/settings.ts";
 import { magpieBaseStyles } from "./fixtures/magpie-base.ts";
 import { sampleSvgPathFill } from "./fixtures/svg-path.ts";
 import { capturePrintPixels, comparePrintPixels } from "./fixtures/thermal-pixels.ts";
@@ -758,6 +759,63 @@ test("rolling receipts use gateway totals, not the calendar bridge's totals", as
   await page.locator('[data-period="day"]').click();
   await page.locator("#receipt .receipt-model-row").first().waitFor();
   assert.doesNotMatch(await page.locator("#receipt").innerText(), /rolling-only/);
+});
+
+test("the annual heatmap supplements a 30-day receipt without changing its totals or trend", async (context) => {
+  const { browserContext, base, bridge } = await isolatedPlugin(context, { icons: {}, agents: [] });
+  const page = await browserContext.newPage();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.install({ time: new Date("2026-06-17T12:00:00Z") });
+  await page.goto(`${base}/?bridge=${encodeURIComponent(bridge)}`);
+  await page.locator("#receipt .total-cost").waitFor();
+  await enableTrend(page);
+  const today = await page.evaluate(() => new Intl.DateTimeFormat("sv-SE").format(new Date()));
+  const history = await page.evaluateHandle(
+    ({ monthStart, older }) => {
+      const { magpie } = window as Window & { magpie?: Bridge };
+      if (!magpie) throw new Error("Missing test bridge");
+      const read = magpie.read.bind(magpie);
+      const state = { unavailable: true };
+      magpie.read = async (capability, range) => {
+        if (range.from === "all" || range.from >= monthStart) return read(capability, range);
+        if (state.unavailable) throw new Error("History unavailable");
+        const day = { date: older, calls: 300, cost: 99, tokens: 8_000_000 };
+        const days = range.from <= older && older <= range.date ? [day] : [];
+        return { ...range, calls: day.calls, cost: day.cost, days };
+      };
+      return state;
+    },
+    { monthStart: shiftDate(today, -29), older: shiftDate(today, -360) },
+  );
+  const heatmap = page.locator('[data-receipt-module="heatmap"]');
+  const years = heatmap.locator("svg[data-heatmap-year]");
+  const selectMonth = async (activeDays: number) => {
+    await page.locator('[data-period="month"]').click();
+    await heatmap
+      .locator("figcaption")
+      .filter({ hasText: `活跃 ${activeDays} 天` })
+      .waitFor();
+    assert.equal(await years.count(), 1);
+    assert.equal(await page.locator("#receipt .total-cost").textContent(), "$4.0000");
+    assert.equal(await page.locator(".receipt-call-summary strong").first().textContent(), "2");
+    assert.equal(await page.locator(".trend-mark").count(), 30);
+  };
+  await selectMonth(30);
+  await page.locator('[data-period="week"]').click();
+  await heatmap.waitFor({ state: "detached" });
+  await history.evaluate((state) => {
+    state.unavailable = false;
+  });
+  await selectMonth(31);
+  const cells = async (level: number) => {
+    const path = await years.locator(`path[data-heatmap-level="${level}"]`).getAttribute("d");
+    return path?.match(/M/g)?.length;
+  };
+  assert.equal(await cells(4), 1, "only the older record reaches the peak");
+  const empty = await cells(0);
+  assert.ok(empty === 334 || empty === 335, "every remaining day gets a placeholder");
+  await page.locator('[data-period="all"]').click();
+  await years.nth(1).waitFor();
 });
 
 test("add and restore a priced rule in an isolated receipt page", async (context) => {

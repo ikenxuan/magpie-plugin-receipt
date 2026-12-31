@@ -68,6 +68,7 @@ export type UsageSummary = {
   providers: ProviderSummary[];
   stampPaths?: ReadonlyMap<string, string>;
   days: DaySummary[];
+  heatmapDays?: DaySummary[];
   hours?: HourSummary[];
 };
 
@@ -197,6 +198,21 @@ function identifier(value: unknown): string {
   return typeof value === "number" && Number.isFinite(value) ? String(value) : text(value).trim();
 }
 
+export function summarizeDays(days: unknown): DaySummary[] {
+  return records(days).map((point) => ({
+    date: text(point.date),
+    calls: positive(point.calls),
+    tokens: usageTotal(
+      point.tokens,
+      positive(point.input) +
+        positive(point.output) +
+        positive(point.cacheRead) +
+        positive(point.cacheWrite),
+    ),
+    cost: positive(point.cost),
+  }));
+}
+
 export function summarizeUsage(day: unknown = {}, capturedAt = Date.now()): UsageSummary {
   const source = asRecord(day);
   const icons = asRecord(source.icons);
@@ -290,18 +306,7 @@ export function summarizeUsage(day: unknown = {}, capturedAt = Date.now()): Usag
     modelDetailsIncomplete,
     modelUsage,
     ...groupUsage([...agents.values()], modelUsage),
-    days: records(source.days).map((point) => ({
-      date: text(point.date),
-      calls: positive(point.calls),
-      tokens: usageTotal(
-        point.tokens,
-        positive(point.input) +
-          positive(point.output) +
-          positive(point.cacheRead) +
-          positive(point.cacheWrite),
-      ),
-      cost: positive(point.cost),
-    })),
+    days: summarizeDays(source.days),
   };
 }
 

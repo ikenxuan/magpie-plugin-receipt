@@ -138,20 +138,25 @@ export const MODULES: ReceiptModule[] = [
 const heatmap: ReceiptModule = {
   id: "heatmap",
   label: "用量热力图",
-  description: "仅在「全部」账单中按日显示 Token 用量，无 Token 明细时按调用次数显示。",
+  description:
+    "「近 30 日」显示过去一年，「全部」按年分图。按每日 Token 用量着色，无明细时按调用次数显示。",
   enabled: true,
 };
+
+function supportsHeatmap(period: UsageSelection["period"]) {
+  return period === "month" || period === "all";
+}
 
 export function initializePeriodModules(
   modules: ReceiptModule[],
   period: UsageSelection["period"],
 ) {
-  if (period !== "all" || modules.some(({ id }) => id === heatmap.id)) return modules;
+  if (!supportsHeatmap(period) || modules.some(({ id }) => id === heatmap.id)) return modules;
   return setModuleEnabled([...modules, resetModuleConfiguration(heatmap)], heatmap.id, true);
 }
 
 export function modulesForPeriod(modules: ReceiptModule[], period: UsageSelection["period"]) {
-  return period === "all" ? modules : modules.filter(({ id }) => id !== heatmap.id);
+  return supportsHeatmap(period) ? modules : modules.filter(({ id }) => id !== heatmap.id);
 }
 
 function boundedNumber(

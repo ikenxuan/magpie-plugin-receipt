@@ -1,6 +1,7 @@
 import type { DaySummary, ReceiptOptions, UsageSelection, UsageSummary } from "../domain/core.ts";
+import { heatmapYearStart } from "../domain/heatmap.ts";
 import { DAY_MS, getPeriodRange, HOUR_MS, receiptClock, shiftDate } from "../domain/period.ts";
-import { summarizeRollingUsage, summarizeUsage } from "../domain/usage.ts";
+import { summarizeDays, summarizeRollingUsage, summarizeUsage } from "../domain/usage.ts";
 
 export type UsageRange = { from: string; date: string; tz: string };
 export type UsageData = {
@@ -169,23 +170,55 @@ async function request(path: string, body?: Blob) {
   return response.json();
 }
 
-export async function readUsage(
+export function createUsageReader(
   bridge: Bridge,
   selection: UsageSelection,
   zone: string,
-): Promise<UsageSummary> {
-  const today = dateInZone(zone);
-  const range = getPeriodRange(selection, today);
-  if ("date" in range) {
-    const usage = await bridge.read("usage:day", { ...range, tz: zone });
-    return summarizeUsage({ ...usage, from: usage.from || range.from });
+  includeHistory: boolean,
+) {
+  let history: { end: string; days: DaySummary[] } | undefined;
+
+  async function earlierDays(range: { from: string; date: string }, force: boolean) {
+    if (!includeHistory || selection.period !== "month") return;
+    if (!force && history?.end === range.date) return history.days;
+    const from = heatmapYearStart(range.date);
+    const date = shiftDate(range.from, -1);
+    try {
+      const usage = await bridge.read("usage:day", { from, date, tz: zone });
+      const days = summarizeDays(usage.days).filter((day) => day.date >= from && day.date <= date);
+      history = { end: range.date, days };
+      return days;
+    } catch {
+      return history?.end === range.date ? history.days : [];
+    }
   }
-  if (standalone) return sampleRollingUsage(zone);
-  const [usage, { icons, currency, rate, zone: hostZone }] = await Promise.all([
-    request(`api/usage/${range.period}`),
-    bridge.read("usage:day", { from: shiftDate(today, -1), date: "", tz: zone }),
-  ]);
-  return summarizeRollingUsage({ ...usage, icons, currency, rate }, hostZone || zone);
+
+  return async (force = false): Promise<UsageSummary> => {
+    const today = dateInZone(zone);
+    const range = getPeriodRange(selection, today);
+    if ("date" in range) {
+      const [usage, earlier] = await Promise.all([
+        bridge.read("usage:day", { ...range, tz: zone }),
+        earlierDays(range, force),
+      ]);
+      const summary = summarizeUsage({
+        ...usage,
+        from: usage.from || range.from,
+        date: usage.date || range.date || usage.today || today,
+      });
+      if (earlier) {
+        const recent = summary.days.filter(({ date }) => date >= range.from && date <= range.date);
+        summary.heatmapDays = [...earlier, ...recent];
+      }
+      return summary;
+    }
+    if (standalone) return sampleRollingUsage(zone);
+    const [usage, { icons, currency, rate, zone: hostZone }] = await Promise.all([
+      request(`api/usage/${range.period}`),
+      bridge.read("usage:day", { from: shiftDate(today, -1), date: "", tz: zone }),
+    ]);
+    return summarizeRollingUsage({ ...usage, icons, currency, rate }, hostZone || zone);
+  };
 }
 
 export async function getMetadata(type: keyof typeof endpoints, force: boolean): Promise<unknown> {

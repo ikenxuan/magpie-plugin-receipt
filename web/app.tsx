@@ -19,10 +19,10 @@ import { prepareReceiptStamps } from "./receipt/stamps.ts";
 import Workspace from "./controls/workspace.tsx";
 import {
   connect,
+  createUsageReader,
   dateInZone,
   getMetadata,
   message,
-  readUsage,
   standalone,
   storeAsset,
   watchUsage,
@@ -101,7 +101,14 @@ function LoadedApp({
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [tick, setTick] = useState(0);
-  const pending = useRef<UsageSelection | null>(null);
+  const includeHistory =
+    selection.period === "month" &&
+    options.modules.some((item) => item.id === "heatmap" && item.enabled);
+  const readUsage = useMemo(
+    () => createUsageReader(bridge, selection, zone, includeHistory),
+    [bridge, selection, zone, includeHistory],
+  );
+  const pending = useRef<typeof readUsage | null>(null);
   const refreshPending = useRef(false);
   const metadataRequestId = useRef(0);
   const metadataRequest = useRef<{ requestId: number; promise: Promise<boolean> } | null>(null);
@@ -175,28 +182,31 @@ function LoadedApp({
     void fetchMetadata();
   }, [fetchMetadata]);
 
-  const refresh = useCallback(async (): Promise<boolean> => {
-    if (importedMode || pending.current === selection) return false;
-    pending.current = selection;
-    setLoading(true);
-    setUsageStatus("");
-    try {
-      const usage = await readUsage(bridge, selection, zone);
-      const summary = await prepareReceiptStamps(usage);
-      if (pending.current !== selection) return false;
-      setRawSummary(summary);
+  const refresh = useCallback(
+    async (force = false): Promise<boolean> => {
+      if (importedMode || pending.current === readUsage) return false;
+      pending.current = readUsage;
+      setLoading(true);
       setUsageStatus("");
-      return true;
-    } catch (caught) {
-      if (pending.current === selection) setUsageStatus(`读取失败：${message(caught)}`);
-      return false;
-    } finally {
-      if (pending.current === selection) {
-        pending.current = null;
-        setLoading(false);
+      try {
+        const usage = await readUsage(force);
+        const summary = await prepareReceiptStamps(usage);
+        if (pending.current !== readUsage) return false;
+        setRawSummary(summary);
+        setUsageStatus("");
+        return true;
+      } catch (caught) {
+        if (pending.current === readUsage) setUsageStatus(`读取失败：${message(caught)}`);
+        return false;
+      } finally {
+        if (pending.current === readUsage) {
+          pending.current = null;
+          setLoading(false);
+        }
       }
-    }
-  }, [bridge, importedMode, selection, zone]);
+    },
+    [importedMode, readUsage],
+  );
 
   const refreshAll = useCallback(async () => {
     if (importedMode || refreshPending.current) return;
@@ -205,7 +215,7 @@ function LoadedApp({
     setRefreshStatus("正在刷新用量与模型目录…");
     setImportStatus("");
     try {
-      const [usageReady, metadataReady] = await Promise.all([refresh(), fetchMetadata(true)]);
+      const [usageReady, metadataReady] = await Promise.all([refresh(true), fetchMetadata(true)]);
       setTick((value) => value + 1);
       setRefreshStatus(
         usageReady && metadataReady

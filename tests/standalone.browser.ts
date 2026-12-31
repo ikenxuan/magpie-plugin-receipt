@@ -1012,6 +1012,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[data-period="month"]').click();
   assert.equal(await page.locator('[data-period="month"]').getAttribute("data-selected"), "true");
+  await receipt.locator('[data-receipt-module="heatmap"]').waitFor();
   await page.getByRole("button", { name: "指定日期或日期区间" }).click();
   assert.ok(
     (await page.getByRole("spinbutton").count()) >= 3,
@@ -1693,7 +1694,9 @@ test("standalone Web app renders examples, imports usage and persists settings",
   );
   await importUsage();
   await page.locator('[data-settings-tab="appearance"]').click();
-  const expectedOrder = stressSettings.modules.map((module: ReceiptModule) => module.id);
+  const savedOrder: string[] = stressSettings.modules.map((module: ReceiptModule) => module.id);
+  assert.ok(savedOrder.includes("heatmap"), "the monthly heatmap should still be configured");
+  const expectedOrder = savedOrder.filter((id) => id !== "heatmap");
   for (const preset of RECEIPT_LAYOUTS) {
     await page.setViewportSize({ width: preset.group === "mobile" ? 375 : 1600, height: 900 });
     await openSettings(page, "appearance");
@@ -1748,7 +1751,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
     assert.deepEqual(
       metrics.order,
       expectedOrder,
-      `${preset.id} should keep every module in order`,
+      `${preset.id} should keep all modules available for the imported date range in order`,
     );
     assert.deepEqual(metrics.overflowing, [], `customized modules should fit ${preset.id}`);
     assert.ok(metrics.centered, `${preset.id} should center the amount in its section`);
