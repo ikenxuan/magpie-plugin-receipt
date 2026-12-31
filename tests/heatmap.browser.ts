@@ -59,6 +59,15 @@ test("all-history heatmap remembers removal and exports restored days on mobile"
   await selectPeriod("all");
   await heatmap.locator('[data-heatmap-year="2023"]').waitFor();
   await heatmap.locator('path[data-heatmap-level="4"]').first().waitFor();
+  assert.deepEqual(await heatmap.locator('[data-heatmap-year="2024"] text').allTextContents(), [
+    "2024",
+  ]);
+  assert.doesNotMatch(await heatmap.innerText(), /\d+月|DAILY TOKENS|每日 Token 用量|单日峰值/);
+  assert.match(
+    (await heatmap.locator("figure").getAttribute("aria-label")) ?? "",
+    /每日 Token 用量，单日峰值/,
+  );
+  assert.equal(await heatmap.locator("figcaption").count(), 1);
   const order = await phone
     .locator("[data-receipt-module]")
     .evaluateAll((items) => items.map((item) => item.getAttribute("data-receipt-module")));
@@ -113,12 +122,18 @@ test("all-history heatmap remembers removal and exports restored days on mobile"
   const exported = await phone.evaluate((markup) => {
     const svg = new DOMParser().parseFromString(markup, "image/svg+xml");
     const selector = '[data-receipt-module="heatmap"] path[data-heatmap-level]';
-    return [...svg.querySelectorAll<SVGPathElement>(selector)].map((item) => ({
-      shape: item.getAttribute("d"),
-      color: item.style.fill,
-    }));
+    return {
+      labels: [...svg.querySelectorAll('[data-heatmap-year="2024"] text')].map(
+        (item) => item.textContent,
+      ),
+      paths: [...svg.querySelectorAll<SVGPathElement>(selector)].map((item) => ({
+        shape: item.getAttribute("d"),
+        color: item.style.fill,
+      })),
+    };
   }, source);
-  assert.deepEqual(exported, paths);
+  assert.deepEqual(exported.labels, ["2024"]);
+  assert.deepEqual(exported.paths, paths);
   await closeSettings(phone);
 
   await phone.setViewportSize({ width: 1680, height: 1024 });
@@ -168,6 +183,7 @@ test("all-history heatmap remembers removal and exports restored days on mobile"
       layout.name,
     );
     if (directory && ["compact", "editorial", "arcade"].includes(layout.id)) {
+      await heatmap.evaluate((section) => section.scrollIntoView({ block: "center" }));
       await heatmap.screenshot({ path: path.join(directory, `heatmap-dark-${layout.id}.png`) });
     }
   }

@@ -115,7 +115,7 @@ export function Section({
   children,
 }: {
   module: ReceiptModule;
-  meta: string;
+  meta?: string;
   children: ReactNode;
 }) {
   const compact = module.id === "calls";
@@ -135,12 +135,14 @@ export function Section({
           <span className="receipt-section-heading-title min-w-0">
             {moduleDisplayTitle(module)}
           </span>
-          <small
-            className="max-w-[58%] min-w-0 text-right text-[20px] font-normal text-(--receipt-muted) [font-family:var(--receipt-font-values)]"
-            style={moduleTitleStyle(module, true)}
-          >
-            {meta}
-          </small>
+          {meta && (
+            <small
+              className="max-w-[58%] min-w-0 text-right text-[20px] font-normal text-(--receipt-muted) [font-family:var(--receipt-font-values)]"
+              style={moduleTitleStyle(module, true)}
+            >
+              {meta}
+            </small>
+          )}
         </h3>
       )}
       <div className="receipt-section-body min-w-0">{children}</div>

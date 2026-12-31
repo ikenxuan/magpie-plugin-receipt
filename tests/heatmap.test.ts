@@ -150,7 +150,7 @@ test("missing or zero days stay empty, call-only data and sparse dates do not in
   );
 });
 
-test("the heatmap prints accent-colored cells in a bounded number of paths and respects DIY toggles", () => {
+test("the heatmap uses a single label per full year and combines the summary with its scale", () => {
   const modules = initializePeriodModules(DEFAULT_OPTIONS.modules, "all").filter(
     ({ id }) => id === "heatmap",
   );
@@ -159,25 +159,44 @@ test("the heatmap prints accent-colored cells in a bounded number of paths and r
     from: "2024-01-01",
     days: [{ date: "2024-03-26", tokens: 701 }],
   });
-  const render = (enabled: boolean) =>
+  const render = (
+    showHeatmapSummary: boolean,
+    showHeatmapLegend: boolean,
+    from = summary.from,
+    date = summary.date,
+  ) =>
     renderToStaticMarkup(
       createElement(Receipt, {
         selection: { period: "all" },
         options: {
           ...DEFAULT_OPTIONS,
+          tokenFormat: "full",
           modules: modules.map((item) => ({
             ...item,
-            appearance: { showHeatmapSummary: enabled, showHeatmapLegend: enabled },
+            appearance: { showHeatmapSummary, showHeatmapLegend },
           })),
         },
-        summary,
+        summary: { ...summary, from, date },
       }),
     );
-  const markup = render(true);
-  assert.match(markup, /单日峰值.*701.*2024-03-26/);
-  assert.match(markup, /每日 Token 用量/);
+  const markup = render(true, true);
+  assert.match(markup, /aria-label="每日 Token 用量，单日峰值 701 tokens · 2024-03-26"/);
+  assert.equal(markup.match(/<text\b/g)?.length, 1);
+  assert.match(markup, />2024<\/text>/);
+  const printed = markup.replace(/<[^>]+>/g, "");
+  assert.equal(printed.match(/701 tokens/g)?.length, 1);
+  assert.doesNotMatch(printed, /单日峰值|DAILY TOKENS|每日 Token 用量|2024-03-26/);
   assert.match(markup, /data-heatmap-level="4" fill="var\(--receipt-accent\)"/);
   assert.equal(markup.match(/data-heatmap-level=/g)?.length, 2);
   assert.equal(markup.match(/h14v14h-14Z/g)?.length, 366);
-  assert.doesNotMatch(render(false), /单日峰值|每日 Token 用量/);
+  const partial = render(true, true, "2023-12-31", "2024-03-26");
+  assert.deepEqual(
+    [...partial.matchAll(/<text\b[^>]*>([^<]+)<\/text>/g)].map((match) => match[1]),
+    ["2023", "12", "2024", "01–03"],
+  );
+  assert.match(partial, /2023 年，12 月 31 日至 12 月 31 日/);
+  assert.match(partial, /2024 年，1 月 1 日至 3 月 26 日/);
+  assert.doesNotMatch(render(false, false), /单日峰值|<figcaption/);
+  assert.doesNotMatch(render(false, true), /单日峰值|活跃 <strong/);
+  assert.match(render(true, false), />峰值<span/);
 });

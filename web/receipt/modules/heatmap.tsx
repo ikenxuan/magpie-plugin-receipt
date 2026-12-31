@@ -13,50 +13,58 @@ const colors = [
   "var(--receipt-accent)",
 ];
 
-const column = (day: number) => 62 + (day - 1) * 17 + Math.floor((day - 1) / 5) * 4;
-const row = (index: number) => 31 + index * 17;
+const column = (day: number) => 80 + (day - 1) * 17 + Math.min(2, Math.floor((day - 1) / 10)) * 7;
+const row = (month: number) => (month - 1) * 17 + Math.floor((month - 1) / 3) * 7;
+const twoDigits = (value: number) => String(value).padStart(2, "0");
 
 function YearGrid({ year, months }: HeatmapYear) {
+  const first = months[0];
+  const last = months.at(-1)!;
+  const monthRange =
+    first === last ? twoDigits(first.month) : `${twoDigits(first.month)}–${twoDigits(last.month)}`;
+  const height = row(last.month) - row(first.month) + 14;
+  const inset = Math.max(0, (46 - height) / 2);
   const paths = colors.map(() => "");
   let activeDays = 0;
-  for (const [index, month] of months.entries()) {
+  for (const month of months) {
+    const top = row(month.month) - row(first.month) + inset;
     for (const { day, level } of month.days) {
       if (level) activeDays++;
-      paths[level] += `M${column(day)} ${row(index)}h14v14h-14Z`;
+      paths[level] += `M${column(day)} ${top}h14v14h-14Z`;
     }
   }
   return (
     <svg
       role="img"
-      aria-label={`${year} 年，${months[0].month} 月至 ${months.at(-1)!.month} 月，活跃 ${activeDays} 天。每行一个月，从左到右为 1 至 31 日。`}
+      aria-label={`${year} 年，${first.month} 月 ${first.days[0].day} 日至 ${last.month} 月 ${last.days.at(-1)!.day} 日，活跃 ${activeDays} 天。每行一个月，按季度分组，每格一天。`}
       data-heatmap-year={year}
       className="block h-auto w-full"
-      viewBox={`0 0 ${column(31) + 22} ${row(months.length)}`}
+      viewBox={`0 0 ${column(31) + 14} ${height + 2 * inset}`}
       fontFamily="var(--receipt-font-values)"
-      fontSize="17"
-      fill="var(--receipt-muted)"
     >
       <text
         x="0"
         y="20"
         fontWeight="600"
-        fontSize="21"
+        fontSize="25"
         fill="var(--receipt-ink)"
-        textLength="50"
+        textLength="60"
         lengthAdjust="spacingAndGlyphs"
       >
         {year}
       </text>
-      {[1, 5, 10, 15, 20, 25, 31].map((day) => (
-        <text key={day} x={column(day) + 7} y="20" textAnchor="middle">
-          {day}
+      {months.length < 12 && (
+        <text
+          x="0"
+          y="43"
+          fontSize="19"
+          fill="var(--receipt-muted)"
+          textLength={monthRange.length * 12}
+          lengthAdjust="spacingAndGlyphs"
+        >
+          {monthRange}
         </text>
-      ))}
-      {months.map(({ month }, index) => (
-        <text key={month} x="50" y={row(index) + 13} textAnchor="end">
-          {month}月
-        </text>
-      ))}
+      )}
       {paths.map(
         (path, level) =>
           path && <path key={level} data-heatmap-level={level} fill={colors[level]} d={path} />,
@@ -78,19 +86,25 @@ export default function UsageHeatmap({
   const textStyle = moduleTextStyle(module);
   if (!data)
     return (
-      <Section module={module} meta="DAILY USAGE">
+      <Section module={module}>
         <p className="m-0 text-center text-[22px] text-(--receipt-muted)" style={textStyle}>
           暂无每日用量记录。
         </p>
       </Section>
     );
   const { years, activeDays, metric, peak, peakDate } = data;
-  const tokens = metric === "tokens";
-  const peakLabel = tokens ? formatTokens(peak, options) : `${count(peak)} 次`;
-  const captionStyle = moduleLayoutStyle(module, "flex");
+  const peakLabel =
+    metric === "tokens"
+      ? `${formatTokens(peak, options)}${options.tokenFormat === "full" ? "" : " Token"}`
+      : `${count(peak)} 次`;
+  const showSummary = module.appearance?.showHeatmapSummary !== false;
+  const showLegend = module.appearance?.showHeatmapLegend !== false;
+  const metricLabel = metric === "tokens" ? "每日 Token 用量" : "每日调用次数";
+  const peakDescription = `单日峰值 ${peakLabel} · ${peakDate}`;
   return (
-    <Section module={module} meta={tokens ? "DAILY TOKENS" : "DAILY CALLS"}>
+    <Section module={module}>
       <figure
+        aria-label={showSummary ? `${metricLabel}，${peakDescription}` : metricLabel}
         className="m-0 mx-auto grid min-w-0 gap-4 text-[21px] [font-family:var(--receipt-font-body)]"
         style={{
           maxWidth: years.length === 1 ? 840 : 1440,
@@ -98,42 +112,43 @@ export default function UsageHeatmap({
           ...moduleListStyle(module),
         }}
       >
-        {module.appearance?.showHeatmapSummary !== false && (
-          <figcaption
-            className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
-            style={captionStyle}
-          >
-            <span>
-              活跃 <strong>{count(activeDays)}</strong> 天
-            </span>
-            <span>
-              单日峰值 <strong>{peakLabel}</strong>{" "}
-              <span className="text-(--receipt-muted)">· {peakDate}</span>
-            </span>
-          </figcaption>
-        )}
         <div
-          className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,460px),1fr))] items-start gap-x-8 gap-y-5"
+          className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,460px),1fr))] items-start gap-8"
           style={moduleListStyle(module)}
         >
           {years.map((year) => (
             <YearGrid key={year.year} {...year} />
           ))}
         </div>
-        {module.appearance?.showHeatmapLegend !== false && (
-          <div
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-(--receipt-muted)"
-            style={captionStyle}
+        {(showSummary || showLegend) && (
+          <figcaption
+            className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 text-(--receipt-muted)"
+            style={moduleLayoutStyle(module, "flex")}
           >
-            <span>{tokens ? "每日 Token 用量" : "每日调用次数"}</span>
-            <span className="inline-flex items-center gap-1.5">
-              0
-              {colors.map((color) => (
-                <span key={color} className="size-[.82em]" style={{ backgroundColor: color }} />
-              ))}
-              {peakLabel}
+            {showSummary && (
+              <span>
+                活跃 <strong className="text-(--receipt-ink)">{count(activeDays)}</strong> 天
+              </span>
+            )}
+            <span
+              className="inline-flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1"
+              title={showSummary ? peakDescription : undefined}
+            >
+              {showLegend ? (
+                <span className="inline-flex items-center gap-1.5">
+                  0
+                  {colors.map((color) => (
+                    <span key={color} className="size-[.82em]" style={{ backgroundColor: color }} />
+                  ))}
+                </span>
+              ) : (
+                "峰值"
+              )}
+              <span className="min-w-0 text-(--receipt-ink)" data-fit-number>
+                {peakLabel}
+              </span>
             </span>
-          </div>
+          </figcaption>
         )}
       </figure>
     </Section>

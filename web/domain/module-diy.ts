@@ -159,7 +159,7 @@ const strategies: Record<string, ModuleDiyStrategy> = {
       {
         field: "showHeatmapSummary",
         label: "显示活跃天数与峰值",
-        description: "标出有用量的天数、单日最高用量和日期。",
+        description: "显示活跃天数和单日峰值，悬停峰值可查看日期。",
       },
       {
         field: "showHeatmapLegend",
