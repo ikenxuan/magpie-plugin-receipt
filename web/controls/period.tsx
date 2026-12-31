@@ -10,10 +10,9 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@heroui/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { CalendarDotsIcon } from "@phosphor-icons/react/dist/csr/CalendarDots";
 import { parseDate, type CalendarDate } from "@internationalized/date";
-import type { JSX } from "react";
 import {
   normalizeDateRange,
   QUICK_PERIODS,
@@ -56,12 +55,13 @@ export type PeriodControlsProps = {
 
 export default function PeriodControls({
   compact,
+  settings,
   selection,
   today,
   onPeriod,
   onDate,
   onRange,
-}: PeriodControlsProps & { compact: boolean }): JSX.Element {
+}: PeriodControlsProps & { compact: boolean; settings?: ReactNode }): JSX.Element {
   const maxDate = toCalendarDate(today, today);
   const selectedDate = toCalendarDate(selection.date, today);
   const selectedRange =
@@ -72,6 +72,7 @@ export default function PeriodControls({
         }
       : null;
   const [draftRange, setDraftRange] = useState(selectedRange);
+  const [expanded, setExpanded] = useState(false);
   const [customMode, setCustomMode] = useState<"date" | "range">(
     selection.period === "range" ? "range" : "date",
   );
@@ -90,8 +91,8 @@ export default function PeriodControls({
   };
 
   return (
-    <Disclosure>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 sm:gap-2 lg:grid-cols-1 lg:gap-3">
+    <Disclosure isExpanded={expanded} onExpandedChange={setExpanded}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1 sm:gap-2 lg:grid-cols-1 lg:gap-3">
         <ToggleButtonGroup
           aria-label="快捷统计区间"
           disallowEmptySelection
@@ -105,19 +106,28 @@ export default function PeriodControls({
             )
           }
           selectionMode="single"
-          size="sm"
+          size={compact ? "lg" : "sm"}
           onSelectionChange={(keys) => {
             const [period] = [...keys];
-            if (period && period !== "custom") onPeriod(period as QuickPeriod);
+            if (period && period !== "custom") {
+              if (compact) setExpanded(false);
+              onPeriod(period as QuickPeriod);
+            }
           }}
         >
           {QUICK_PERIODS.map((period) => {
-            const { label, compact } = PERIOD_LABELS[period];
+            const { label, compact: shortLabel } = PERIOD_LABELS[period];
             return (
-              <ToggleButton key={period} aria-label={label} data-period={period} id={period}>
-                <span className="period-label hidden min-[521px]:inline">{label}</span>
-                <span className="period-compact max-[360px]:text-xs min-[521px]:hidden">
-                  {compact ?? label}
+              <ToggleButton
+                key={period}
+                isIconOnly={compact}
+                aria-label={label}
+                data-period={period}
+                id={period}
+              >
+                <span className="period-label hidden text-sm min-[521px]:inline">{label}</span>
+                <span className="period-compact text-sm min-[521px]:hidden">
+                  {shortLabel ?? label}
                 </span>
               </ToggleButton>
             );
@@ -147,6 +157,7 @@ export default function PeriodControls({
             </Button>
           )}
         </Disclosure.Heading>
+        {settings}
       </div>
       <Disclosure.Content>
         <Disclosure.Body>

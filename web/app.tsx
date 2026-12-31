@@ -13,6 +13,7 @@ import {
   type UsageSelection,
   type UsageSummary,
 } from "./domain/core.ts";
+import { initializePeriodModules } from "./domain/modules.ts";
 import { createReceiptExporter } from "./receipt/export.ts";
 import { prepareReceiptStamps } from "./receipt/stamps.ts";
 import Workspace from "./controls/workspace.tsx";
@@ -279,6 +280,8 @@ function LoadedApp({
   };
 
   const selectPeriod = (choice: UsageSelection) => {
+    const modules = initializePeriodModules(options.modules, choice.period);
+    if (modules !== options.modules) update({ modules });
     pending.current = null;
     setRawSummary(null);
     setImportedMode(false);

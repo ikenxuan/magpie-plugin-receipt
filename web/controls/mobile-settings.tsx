@@ -1,7 +1,7 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { Button, Drawer } from "@heroui/react";
+import { SlidersHorizontalIcon } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
-import { SETTINGS } from "./settings-tabs.tsx";
 
 const compactScreen = matchMedia("(width < 64rem)");
 
@@ -15,59 +15,58 @@ export function useCompactWorkspace() {
 }
 
 export default function MobileSettings({
+  actions,
   children,
-  onSection,
+  layoutLabel,
+  dataStatus,
   saveStatus,
 }: {
+  actions: ReactNode;
   children: ReactNode;
-  onSection: (section: string) => void;
+  layoutLabel: string;
+  dataStatus: string;
   saveStatus: string;
 }) {
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <nav
-        aria-label="小票工具"
-        className="fixed inset-x-0 bottom-0 z-40 bg-background/95 pt-2 pr-[max(.25rem,env(safe-area-inset-right))] pb-[calc(.5rem+env(safe-area-inset-bottom))] pl-[max(.25rem,env(safe-area-inset-left))] shadow-[0_-1px_0_var(--separator)] backdrop-blur-xl [@media(prefers-reduced-transparency:reduce)]:bg-background"
+    <Drawer>
+      <Button
+        isIconOnly
+        data-settings-open
+        aria-label="打开小票设置"
+        aria-haspopup="dialog"
+        size="lg"
+        variant="primary"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-5">
-          {SETTINGS.map(({ id, label, icon: Icon }) => (
-            <Button
-              key={id}
-              aria-haspopup="dialog"
-              data-settings-open={id}
-              fullWidth
-              size="lg"
-              variant="ghost"
-              onPress={() => {
-                onSection(id);
-                setOpen(true);
-              }}
-            >
-              <span className="grid justify-items-center text-xs leading-4">
-                <Icon aria-hidden="true" weight="fill" />
-                {label}
-              </span>
-            </Button>
-          ))}
-        </div>
-      </nav>
-      <Drawer.Backdrop isOpen={open} onOpenChange={setOpen}>
+        <SlidersHorizontalIcon aria-hidden="true" weight="fill" />
+      </Button>
+      <Drawer.Backdrop>
         <Drawer.Content placement="bottom">
           <Drawer.Dialog>
             <Drawer.Handle />
             <Drawer.Header>
-              <div className="mx-auto flex w-full max-w-[39.5rem] items-center gap-3 pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
-                <Drawer.Heading>小票设置</Drawer.Heading>
-                <span
-                  className="min-w-0 flex-1 text-right text-xs wrap-anywhere text-muted"
-                  role="status"
-                >
-                  {saveStatus}
-                </span>
-                <Button slot="close" isIconOnly aria-label="关闭设置" size="lg" variant="tertiary">
-                  <XIcon aria-hidden="true" weight="fill" />
-                </Button>
+              <div className="mx-auto grid w-full max-w-[39.5rem] gap-1.5 pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Drawer.Heading>费用工作台</Drawer.Heading>
+                    <span className="block text-xs text-muted tabular-nums">{layoutLabel}</span>
+                  </div>
+                  {actions}
+                  <Button
+                    slot="close"
+                    isIconOnly
+                    aria-label="关闭设置"
+                    size="lg"
+                    variant="tertiary"
+                  >
+                    <XIcon aria-hidden="true" weight="fill" />
+                  </Button>
+                </div>
+                <div className="flex flex-wrap justify-between gap-x-2 text-xs wrap-anywhere text-muted">
+                  <span id="last-updated" aria-live="polite">
+                    {dataStatus}
+                  </span>
+                  <span role="status">{saveStatus}</span>
+                </div>
               </div>
             </Drawer.Header>
             <Drawer.Body>
@@ -81,6 +80,6 @@ export default function MobileSettings({
           </Drawer.Dialog>
         </Drawer.Content>
       </Drawer.Backdrop>
-    </>
+    </Drawer>
   );
 }

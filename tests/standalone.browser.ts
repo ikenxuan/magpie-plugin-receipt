@@ -972,7 +972,7 @@ test("standalone Web app renders examples, imports usage and persists settings",
     "全部",
   ]);
   await page.setViewportSize({ width: 320, height: 900 });
-  await page.locator('[data-settings-open="overview"]').waitFor();
+  await page.locator("[data-settings-open]").waitFor();
   assert.ok(
     await quickPeriods.evaluate((group) => {
       const bounds = group.getBoundingClientRect();

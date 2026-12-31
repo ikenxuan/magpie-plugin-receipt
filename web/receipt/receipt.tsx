@@ -6,6 +6,7 @@ import {
   type UsageSelection,
   type UsageSummary,
 } from "../domain/core.ts";
+import { modulesForPeriod } from "../domain/modules.ts";
 import ReceiptSection from "./section.tsx";
 import { count, periodText } from "./format.ts";
 import { receiptStyle, useReceiptLayout } from "./components.tsx";
@@ -36,7 +37,7 @@ export default function Receipt({
   const article = useReceiptLayout();
   const layout = getReceiptLayout(options.layout);
   const thermalTexture = options.thermalTexture !== false;
-  const bands = receiptBands(layout, options.modules);
+  const bands = receiptBands(layout, modulesForPeriod(options.modules, selection.period));
   const title = resolveReceiptTitle(options.receiptTitle, selection, summary?.today);
   const unpriced = priceConfigError
     ? `价格配置读取失败，已保留网关原始费用 · ${priceConfigError}`

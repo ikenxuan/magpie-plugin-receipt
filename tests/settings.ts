@@ -4,7 +4,7 @@ export async function openSettings(page: Page, section: string) {
   if (await page.evaluate(() => matchMedia("(width < 64rem)").matches)) {
     const drawer = page.locator('[data-slot="drawer-dialog"]');
     if (!(await drawer.isVisible())) {
-      await page.locator(`[data-settings-open="${section}"]`).click();
+      await page.locator("[data-settings-open]").click();
     }
     await page
       .locator('[data-slot="drawer-content"]:not([data-entering]) [data-slot="drawer-dialog"]')

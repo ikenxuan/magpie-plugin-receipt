@@ -20,6 +20,8 @@ export type ModuleAppearance = {
   showBreakdownUsage?: boolean;
   showBreakdownAmount?: boolean;
   showTrendCaption?: boolean;
+  showHeatmapLegend?: boolean;
+  showHeatmapSummary?: boolean;
   showBarcodeValue?: boolean;
   showFooterSecondary?: boolean;
   titleSize?: number;
@@ -132,6 +134,25 @@ export const MODULES: ReceiptModule[] = [
   },
   { id: "token-mix", label: "Token 构成", description: "输入、输出与缓存占比", enabled: false },
 ];
+
+const heatmap: ReceiptModule = {
+  id: "heatmap",
+  label: "用量热力图",
+  description: "仅在「全部」账单中按日显示 Token 用量，无 Token 明细时按调用次数显示。",
+  enabled: true,
+};
+
+export function initializePeriodModules(
+  modules: ReceiptModule[],
+  period: UsageSelection["period"],
+) {
+  if (period !== "all" || modules.some(({ id }) => id === heatmap.id)) return modules;
+  return setModuleEnabled([...modules, resetModuleConfiguration(heatmap)], heatmap.id, true);
+}
+
+export function modulesForPeriod(modules: ReceiptModule[], period: UsageSelection["period"]) {
+  return period === "all" ? modules : modules.filter(({ id }) => id !== heatmap.id);
+}
 
 function boundedNumber(
   value: unknown,
@@ -324,6 +345,7 @@ export function resolveModules(
         : item,
     );
   const userOptions = new Map(choices.map((item) => [item.id, item] as const));
+  if (userOptions.has(heatmap.id)) available.push(heatmap);
   const registered = new Set(available.map((module) => module.id));
   const ordered = [...new Set(choices.map((item) => text(item.id)))]
     .map((id) => available.find((module) => module.id === id))
@@ -390,13 +412,14 @@ export function setModuleEnabled(
   const rest = list.filter((module) => module.id !== id);
 
   if (enabled) {
-    let insertAt = 0;
-    for (let index = rest.length - 1; index >= 0; index -= 1) {
-      if (rest[index].enabled) {
-        insertAt = index + 1;
-        break;
-      }
-    }
+    const details =
+      id === heatmap.id
+        ? rest.findIndex(
+            (item) =>
+              item.enabled && ["models", "providers", "barcode", "footer"].includes(item.id),
+          )
+        : -1;
+    const insertAt = details >= 0 ? details : rest.findLastIndex((item) => item.enabled) + 1;
     rest.splice(insertAt, 0, { ...target, enabled: true });
     return rest;
   }
@@ -408,19 +431,30 @@ export function setModuleEnabled(
   ];
 }
 
-export function moveModule(modules: ReceiptModule[], id: string, offset: number): ReceiptModule[] {
-  const enabled = modules.filter((module) => module.enabled).map((module) => module.id);
-  const index = enabled.indexOf(id);
+export function moveModule(
+  modules: ReceiptModule[],
+  id: string,
+  offset: number,
+  period: UsageSelection["period"] = "all",
+): ReceiptModule[] {
+  const enabled = modules.filter((module) => module.enabled);
+  const visible = new Set(modulesForPeriod(enabled, period));
+  const order = Array.from(visible, (module) => module.id);
+  const index = order.indexOf(id);
   const destination = index + offset;
   if (
     index < 0 ||
     !Number.isInteger(offset) ||
     !offset ||
     destination < 0 ||
-    destination >= enabled.length
+    destination >= order.length
   )
     return modules;
-  enabled.splice(index, 1);
-  enabled.splice(destination, 0, id);
-  return reorderModules(modules, enabled);
+  order.splice(index, 1);
+  order.splice(destination, 0, id);
+  let position = 0;
+  return reorderModules(
+    modules,
+    enabled.map((item) => (visible.has(item) ? order[position++] : item.id)),
+  );
 }

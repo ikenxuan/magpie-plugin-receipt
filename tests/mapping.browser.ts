@@ -186,7 +186,7 @@ async function isolatedPlugin(
         for (; cursor <= last; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
           days.push({ date: cursor.toISOString().slice(0, 10), calls: 2, tokens: 1500000, cost: 4 });
         }
-        return { from: range.from, date, today: '2026-12-25', calls: 2, cost: 4, input: 1000000, output: 200000, cacheRead: 300000, days,
+        return { from: range.from === 'all' ? undefined : range.from, date, today: '2026-12-25', calls: 2, cost: 4, input: 1000000, output: 200000, cacheRead: 300000, days,
           ...${JSON.stringify(details)} };
       }
     };`,
@@ -1363,7 +1363,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
     if (width < 1024) {
-      await page.locator('[data-settings-open="models"]').waitFor();
+      await page.locator("[data-settings-open]").waitFor();
       assert.equal(await page.locator("#editor:visible").count(), 0);
       assert.ok(await page.locator("#receipt-frame").isVisible());
     }
@@ -1475,12 +1475,11 @@ test("add and restore a priced rule in an isolated receipt page", async (context
       "settings tabs should follow the requested order",
     );
     if (width < 1024) {
-      const tools = await page
-        .locator("[data-settings-open]")
-        .evaluateAll((buttons) =>
-          buttons.map((button) => button.getAttribute("data-settings-open")),
-        );
-      assert.deepEqual(tools, tabIds, "mobile tools and drawer tabs should have the same order");
+      assert.equal(await page.locator("[data-settings-open]").count(), 1);
+      assert.equal(
+        await page.locator('[data-slot="drawer-dialog"] [data-settings-tab]').count(),
+        tabIds.length,
+      );
     }
     for (const tab of tabLayout) {
       assert.ok(tab.visible, `settings tab should remain visible at ${width}px`);
@@ -1676,7 +1675,7 @@ test("add and restore a priced rule in an isolated receipt page", async (context
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: width === 320 ? 900 : 1000 });
     if (width < 1024) {
-      await page.locator('[data-settings-open="overview"]').waitFor();
+      await page.locator("[data-settings-open]").waitFor();
       assert.equal(await dateDisclosure.getAttribute("aria-expanded"), "false");
     } else {
       await openSettings(page, "overview");
@@ -1962,6 +1961,11 @@ test("add and restore a priced rule in an isolated receipt page", async (context
     await screenshot(`receipt-trend-${period}-1440.png`);
   }
   const allPeriods = await page.locator(".trend-mark").count();
+  assert.equal(
+    await page.locator('[data-heatmap-year="2023"]').count(),
+    1,
+    "missing gateway start date should not hide the first year",
+  );
   const today = await page.evaluate(() => new Intl.DateTimeFormat("sv-SE").format(new Date()));
   const currentMonth = today.slice(0, 7).replace("-", "/");
   const monthCount = (Number(today.slice(0, 4)) - 2023) * 12 + Number(today.slice(5, 7));

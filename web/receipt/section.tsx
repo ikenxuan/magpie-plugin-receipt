@@ -3,6 +3,7 @@ import type { ReceiptModule, ReceiptOptions, UsageSummary } from "../domain/core
 import { aggregateTrend } from "./trend.tsx";
 import TrendChart from "./trend.tsx";
 import { receiptInsight } from "./modules/insights.ts";
+import UsageHeatmap from "./modules/heatmap.tsx";
 import { ApplicationBreakdown, ProviderBreakdown } from "./modules/breakdowns.tsx";
 import {
   Barcode,
@@ -155,6 +156,8 @@ export default function ReceiptSection({
       return <ApplicationBreakdown module={module} options={options} summary={summary} />;
     case "providers":
       return <ProviderBreakdown module={module} options={options} summary={summary} />;
+    case "heatmap":
+      return <UsageHeatmap module={module} options={options} summary={summary} />;
     case "trend":
       return (
         <Section module={module} meta="SPEND BY PERIOD">

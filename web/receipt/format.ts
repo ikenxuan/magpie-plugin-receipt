@@ -1,6 +1,5 @@
 import type { ReceiptOptions, UsageSelection, UsageSummary } from "../domain/core.ts";
-import { DAY_MS, receiptClock } from "../domain/period.ts";
-import { parseDate } from "./trend.tsx";
+import { DAY_MS, parseDate, receiptClock } from "../domain/period.ts";
 
 const countFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const percentFormat = new Intl.NumberFormat("zh-CN", {

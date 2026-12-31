@@ -1,5 +1,6 @@
 import type { DaySummary, ReceiptModule } from "../domain/core.ts";
-import { DAY_MS } from "../domain/period.ts";
+import { DAY_MS, parseDate } from "../domain/period.ts";
+import { dailyTotals } from "../domain/usage.ts";
 import { moduleLayoutStyle, moduleTextStyle } from "./module-style.ts";
 
 type CalendarUnit = "day" | "week" | "month" | "quarter" | "year";
@@ -22,14 +23,6 @@ export type TrendChartProps = {
 const CHART_WIDTH = 624;
 const PLOT_TOP = 12;
 const PLOT_BOTTOM = 136;
-
-export function parseDate(value: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
-    ? parsed
-    : null;
-}
 
 function addDays(value: string, amount: number): string {
   const parsed = parseDate(value);
@@ -87,21 +80,7 @@ function chooseUnit(spanDays: number): CalendarUnit {
 }
 
 export function aggregateTrend(days: DaySummary[], rangeStart = "", rangeEnd = ""): TrendBucket[] {
-  const normalized = new Map<string, DaySummary>();
-  for (const point of days) {
-    if (!parseDate(point.date)) continue;
-    const current = normalized.get(point.date);
-    normalized.set(point.date, {
-      date: point.date,
-      cost: (current?.cost ?? 0) + Math.max(0, Number(point.cost) || 0),
-      calls: (current?.calls ?? 0) + Math.max(0, Number(point.calls) || 0),
-      tokens: (current?.tokens ?? 0) + Math.max(0, Number(point.tokens) || 0),
-    });
-  }
-
-  const ordered = [...normalized.values()].sort((first, second) =>
-    first.date.localeCompare(second.date),
-  );
+  const ordered = dailyTotals(days);
   if (!ordered.length) return [];
 
   const validRangeStart = parseDate(rangeStart)?.toISOString().slice(0, 10);

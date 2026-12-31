@@ -1,5 +1,5 @@
 import { asRecord, positive, records, text, type UnknownRecord } from "./records.ts";
-import { DAY_MS, HOUR_MS, receiptClock } from "./period.ts";
+import { DAY_MS, HOUR_MS, parseDate, receiptClock } from "./period.ts";
 
 export type ModelSummary = {
   name: string;
@@ -293,10 +293,29 @@ export function summarizeUsage(day: unknown = {}, capturedAt = Date.now()): Usag
     days: records(source.days).map((point) => ({
       date: text(point.date),
       calls: positive(point.calls),
-      tokens: positive(point.tokens),
+      tokens: usageTotal(
+        point.tokens,
+        positive(point.input) +
+          positive(point.output) +
+          positive(point.cacheRead) +
+          positive(point.cacheWrite),
+      ),
       cost: positive(point.cost),
     })),
   };
+}
+
+export function dailyTotals(days: DaySummary[]) {
+  const totals = new Map<string, DaySummary>();
+  for (const { date, calls, cost, tokens } of days) {
+    if (!parseDate(date)) continue;
+    const current = totals.get(date) ?? { date, calls: 0, cost: 0, tokens: 0 };
+    current.calls += positive(calls);
+    current.cost += positive(cost);
+    current.tokens += positive(tokens);
+    totals.set(date, current);
+  }
+  return [...totals.values()].sort((first, second) => first.date.localeCompare(second.date));
 }
 
 export function summarizeRollingUsage(source: UnknownRecord, zone: string): UsageSummary {

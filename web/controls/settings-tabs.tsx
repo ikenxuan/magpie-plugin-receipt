@@ -18,7 +18,7 @@ import HeaderControls from "./header-controls.tsx";
 
 gsap.registerPlugin(useGSAP);
 
-export const SETTINGS = [
+const SETTINGS = [
   { id: "overview", label: "概览", icon: ChartPieSliceIcon },
   { id: "modules", label: "模块", icon: SquaresFourIcon },
   { id: "appearance", label: "外观", icon: PaletteIcon },
@@ -201,7 +201,12 @@ export default function SettingsTabs({
     modules: (
       <div className="settings-panel grid min-w-0 content-start gap-4 lg:p-5">
         <HeaderControls options={options} update={update} />
-        <ModuleControls compact={compact} options={options} update={update} />
+        <ModuleControls
+          compact={compact}
+          options={options}
+          period={selection.period}
+          update={update}
+        />
       </div>
     ),
     export: exportPanel,

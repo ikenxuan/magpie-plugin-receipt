@@ -176,8 +176,10 @@ export async function readUsage(
 ): Promise<UsageSummary> {
   const today = dateInZone(zone);
   const range = getPeriodRange(selection, today);
-  if ("date" in range)
-    return summarizeUsage(await bridge.read("usage:day", { ...range, tz: zone }));
+  if ("date" in range) {
+    const usage = await bridge.read("usage:day", { ...range, tz: zone });
+    return summarizeUsage({ ...usage, from: usage.from || range.from });
+  }
   if (standalone) return sampleRollingUsage(zone);
   const [usage, { icons, currency, rate, zone: hostZone }] = await Promise.all([
     request(`api/usage/${range.period}`),

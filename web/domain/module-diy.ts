@@ -10,6 +10,8 @@ export type ModuleDiyToggle =
   | "showBreakdownUsage"
   | "showBreakdownAmount"
   | "showTrendCaption"
+  | "showHeatmapLegend"
+  | "showHeatmapSummary"
   | "showFooterSecondary";
 
 export type ModuleDiyChoice<T extends string> = {
@@ -145,6 +147,24 @@ const strategies: Record<string, ModuleDiyStrategy> = {
         field: "showTrendCaption",
         label: "显示趋势区间说明",
         description: "隐藏图表下方的区间摘要和操作提示。",
+      },
+    ],
+  },
+  heatmap: {
+    layoutLabel: "热力图布局",
+    layouts: [],
+    alignmentLabel: "标题与用量说明对齐",
+    alignmentDescription: "日历按票面宽度排版，文字对齐不改变日期位置。",
+    toggles: [
+      {
+        field: "showHeatmapSummary",
+        label: "显示活跃天数与峰值",
+        description: "标出有用量的天数、单日最高用量和日期。",
+      },
+      {
+        field: "showHeatmapLegend",
+        label: "显示用量图例",
+        description: "颜色越接近票面强调色，表示当天用量越高。",
       },
     ],
   },

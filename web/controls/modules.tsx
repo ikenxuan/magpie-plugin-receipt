@@ -23,11 +23,13 @@ import {
   moveModule,
   setModuleEnabled,
   type ReceiptModule,
+  type UsageSelection,
 } from "../domain/core.ts";
 import {
   MODULE_LIMITS,
   defaultModuleTitle,
   moduleDisplayTitle,
+  modulesForPeriod,
   resetModuleConfiguration,
   updateModuleConfiguration,
   type ModuleConfiguration,
@@ -223,18 +225,22 @@ function SortableModuleCard({
 export default function ModuleControls({
   compact = false,
   options,
+  period,
   update,
 }: {
   compact?: boolean;
   options: Options;
+  period: UsageSelection["period"];
   update: Update;
 }) {
   const { modules } = options;
   const layout = getReceiptLayout(options.layout);
   const multiColumn = ["paired", "compare", "board"].includes(layout.flow);
-  const enabled = modules.filter((module) => module.enabled);
-  const library = modules.filter((module) => !module.enabled);
-  const move = (id: string, offset: number) => update({ modules: moveModule(modules, id, offset) });
+  const visible = modulesForPeriod(modules, period);
+  const enabled = visible.filter((module) => module.enabled);
+  const library = visible.filter((module) => !module.enabled);
+  const move = (id: string, offset: number) =>
+    update({ modules: moveModule(modules, id, offset, period) });
   const list = (
     <ol className="m-0 grid min-w-0 list-none gap-2 p-0" aria-label="票面图层顺序">
       {enabled.map((module, index) => (

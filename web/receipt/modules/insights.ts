@@ -1,6 +1,6 @@
 import type { UsageSummary } from "../../domain/core.ts";
 import { count, percent } from "../format.ts";
-import { parseDate } from "../trend.tsx";
+import { parseDate } from "../../domain/period.ts";
 
 type InsightLine = { label: string; value: string; hint?: string; strong?: boolean };
 type InsightSection = { meta: string; lines: InsightLine[] };

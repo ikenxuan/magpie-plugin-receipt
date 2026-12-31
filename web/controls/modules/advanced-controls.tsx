@@ -44,6 +44,8 @@ const compactLabels: Record<ModuleDiyToggle, string> = {
   showBreakdownUsage: "调用与用量",
   showBreakdownAmount: "分项金额",
   showTrendCaption: "区间说明",
+  showHeatmapLegend: "用量图例",
+  showHeatmapSummary: "活跃与峰值",
   showFooterSecondary: "落款副文案",
 };
 

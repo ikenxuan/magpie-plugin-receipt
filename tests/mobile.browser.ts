@@ -41,7 +41,10 @@ test("mobile preview and touch settings share a single scrollable editor", async
     if (url.origin === origin) return route.continue();
     if (url.origin !== "https://basellm.github.io") return route.abort();
     return route.fulfill({
-      json: { success: true, data: url.pathname.includes("ratio_config") ? {} : [] },
+      json: {
+        success: true,
+        data: url.pathname.includes("ratio_config") ? { billing_expr: {} } : [],
+      },
     });
   });
   const capture = async (name: string) => {
@@ -54,7 +57,8 @@ test("mobile preview and touch settings share a single scrollable editor", async
   const live = phone.locator('#connection-indicator[data-state="live"]');
   await live.waitFor({ state: "attached" });
   const previewFrame = phone.locator("#receipt-frame");
-  const navigation = phone.getByRole("navigation", { name: "小票工具" });
+  const settings = phone.getByRole("button", { name: "打开小票设置" });
+  const dialog = phone.getByRole("dialog", { name: "费用工作台" });
   const body = phone.locator('[data-slot="drawer-body"]');
   const expanded = phone.locator(
     '[data-slot="drawer-content"]:not([data-entering]) [data-slot="drawer-dialog"]',
@@ -64,34 +68,51 @@ test("mobile preview and touch settings share a single scrollable editor", async
   for (const width of [320, 390]) {
     if (width === 390) await phone.setViewportSize({ width, height: 844 });
     assert.equal(await phone.locator("#editor").count(), 0);
+    assert.equal(await phone.locator(".workspace-shell > header, nav, #last-updated").count(), 0);
+    assert.equal(await phone.locator("[data-settings-open]").count(), 1);
+    assert.equal(await settings.getAttribute("aria-haspopup"), "dialog");
     const frame = await previewFrame.boundingBox();
-    assert.ok(frame && frame.y <= 180 && frame.width >= width - 24, JSON.stringify(frame));
-    const tools = await navigation.getByRole("button").evaluateAll((buttons) =>
-      buttons.map((button) => {
-        const rect = button.getBoundingClientRect();
-        return {
-          label: button.textContent,
-          fits:
-            rect.left >= 0 &&
-            rect.right <= innerWidth &&
-            rect.width >= 44 &&
-            rect.height >= 44 &&
-            button.scrollWidth <= button.clientWidth,
-        };
-      }),
-    );
+    assert.ok(frame && frame.y <= 64 && frame.width >= width - 16, JSON.stringify(frame));
+    const tools = await phone
+      .locator('[data-period], button[aria-label="指定日期或日期区间"], [data-settings-open]')
+      .evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const rect = button.getBoundingClientRect();
+          return {
+            label: button.getAttribute("aria-label"),
+            top: rect.top,
+            fits:
+              rect.left >= 0 &&
+              rect.right <= innerWidth &&
+              rect.width >= (button.hasAttribute("data-period") ? 40 : 44) &&
+              rect.height >= 44 &&
+              button.scrollWidth <= button.clientWidth,
+          };
+        }),
+      );
     assert.deepEqual(
       tools.map((item) => item.label),
-      ["概览", "模块", "外观", "模型", "导出"],
+      ["今日", "近 24 小时", "近 7 日", "近 30 日", "全部", "指定日期或日期区间", "打开小票设置"],
     );
     assert.ok(
-      tools.every((item) => item.fits),
+      tools.every((item) => item.fits && item.top === tools[0].top),
       JSON.stringify(tools),
     );
     await capture(`home-${width}`);
     if (width === 320) {
-      await navigation.getByRole("button", { name: "外观" }).tap();
+      await settings.tap();
       await expanded.waitFor();
+      await dialog.getByRole("tab", { name: "概览", selected: true }).waitFor();
+      await dialog.getByRole("button", { name: "切换深色模式" }).tap();
+      await phone.locator("html.dark").waitFor();
+      await dialog.getByRole("button", { name: "切换浅色模式" }).tap();
+      await phone.locator("html:not(.dark)").waitFor();
+      await dialog.getByRole("button", { name: "刷新用量和模型目录" }).tap();
+      await dialog
+        .locator("#last-updated")
+        .filter({ hasText: "用量、模型目录与价格已刷新。" })
+        .waitFor();
+      await openSettings(phone, "appearance");
       await capture("appearance-320");
       const tabs = await phone.getByRole("tab").evaluateAll((items) =>
         items.map((item) => {
@@ -136,8 +157,12 @@ test("mobile preview and touch settings share a single scrollable editor", async
   });
   await phone.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const frame = await previewFrame.boundingBox();
-  const dock = await navigation.boundingBox();
-  assert.ok(frame && dock && frame.y + frame.height <= dock.y && dock.y + dock.height === 844);
+  assert.ok(
+    frame && frame.y + frame.height <= 844 && frame.y + frame.height >= 820,
+    JSON.stringify(frame),
+  );
+  const trigger = await settings.boundingBox();
+  assert.ok(trigger && trigger.y >= 0 && trigger.y + trigger.height <= 64, JSON.stringify(trigger));
 
   const scrollPosition = await phone.evaluate(() => {
     const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
@@ -145,10 +170,10 @@ test("mobile preview and touch settings share a single scrollable editor", async
     return window.scrollY;
   });
   assert.ok(scrollPosition > 0);
-  await navigation.getByRole("button", { name: "外观" }).tap();
+  await settings.tap();
   await expanded.waitFor();
+  await dialog.getByRole("tab", { name: "外观", selected: true }).waitFor();
   await capture("appearance");
-  const dialog = phone.getByRole("dialog", { name: "小票设置" });
   assert.equal(await dialog.count(), 1);
   const layout = await dialog.getByRole("region", { name: "票面布局" }).boundingBox();
   const theme = await dialog.getByRole("region", { name: "票面主题" }).boundingBox();
@@ -198,8 +223,7 @@ test("mobile preview and touch settings share a single scrollable editor", async
   await closeSettings(phone);
   assert.equal(await phone.evaluate(() => window.scrollY), scrollPosition);
   assert.equal(await phone.locator("#editor").count(), 0);
-  await navigation.getByRole("button", { name: "外观" }).tap();
-  await expanded.waitFor();
+  await openSettings(phone, "appearance");
   assert.ok(await phone.locator('[data-selected="true"][aria-label="深色模式"]').isVisible());
   await openSettings(phone, "export");
   await phone.locator('[data-export-details][data-state="ready"]').waitFor();
